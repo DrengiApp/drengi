@@ -1,0 +1,157 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=$(cd "$(dirname "$0")/.." && pwd -P)
+cd "$base"
+version=$(<VERSION)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]] || {
+  echo 'Проверь номер сборки в VERSION.' >&2; exit 1;
+}
+if [[ ${1:-} == version ]]; then echo "$version"; exit; fi
+if [[ ${1:-} == bundle ]]; then
+  # Only tracked build inputs, never the working directory or its local settings.
+  mkdir -p var
+  file=$(mktemp var/.bundle.XXXXXX)
+  # Do not ship the builder's account or extended filesystem attributes.
+  owner=(--owner=0 --group=0)
+  if [[ $(tar --version) == bsdtar* ]]; then owner=(--uid 0 --gid 0); fi
+  git ls-files -z -- VERSION LICENSE CHANGELOG.md .dockerignore Dockerfile compose.yaml composer.json composer.lock \
+    package.json package-lock.json tsconfig.json vite.config.ts bin/{drengi,console,keys.php,server} \
+    docs/13-server.md docker/web.conf public/index.php 'frontend/*.vue' 'frontend/*.ts' \
+    frontend/{index.html,style.css,mark.svg} 'src/*.php' 'migrations/*.php' |
+    COPYFILE_DISABLE=1 tar -czf "$file" --format=ustar --numeric-owner "${owner[@]}" --null -T -
+  archive="$base/var/drengi-server-$version-${file##*.}.tar.gz"
+  mv "$file" "$archive"
+  echo "$archive"
+  exit
+fi
+export DRENGI_ORIGIN='' DRENGI_HOME="$HOME/.local/share/drengi" DRENGI_PORT=43187 DRENGI_DATABASE=drengi DRENGI_IMAGE="drengi-local:$version"
+project=drengi
+if [[ ${1:-} == server ]]; then
+  shift
+  [[ ${DRENGI_INSTANCE:-main} =~ ^[a-z][a-z0-9-]{0,39}$ ]] || { echo 'Проверь имя установки.' >&2; exit 2; }
+  project=drengi-server${DRENGI_INSTANCE:+-$DRENGI_INSTANCE}
+  DRENGI_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/$project"
+  DRENGI_IMAGE="$project:$version"
+  DRENGI_PORT=43190
+elif [[ ${1:-} == sandbox ]] || grep -Fqsx 'COMPOSE_PROJECT_NAME=drengi-clean' .env; then
+  [[ ${1:-} != sandbox ]] || shift
+  project=drengi-clean
+  DRENGI_HOME="$HOME/.local/share/$project"
+  DRENGI_PORT=43189
+  DRENGI_IMAGE="drengi-clean:$version"
+  export DRENGI_BOOK_NAME='Тестовый бюджет'
+fi
+compose() {
+  if [[ $project == drengi-server* ]]; then
+    docker compose -p "$project" --env-file /dev/null -f compose.yaml "$@"
+  else
+    docker compose -p "$project" "$@"
+  fi
+}
+admin() { compose run -T --rm --no-deps --user 999:999 -e DRENGI_BOOK_NAME app "$@"; }
+keys() {
+  mkdir -p "$DRENGI_HOME"
+  local user="$(id -u):$(id -g)"
+  if [[ $(docker info --format '{{json .SecurityOptions}}') == *rootless* ]]; then user=0:0; fi
+  docker run --rm --read-only --network none --cap-drop ALL --user "$user" \
+    -v "$base/bin/keys.php:/keys.php:ro" -v "$DRENGI_HOME:/private" \
+    -e DRENGI_HOME=/private -e DRENGI_PORT -e DRENGI_ORIGIN "$DRENGI_IMAGE" php /keys.php
+}
+migrate() {
+  compose up -d --no-build --wait db
+  admin php bin/console migrations:migrate --no-interaction --allow-no-migration
+}
+prepare() {
+  compose build app
+  keys
+  migrate
+}
+start() {
+  compose up -d --no-build --wait app
+  if [[ $DRENGI_DATABASE == drengi && ${DRENGI_RATES:-on} != off ]]; then
+    compose up -d --no-build --wait rates
+  elif [[ $DRENGI_DATABASE == drengi ]]; then
+    compose --profile prices stop rates
+  fi
+  if [[ -n $DRENGI_ORIGIN ]]; then
+    echo "$DRENGI_ORIGIN/  ·  127.0.0.1:$DRENGI_PORT"
+  else
+    echo "http://127.0.0.1:$DRENGI_PORT/  ·  $DRENGI_HOME/Drengi.html"
+  fi
+}
+backup() {
+  local folder="$DRENGI_HOME/backups" tmp file
+  mkdir -p "$folder"
+  tmp=$(mktemp -d "$folder/.partial.XXXXXX")
+  compose exec -T --user postgres db pg_dump -Fc -d drengi --exclude-table-data=sessions > "$tmp/ledger.dump"
+  compose exec -T --user postgres db pg_restore --list < "$tmp/ledger.dump" > /dev/null
+  file="$folder/$(date +%Y%m%d-%H%M%S)-${tmp##*.}"
+  if [[ -n $DRENGI_ORIGIN ]]; then
+    file="$file.tar"
+    COPYFILE_DISABLE=1 tar -cf "$tmp/server.tar" -C "$DRENGI_HOME" init login server -C "$tmp" ledger.dump
+    mv "$tmp/server.tar" "$file"
+    unlink "$tmp/ledger.dump"
+  else
+    file="$file.dump"
+    mv "$tmp/ledger.dump" "$file"
+  fi
+  rmdir "$tmp"
+  echo "$file"
+}
+if [[ $project != drengi-server* && ${1:-} == open ]]; then
+  if [[ $(uname) == Darwin ]]; then open "$DRENGI_HOME/Drengi.html"
+  else xdg-open "$DRENGI_HOME/Drengi.html"; fi
+  exit
+fi
+if [[ $project != drengi-server* && ${1:-} == setup && $# -gt 1 ]]; then
+  echo 'Запусти setup без аргументов. Загрузи бюджет через «Настройки → Импорт и экспорт».' >&2
+  exit 2
+fi
+endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+[[ ${DOCKER_HOST:-$endpoint} == unix://* && $endpoint == unix://* ]] || {
+  echo 'Требуется локальный Docker с Unix-сокетом.' >&2; exit 1;
+}
+if [[ $project == drengi-server* ]]; then
+  source bin/server
+  exit
+fi
+case "${1:-}" in
+  setup|update)
+    prepare
+    if [[ $1 == setup ]]; then admin php bin/console init; fi
+    start ;;
+  start) start ;;
+  stop) compose --profile prices stop ;;
+  rates)
+    shift
+    compose run -T --rm --no-deps rates php bin/console rates "$@" ;;
+  backup) backup ;;
+  test)
+    project="drengi-test-$$"
+    DRENGI_IMAGE="drengi-test-app:$version"
+    DRENGI_HOME="$(mktemp -d)"
+    DRENGI_PORT=43188
+    DRENGI_DATABASE=drengi_test
+    trap 'compose down -v; for key in Drengi.html init login fixture.zip; do if [[ -f $DRENGI_HOME/$key ]]; then unlink "$DRENGI_HOME/$key"; fi; done; rmdir "$DRENGI_HOME"' EXIT
+    prepare
+    admin php bin/console init
+    docker build --target tests -t "drengi-tests:$version" .
+    tests() {
+      docker run --rm --network none --cap-drop ALL --read-only --tmpfs /tmp:mode=1777 --user "$1" \
+        -v "${project}_socket:/var/run/postgresql:ro" -e DRENGI_DATABASE "drengi-tests:$version" php "${@:2}"
+    }
+    tests 999:999 tests/seed.php
+    tests 33:33 vendor/bin/phpunit --do-not-record-test-run-history --display-notices tests
+    if [[ ${2:-} == ui || ${2:-} == accounts ]]; then
+      start
+      node --test tests/money.mjs
+      tests 33:33 -r 'require "tests/SnapshotFixture.php"; Drengi\SnapshotFixture::create("/tmp/test.zip"); readfile("/tmp/test.zip");' > "$DRENGI_HOME/fixture.zip"
+      export DRENGI_TEST_ZIP="$DRENGI_HOME/fixture.zip"
+      if [[ $2 == ui ]]; then node tests/ui.cjs; fi
+      node tests/accounts.cjs
+    fi ;;
+  *) echo 'bin/drengi version | bundle
+bin/drengi server install https://домен [порт] | start | stop | check | code | backup | update
+bin/drengi [sandbox] setup | start | open | rates [--full] | backup | stop | update | test [ui|accounts]' >&2; exit 2 ;;
+esac

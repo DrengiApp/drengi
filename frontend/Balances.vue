@@ -1,0 +1,174 @@
+<script setup lang="ts">
+import {computed,ref} from 'vue'
+import {archivedBy,asof,cutLabel,day,today,formatDay,monthStart,clean,icon,path,prefs,state,toggleFold,units,
+  currencies,displayAsset,type Go,type Item,type MoneyRow} from './model'
+import {useData} from './useData'
+import {convert,sums} from './money'
+import Money from './Money.vue'
+import Picker from './Picker.vue'
+import DateNav from './DateNav.vue'
+import Icon from './Icon.vue'
+import Notice from './Notice.vue'
+const p=defineProps<{go:Go;wide:boolean}>()
+const {data,error,loading}=useData('balances',()=>({day:asof.value}))
+const search=ref('')
+const q=computed(()=>clean(search.value))
+const balanceUnit=computed(()=>displayAsset(prefs.balanceUnit))
+const target=computed(()=>prefs.balanceConvert?units.value[balanceUnit.value]:undefined)
+const sum=(rows:MoneyRow[])=>{
+  const totals=sums(rows)
+  return state.value!.assets.filter(c=>Object.hasOwn(totals,c.id)).map(c=>({asset:c.id,minor:String(totals[c.id])}))
+}
+type Node={key:string;label:string;level:number;icon?:string;account?:Item;balances:MoneyRow[];folded?:boolean;incomplete?:boolean}
+const view=computed(()=>{
+  const tree:Node[]=[],included:MoneyRow[]=[]
+  const objects=state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (prefs.archive||!archivedBy.value.has(o.id)))
+  const children=Map.groupBy(objects,o=>o.parent)
+  const rank=new Map(state.value!.assets.map((c,i)=>[c.id,i]))
+  const rows=Map.groupBy((data.value?.balances||[]).slice().sort((a,b)=>rank.get(a.asset)!-rank.get(b.asset)!),r=>r.account)
+  const to=target.value, quotes=data.value?.quotes||{}
+  const missing=new Set<string>()
+  const accounts=new Map<string,MoneyRow[]|null>()
+  const showZero=prefs.zeros||!!q.value
+  for(const o of objects){
+    if(o.kind!=='account'||(o.debt&&!prefs.debts)||q.value&&!clean(path(o.id)).includes(q.value))continue
+    const list=(rows.get(o.id)||[]).filter(r=>prefs.zeros||BigInt(r.minor)!==0n)
+    if(!list.length&&!showZero)continue
+    const section=o.excluded?'excluded':'money'
+    if(!to){
+      if(!o.debt)accounts.set(section+':'+o.id,list)
+      else {
+        const owed=list.filter(r=>BigInt(r.minor)>0n), debt=list.filter(r=>BigInt(r.minor)<0n)
+        if(owed.length)accounts.set('owed:'+o.id,owed)
+        if(debt.length)accounts.set('debt:'+o.id,debt)
+        if(!owed.length&&!debt.length)accounts.set('zero:'+o.id,list)
+      }
+      continue
+    }
+    // Сначала сводим валюты одного счёта. Только полное сальдо определяет сторону долга.
+    const counted=!o.excluded||!prefs.folded.includes('excluded')
+    let net=0n, complete=true
+    for(const row of list){
+      const from=units.value[row.asset]
+      const n=convert(BigInt(row.minor),from,to,quotes)
+      if(n===null){
+        complete=false
+        if(counted)for(const c of [from,to])if(!quotes[c.id]?.n)missing.add(c.id)
+      }else net+=n
+    }
+    if(complete&&!net&&!showZero)continue
+    const side=!o.debt?section:!complete?'unknown':net<0n?'debt':net>0n?'owed':'zero'
+    accounts.set(side+':'+o.id,complete?[{asset:to.id,minor:String(net)}]:null)
+  }
+  for(const [section,title] of [['money',''],['excluded','Скрытые суммы'],['owed','Мне должны'],['debt','Я должен'],['zero','Долги с нулевым остатком'],['unknown','Долги без курса']]){
+    function branch(parent:string|null, level:number){
+      const nodes:Node[]=[],values:MoneyRow[]=[]
+      let incomplete=false
+      for(const o of children.get(parent)||[]){
+        const key=section+':'+o.id
+        if(o.kind==='folder'){
+          const below=branch(o.id,level+1)
+          if(!below.nodes.length)continue
+          const folded=!q.value && prefs.folded.includes(key)
+          nodes.push({key,level,label:o.name,icon:o.icon,folded,balances:folded?sum(below.values):[],incomplete:folded&&below.incomplete})
+          if(!folded)nodes.push(...below.nodes)
+          values.push(...below.values)
+          if(below.incomplete)incomplete=true
+          continue
+        }
+        const balances=accounts.get(key)
+        if(balances===undefined)continue
+        nodes.push({key,level,label:o.name,account:o,balances:balances||[],incomplete:!balances})
+        if(balances)values.push(...balances)
+        else incomplete=true
+      }
+      return {nodes,values,incomplete}
+    }
+    const block=branch(null,title?1:0)
+    if(!block.nodes.length)continue
+    const excluded=section==='excluded'
+    const folded=(excluded||!q.value)&&prefs.folded.includes(section)
+    if(title)tree.push({key:section,label:title,level:0,folded,balances:folded&&!excluded?sum(block.values):[],incomplete:folded&&!excluded&&block.incomplete})
+    if(!folded)tree.push(...block.nodes)
+    if(!excluded||!folded)included.push(...block.values)
+  }
+  return {tree,total:sum(included),missing:[...missing].map(id=>units.value[id].code).join(', '),
+    asset:missing.size===1?[...missing][0]:undefined}
+})
+function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
+</script>
+<template>
+  <aside id="balances" class="panel balances" :aria-busy="loading">
+    <div class="balance-top">
+      <div class="between">
+        <div class="inline"><h2>Остатки</h2><DateNav small v-model="asof"/></div>
+        <div class="flex">
+          <button class="iconbtn" aria-label="Настроить остатки" :aria-expanded="prefs.balanceFilters"
+            :title="target?'Пересчёт в '+target.code:'Настроить остатки'" :class="{chosen:prefs.balanceFilters,active:!!target}"
+            @click="prefs.balanceFilters=!prefs.balanceFilters"><Icon name="filter"/></button>
+          <button class="iconbtn full-toggle" :aria-label="wide?'Вернуться к вводу':'Развернуть остатки'" @click="go(wide?'home':'balances')"><Icon :name="wide?'shrink':'expand'" :size="16"/></button>
+        </div>
+      </div>
+      <div v-if="prefs.balanceFilters" class="balance-options stack">
+        <div class="searchbox"><Icon name="search"/><input v-model="search" type="search" aria-label="Найти счёт" placeholder="Найти счёт"></div>
+        <label class="inline"><input type="checkbox" v-model="prefs.debts">С долгами</label>
+        <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами</label>
+        <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
+        <div class="valuation between wrap">
+          <label class="inline"><input type="checkbox" v-model="prefs.balanceConvert">Пересчитать в валюту</label>
+          <Picker :model-value="balanceUnit" @pick="prefs.balanceUnit=$event" :options="currencies" label="Валюта остатков" :disabled="!prefs.balanceConvert" small/>
+        </div>
+      </div>
+      <div class="flex wrap" v-if="asof!==today || day!==asof">
+        <button class="link" v-if="asof!==today" @click="asof=today">На сегодня</button>
+        <button class="link" v-if="day!==asof" @click="asof=day">На {{formatDay(day)}}</button>
+      </div>
+      <button class="chip" v-if="!prefs.balanceFilters&&q" @click="search=''">{{search}}<Icon name="close"/></button>
+      <button v-if="view.missing" class="link incomplete" @click="go('catalog',{tab:'asset',from:asof,asset:view.asset})">Нет курса · {{view.missing}}</button>
+    </div>
+    <div class="balance-body">
+      <Notice :error="error"/>
+      <p v-if="!view.tree.length && !error" class="empty">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
+      <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.level}">
+        <button :class="o.account?'balance-row':['group-row',{root:!o.level}]" :aria-expanded="o.account?undefined:!o.folded"
+          :title="o.account?'Открыть выписку · '+path(o.account.id):undefined"
+          :disabled="!!q&&!o.account&&o.key!=='excluded'"
+          @click="o.account?open(o.account.id):toggleFold(prefs.folded,o.key)">
+          <span v-if="o.account" class="account-label">
+            <img v-if="icon(o.account.icon)" :src="icon(o.account.icon)" alt=""><Icon v-else name="wallet" :size="16"/>
+            <span>{{o.label}} <small v-if="o.account.hidden">архив</small><small v-if="o.account.through" class="mint">Сверено по {{cutLabel(o.account.through)}}</small></span>
+          </span>
+          <span v-else class="folder-label">
+            <Icon :name="o.folded?'next':'down'" :size="14"/>
+            <img v-if="icon(o.icon)" :src="icon(o.icon)" alt="">
+            <Icon v-else :name="o.key==='debt'?'expense':o.key==='owed'?'income':o.key==='excluded'?'mask':'folder'" :size="17"/>
+            <span>{{o.label}}</span>
+          </span>
+          <span v-if="o.balances.length||o.account||o.incomplete" class="balances-nums">
+            <Money v-for="v of o.balances" :key="v.asset" :class="{negative:BigInt(v.minor)<0n,positive:BigInt(v.minor)>0n}" :n="v.minor" :asset="v.asset"/>
+            <small v-if="o.incomplete" class="incomplete">{{o.balances.length?'Частично':'Нет курса'}}</small>
+            <small v-else-if="!o.balances.length">—</small>
+          </span>
+        </button>
+      </div>
+      <div v-if="target&&(view.total.length||view.missing)" class="grand converted">
+        <div class="between">
+          <strong>{{view.missing&&view.total.length?'По счетам с курсом':'Итого'}}</strong>
+          <Money v-if="view.total.length" :n="view.total[0].minor" :asset="target.id" :class="{negative:BigInt(view.total[0].minor)<0n}"/>
+          <span v-else class="incomplete">Нет курса</span>
+        </div>
+        <small v-if="q" class="mint">Только найденные счета</small>
+        <small>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}}</small>
+      </div>
+      <details v-else-if="view.total.length" :open="prefs.totalOpen" @toggle="prefs.totalOpen=($event.target as HTMLDetailsElement).open" class="grand">
+        <summary>Итого по валютам</summary>
+        <small v-if="q" class="mint">Только найденные счета</small>
+        <div v-for="v of view.total" :key="v.asset" class="between">
+          <span class="muted">{{units[v.asset].code}}<small v-if="units[v.asset].hidden"> · {{units[v.asset].name}}</small></span>
+          <Money :n="v.minor" :asset="v.asset" :class="{negative:BigInt(v.minor)<0n}"/>
+        </div>
+        <small>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}}</small>
+      </details>
+    </div>
+  </aside>
+</template>

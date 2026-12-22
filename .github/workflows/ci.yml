@@ -1,0 +1,50 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check for tracked files covered by .gitignore
+        run: |
+          ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+          if [[ -n "$ignored" ]]; then
+            echo "::error::Tracked files match .gitignore. Check git ls-files -ci --exclude-per-directory=.gitignore locally."
+            exit 1
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: composer --no-plugins validate --strict
+      - name: Install Playwright for the runner's Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
+
+      - name: Build and test PHP, calculations, UI and accounts
+        run: bin/drengi test ui
+
+      - name: Install, update and restore from the server bundle
+        run: |
+          archive=$(bin/drengi bundle)
+          python3 - "$archive" <<'PY'
+          import sys, tarfile
+          with tarfile.open(sys.argv[1]) as bundle:
+              for item in bundle:
+                  if item.uid or item.gid or item.uname or item.gname or item.pax_headers:
+                      sys.exit("Unexpected owner or extra metadata in server bundle")
+          PY
+          target=$(mktemp -d)
+          tar -xzf "$archive" -C "$target"
+          cd "$target"
+          node "$GITHUB_WORKSPACE/tests/server.cjs"

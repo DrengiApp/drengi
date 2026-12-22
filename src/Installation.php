@@ -1,0 +1,78 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+final readonly class Installation
+{
+    public function __construct(private Connection $db) {}
+
+    /** Console only. Bind this empty ledger to the installation's private key and public address. */
+    public function console(string $action): string
+    {
+        $origin = getenv('DRENGI_ORIGIN');
+        $key = @file_get_contents('/run/secrets/login');
+        Problem::check($origin && str_starts_with($origin,'https://') && is_string($key) && strlen($key)===64,
+            'Проверь адрес и ключ установки.');
+        $instance = hash_hmac('sha256','server-id',$key);
+        return $this->db->transactional(function (Connection $db) use ($action,$origin,$instance) {
+            if ($action==='init') {
+                $db->executeStatement('LOCK TABLE server_setup IN EXCLUSIVE MODE');
+                if (!$db->fetchOne('SELECT 1 FROM server_setup')) {
+                    Problem::check(!$db->fetchOne('SELECT 1 FROM books') && !$db->fetchOne('SELECT 1 FROM sessions')
+                        && !$db->fetchOne('SELECT 1 FROM app_users WHERE NOT launcher OR login IS NOT NULL'),
+                        'В базе уже есть данные. Установка остановлена.');
+                    $db->executeStatement('DELETE FROM app_users WHERE launcher AND login IS NULL');
+                    $db->executeStatement('INSERT INTO server_setup(instance,origin) VALUES (?,?)',[$instance,$origin]);
+                }
+            }
+            $row = $db->fetchAssociative('SELECT owner_id FROM server_setup WHERE instance=? AND origin=? FOR UPDATE',
+                [$instance,$origin]);
+            Problem::check((bool)$row,'Адрес или ключ не соответствует базе. Проверь каталог установки и том.');
+            if ($action==='check') {
+                return $row['owner_id'] ? 'Владелец настроен.' : 'Ожидается первый вход. Для замены кода выполни bin/drengi server code';
+            }
+            Problem::check($action==='init' || $action==='code');
+            Problem::check(!$row['owner_id'],'Установка уже завершена. Войди по логину и паролю.');
+            $code = bin2hex(random_bytes(8));
+            $db->executeStatement("UPDATE server_setup SET digest=?,expires=now()+interval '15 minutes',attempts=5",
+                [hash('sha256',$code)]);
+            return 'Код установки на 15 минут · '.strtoupper(implode('-',str_split($code,4)));
+        });
+    }
+
+    public function pending(): bool
+    {
+        return (bool)$this->db->fetchOne('SELECT 1 FROM server_setup WHERE owner_id IS NULL AND origin=?',
+            [getenv('DRENGI_ORIGIN')]);
+    }
+
+    public function finish(array $p, Accounts $accounts, Budgets $budgets): array
+    {
+        Problem::check($this->pending(),'Установка завершена. Обнови страницу и войди в аккаунт.',410);
+        $code = is_string($p['code']??null) ? strtolower(str_replace([' ','-'],'',$p['code'])) : '';
+        $digest = hash('sha256',$code);
+        $error = 'Проверь код установки. Новый код можно получить в консоли сервера.';
+        // Count failed guesses outside the transaction. Field validation must leave a valid code usable.
+        $failed = $this->db->executeStatement('UPDATE server_setup SET attempts=attempts-1
+            WHERE owner_id IS NULL AND digest<>? AND expires>now() AND attempts>0',[$digest]);
+        Problem::check(!$failed,$error,403);
+        return $this->db->transactional(static function (Connection $db) use ($digest,$error,$accounts,$budgets,$p) {
+            Problem::check((bool)$db->fetchOne('SELECT 1 FROM server_setup WHERE owner_id IS NULL
+                AND digest=? AND expires>clock_timestamp() AND attempts>0 FOR UPDATE',[$digest]),$error,403);
+            try {
+                $accounts->credentials($p,null);
+            } catch (Problem $e) {
+                throw new Problem($e->getMessage(),$e->getCode(),['step'=>'account']);
+            }
+            $out = $budgets->create($p,true);
+            $owner = $accounts->current([]);
+            if (isset($p['theme'])) $accounts->theme($p,$owner);
+            $db->executeStatement('UPDATE server_setup SET owner_id=?,digest=NULL,expires=NULL,attempts=0',
+                [$owner['id']]);
+            return $out;
+        });
+    }
+}

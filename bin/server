@@ -1,0 +1,106 @@
+# Sourced by bin/drengi after selecting a separate Compose project.
+fail() { echo "$*" >&2; exit 1; }
+usage='bin/drengi server install https://домен [порт] | start | stop | check | code | backup | update'
+action=${1:-}
+case "$action" in
+  install) [[ $# -ge 2 && $# -le 3 ]] || fail "$usage" ;;
+  start|stop|check|code|backup|update) [[ $# == 1 ]] || fail "$usage" ;;
+  *) fail "$usage" ;;
+esac
+
+config="$DRENGI_HOME/server"
+ledger="${project}_ledger"
+[[ ! -L $DRENGI_HOME && ! -L $config && ! -L $config.pending ]] || fail "Проверь каталог $DRENGI_HOME"
+if [[ -f $config || -f $config.pending ]]; then
+  settings=$config
+  [[ -f $config ]] || settings=$config.pending
+  read -r DRENGI_ORIGIN DRENGI_PORT < "$settings"
+  if [[ $action == install ]]; then
+    [[ ${2%/} == "$DRENGI_ORIGIN" && ${3:-$DRENGI_PORT} == "$DRENGI_PORT" ]] ||
+      fail "Здесь уже настроен $DRENGI_ORIGIN на порту $DRENGI_PORT. Проверь DRENGI_INSTANCE."
+  fi
+elif [[ $action == install ]]; then
+  DRENGI_ORIGIN=${2%/}
+  DRENGI_PORT=${3:-$DRENGI_PORT}
+else
+  fail "Нет настроек в $DRENGI_HOME. $usage"
+fi
+domain='^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+[[ $DRENGI_ORIGIN =~ $domain && ${#DRENGI_ORIGIN} -le 261 ]] ||
+  fail 'Укажи HTTPS-адрес без пути и порта, например https://drengi.example.com'
+[[ $DRENGI_PORT =~ ^[1-9][0-9]{3,4}$ && $DRENGI_PORT -ge 1024 && $DRENGI_PORT -le 65535 ]] ||
+  fail 'Нужен свободный локальный порт от 1024 до 65535.'
+
+if [[ ! -f $config ]]; then
+  [[ $action == install ]] || fail "Настройка прервана. Повтори bin/drengi server install $DRENGI_ORIGIN $DRENGI_PORT"
+  volumes=$(docker volume ls --format '{{.Name}}')
+  if grep -Fxq "$ledger" <<< "$volumes"; then
+    [[ -f $config.pending && -f $DRENGI_HOME/init && -f $DRENGI_HOME/login ]] ||
+      fail "Уже есть том $ledger без настроек. Найди прежний каталог установки."
+  elif [[ ! -f $config.pending && -e $DRENGI_HOME ]]; then
+    fail "Каталог $DRENGI_HOME уже существует. Проверь путь и том $ledger."
+  fi
+  echo "1/3 · Сборка приложения для $DRENGI_ORIGIN"
+  compose build app
+  docker run --rm --cap-drop ALL -p "127.0.0.1:$DRENGI_PORT:8080" "$DRENGI_IMAGE" true ||
+    fail "Не удалось открыть порт $DRENGI_PORT. Проверь Docker и занятость порта."
+  if [[ ! -f $config.pending ]]; then
+    mkdir -p "$(dirname "$DRENGI_HOME")"
+    mkdir "$DRENGI_HOME"
+    echo "$DRENGI_ORIGIN $DRENGI_PORT" > "$config.pending"
+  fi
+  echo "2/3 · Ключи и база $ledger"
+  keys
+  migrate
+  ticket=$(admin php bin/console server init)
+  mv "$config.pending" "$config"
+  echo '3/3 · Запуск приложения'
+  start
+  echo "$ticket"
+  echo 'Открой адрес через HTTPS-прокси и введи код. Новый код — bin/drengi server code'
+  exit
+fi
+
+[[ $action != stop ]] || { compose --profile prices stop; exit; }
+if [[ -e $config.updating && ( $action == start || $action == install ) ]]; then
+  fail 'Обновление не завершено. Устрани причину ошибки и повтори bin/drengi server update.'
+fi
+docker volume inspect "$ledger" >/dev/null 2>&1 ||
+  fail "Нет доступа к тому $ledger. Проверь Docker и восстанови данные до запуска."
+for key in init login; do
+  [[ -f $DRENGI_HOME/$key && ! -L $DRENGI_HOME/$key && -r $DRENGI_HOME/$key ]] ||
+    fail "Восстанови $DRENGI_HOME/$key из копии этой установки."
+done
+if [[ $action == update ]]; then
+  echo '1/3 · Сборка обновления'
+  touch "$config.updating"
+  compose build app
+fi
+if [[ $action == start || $action == install || $action == update ]]; then
+  compose up -d --no-build --wait db
+fi
+if [[ $action == code ]]; then
+  admin php bin/console server code
+  exit
+fi
+admin php bin/console server check
+case "$action" in
+  install|start) start ;;
+  check)
+    compose --profile prices ps
+    command -v curl >/dev/null || fail 'Для проверки HTTPS нужен curl.'
+    response=$(curl -q -fsS --max-time 15 -H "Origin: $DRENGI_ORIGIN" -H 'X-Drengi: 1' \
+      -H 'Content-Type: application/json' -d '{}' "$DRENGI_ORIGIN/api/session") ||
+      fail 'Проверь DNS, сертификат, адрес прокси и заголовки в docs/13-server.md.'
+    [[ $response == '{"user":null,"books":[]'* ]] || fail 'Неожиданный ответ API. Проверь прокси.'
+    echo "HTTPS и API доступны на $DRENGI_ORIGIN" ;;
+  backup) backup ;;
+  update)
+    echo '2/3 · Остановка записи и резервная копия'
+    compose --profile prices stop app rates
+    backup
+    echo '3/3 · Миграции и запуск'
+    migrate
+    unlink "$config.updating"
+    start ;;
+esac

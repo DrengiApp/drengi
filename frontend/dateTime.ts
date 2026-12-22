@@ -1,0 +1,37 @@
+export const localDate=(d:Date,timeZone:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone,dateStyle:'short',timeStyle:'medium',hourCycle:'h23'}).format(d)
+
+const utc=(wall:string)=>Date.parse(wall.replace(' ','T')+'Z')
+const pad=(s:string)=>s.padStart(2,'0')
+
+// Check both sides of a possible clock change, in the same order as Clock::at.
+export function instants(when:string,zone:string){
+  const wall=utc(when)
+  if(!Number.isFinite(wall))return []
+  const local=(ms:number)=>localDate(new Date(ms),zone)
+  const offsets=new Set([wall-86400000,wall+86400000].map(t=>utc(local(t))-t))
+  return [...offsets].map(delta=>wall-delta).filter(t=>local(t)===when)
+}
+
+export function parseDateTime(text:string,zone:string){
+  let [date,time,extra]=text.trim().split(/\s+|T/i)
+  if(date.includes(':'))[time,date]=[date,time]
+  const ru=date?.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/)
+  if(ru)date=ru[3]+'-'+pad(ru[2])+'-'+pad(ru[1])
+  const clock=time?.match(/^(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i)
+  if(extra!==undefined||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!clock)
+    throw Error('Введи время и дату, например 14:05:30 21.12.2026.')
+  const [,h,m,s='00',offset]=clock
+  const stamp=date+'T'+pad(h)+':'+m+':'+s
+  const check=new Date(stamp+'Z')
+  if(!Number.isFinite(check.valueOf())||check.toISOString().slice(0,19)!==stamp)throw Error('Проверь дату и время.')
+  const instant=offset?Date.parse(stamp+offset.toUpperCase()):undefined
+  if(instant!==undefined&&!Number.isFinite(instant))throw Error('Проверь смещение часового пояса.')
+  const local=(ms:number)=>localDate(new Date(ms),zone)
+  const when=instant===undefined?stamp.replace('T',' '):local(instant)
+  if(when.slice(0,10)<'1900-01-01'||when.slice(0,10)>'2100-12-31')throw Error('Нужна дата между 1900 и 2100 годами.')
+
+  const candidates=instants(when,zone)
+  if(!candidates.length)throw Error('При переводе часов такого времени нет. Выбери другое время.')
+  const fold=instant!==undefined&&candidates.length>1?candidates.indexOf(instant):undefined
+  return {when,fold}
+}

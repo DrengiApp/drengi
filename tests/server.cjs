@@ -1,0 +1,167 @@
+// Fresh, isolated Compose project. Only its own ledger, image and temporary keys are removed.
+const assert=require('node:assert/strict')
+const {spawnSync}=require('node:child_process')
+const {randomUUID}=require('node:crypto')
+const fs=require('node:fs')
+const http=require('node:http')
+const https=require('node:https')
+const {tmpdir}=require('node:os')
+const {chromium}=require('playwright')
+const dir=fs.mkdtempSync(tmpdir()+'/drengi-install-')
+const instance='test-'+randomUUID().slice(0,12), project='drengi-server-'+instance
+const version=fs.readFileSync('VERSION','utf8').trim()
+const image=project+':'+version
+const home=dir+'/'+project
+const env={...process.env,XDG_DATA_HOME:dir,DRENGI_INSTANCE:instance,DRENGI_RATES:'off',DRENGI_HOME:home}
+const host='drengi.test', origin='https://'+host
+const port=43191
+const run=(cmd,args,ok=true,input)=>{
+  const {status,stdout,stderr}=spawnSync(cmd,args,{env,encoding:'utf8',input})
+  if(ok)assert.equal(status,0,cmd+' '+args[0]+' '+stderr?.slice(-1800))
+  else assert.ok(status>0,'Expected refusal for '+args[1])
+  return stdout
+}
+const server=(...args)=>run('bin/drengi',['server',...args])
+const reject=(...args)=>run('bin/drengi',['server',...args],false)
+const compose=['compose','--env-file','/dev/null','-f','compose.yaml','-p',project]
+const postgres=[...compose,'exec','-T','--user','postgres','db']
+const sql=(query,db='drengi')=>run('docker',[...postgres,'psql','-d',db,'-Atqc',query]).trim()
+function code(output){
+  const match=output.match(/[0-9A-F]{4}(?:-[0-9A-F]{4}){3}/)
+  assert.ok(match,'Missing installation code')
+  return match[0]
+}
+function post(path,data,status,headers={}){
+  return new Promise((resolve,reject)=>{
+    const req=http.request({hostname:'127.0.0.1',port,path,method:'POST',headers:{
+      host,origin,'X-Forwarded-Proto':'https','X-Drengi':'1','Content-Type':'application/json',...headers
+    }},res=>{
+      res.resume()
+      if(res.statusCode!==status)reject(new Error(path+' expected '+status+', got '+res.statusCode))
+      else resolve()
+    })
+    req.on('error',reject)
+    req.end(JSON.stringify(data))
+  })
+}
+async function main(){
+  reject('install','http://'+host)
+  reject('install',origin,'70000')
+  assert.equal(run('bin/drengi',['version']).trim(),version)
+  const initial=code(server('install',origin,String(port)))
+  assert.equal(run('docker',[...compose,'exec','-T','app','php','bin/console','--version']).trim(),'Drengi '+version)
+  assert.equal(fs.existsSync(home+'/Drengi.html'),false)
+  reject('install','https://other.test')
+  assert.equal(sql('SELECT count(*) FROM app_users'),'0')
+  await post('/session',{},404)
+  await post('/api/session',{},403,{origin:'https://other.test'})
+  await post('/api/session',{},403,{host:'other.test'})
+  await post('/api/session',{},403,{'X-Forwarded-Proto':'http'})
+  for(let i=0;i<5;i++)await post('/api/setup',{code:'wrong'},403)
+  await post('/api/setup',{code:initial},403)
+  const expired=code(server('code'))
+  sql("UPDATE server_setup SET expires=now()-interval '1 minute'")
+  await post('/api/setup',{code:expired},403)
+  const valid=code(server('code'))
+  await post('/api/setup',{code:expired},403)
+  const credentials={login:'owner',password:randomUUID()}
+  await post('/api/setup',{...credentials,code:valid,name:'Home',profile:'Test',firstAccount:'Cash',timezone:'invalid'},422)
+  assert.equal(sql('SELECT count(*) FROM app_users'),'0')
+  assert.equal(sql('SELECT count(*) FROM sessions'),'0')
+  console.log('OK HTTPS origin, disabled launcher, attempt limit, expiry, rotation, rollback')
+
+  // HTTPS terminates at a test proxy on loopback. No DNS or public server is involved.
+  run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-subj','/CN='+host,'-days','1',
+    '-keyout',dir+'/key','-out',dir+'/cert'])
+  const proxy=https.createServer({key:fs.readFileSync(dir+'/key'),cert:fs.readFileSync(dir+'/cert')},(req,res)=>{
+    const upstream=http.request({hostname:'127.0.0.1',port,path:req.url,method:req.method,
+      headers:{...req.headers,'x-forwarded-proto':'https','x-real-ip':'127.0.0.1'}},response=>{
+      res.writeHead(response.statusCode,response.headers)
+      response.pipe(res)
+    })
+    upstream.on('error',()=>res.writeHead(502).end())
+    req.pipe(upstream)
+  })
+  await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve))
+  let browser
+  try{
+    browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--no-proxy-server',
+      '--host-resolver-rules=MAP '+host+' 127.0.0.1:'+proxy.address().port]})
+    const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:375,height:810}})
+    page.setDefaultTimeout(8000)
+    const input=(name,value)=>page.locator('input[name="'+name+'"]').fill(value)
+    const click=name=>page.getByRole('button',{name,exact:true}).last().click()
+    const pick=async(label,text)=>{
+      await page.locator('button[aria-label^="'+label+' ·"]').click()
+      await page.getByRole('combobox').fill(text)
+      await page.keyboard.press('Enter')
+    }
+    await page.goto(origin)
+    await input('code',valid)
+    await input('username',credentials.login)
+    await input('new-password',credentials.password)
+    await click('Настроить бюджет')
+    await input('budget','Семья')
+    await input('profile','Автор')
+    await input('firstAccount','Кошелёк')
+    await pick('Основная валюта','USD')
+    await pick('Часовой пояс','Берлин')
+    await click('Назад')
+    await click('Светлая тема')
+    await click('Настроить бюджет')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    const setup=page.waitForResponse(r=>r.url()===origin+'/api/setup')
+    await click('Создать и открыть')
+    assert.equal((await setup).status(),200)
+    const opened=page.getByRole('button',{name:'Мои бюджеты · Семья',exact:true})
+    await opened.waitFor()
+    assert.ok((await page.locator('.local-info').textContent()).includes(' · '+version))
+    const cookie=(await page.context().cookies()).find(c=>c.name==='__Host-drengi_session')
+    assert.ok(cookie?.secure && cookie.httpOnly && cookie.path==='/' && cookie.sameSite==='Strict')
+    const verify="SELECT u.login,u.theme,o.name,m.timezone,m.admin,a.code,c.name FROM server_setup s JOIN app_users u ON u.id=s.owner_id JOIN book_members m ON m.user_id=u.id JOIN objects o ON o.book=m.book AND o.id=m.member JOIN assets a ON a.book=m.book AND a.main JOIN objects c ON c.book=m.book AND c.kind='account' WHERE s.digest IS NULL AND NOT u.launcher"
+    const expected='owner|light|Автор|Europe/Berlin|t|USD|Кошелёк'
+    assert.equal(sql(verify),expected)
+    await post('/api/setup',{code:valid},410)
+    reject('code')
+    await click('Закрыть доступ')
+    await click('Закрыть доступ')
+    await page.getByRole('heading',{name:'Вход в Дреньги'}).waitFor()
+    assert.equal((await page.context().cookies()).length,0)
+    console.log('OK first login, settings, Secure cookie, single owner and sign out')
+    server('stop')
+    server('install',origin)
+    fs.writeFileSync(home+'/server.updating','')
+    reject('start')
+    reject('install',origin)
+    server('update')
+    await page.reload()
+    await input('username',credentials.login)
+    await input('current-password',credentials.password)
+    await click('Войти')
+    await opened.waitFor()
+    assert.equal(sql(verify),expected)
+    const [file]=fs.readdirSync(home+'/backups').filter(f=>f.endsWith('.tar'))
+    const archive=home+'/backups/'+file
+    assert.equal(fs.statSync(archive).mode&0o077,0)
+    run('tar',['-xf',archive,'-C',dir])
+    for(const key of ['login','init','server'])assert.ok(fs.readFileSync(dir+'/'+key).equals(fs.readFileSync(home+'/'+key)))
+    run('docker',[...postgres,'createdb','restore_test'])
+    run('docker',[...postgres,'pg_restore','--exit-on-error','-d','restore_test'],true,fs.readFileSync(dir+'/ledger.dump'))
+    assert.equal(sql(verify,'restore_test'),expected)
+    assert.equal(sql('SELECT count(*) FROM sessions','restore_test'),'0')
+    const restored=run('env',['DRENGI_HOME='+dir,'DRENGI_IMAGE='+image,'docker',
+      ...compose,'run','-T','--rm','--no-deps','--user','999:999','-e','DRENGI_ORIGIN='+origin,'-e','DRENGI_DATABASE=restore_test',
+      'app','php','bin/console','server','check'])
+    assert.match(restored,/Владелец настроен/)
+    console.log('OK repeat install, update, password login and pg_restore')
+  }finally{
+    await browser?.close()
+    proxy.close()
+  }
+}
+main().finally(()=>{
+  run('docker',[...compose,'--profile','prices','down','-v'])
+  if(spawnSync('docker',['image','inspect',image]).status===0)
+    run('docker',['image','rm',image])
+  fs.rmSync(dir,{recursive:true})
+}).catch(e=>{console.error(e);process.exitCode=1})

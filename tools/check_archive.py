@@ -1,0 +1,124 @@
+"""Verify one Drengi archive or compare two. Exit 0 for success, 1 for differences, 2 for errors."""
+import hashlib
+import json
+import os
+import re
+import sys
+import zipfile
+
+
+TABLES = ('assets', 'icons', 'objects', 'manual_rates', 'rate_rules', 'entries', 'history', 'users', 'source')
+
+
+def require(condition):
+    if not condition:
+        raise ValueError
+
+
+def check(path, number):
+    section = 'ZIP'
+    try:
+        require(os.path.getsize(path) <= 64 * 1024**2)
+        with zipfile.ZipFile(path) as archive:
+            files = archive.infolist()
+            names = {item.filename for item in files}
+            require(len(names) == len(files) <= 8192 and sum(item.file_size for item in files) <= 256 * 1024**2)
+            section = 'manifest'
+            require(archive.getinfo('manifest.json').file_size <= 524288)
+            meta = json.loads(archive.read('manifest.json'))
+            require(meta['format'] in ('drengi-book/2', 'drengi-book/3') and isinstance(meta['settings'], dict))
+            utc = meta['format'] == 'drengi-book/3'
+            require(('timezone' in meta['settings']) != utc)
+            require(set(meta['files']) == set(TABLES))
+            expected = {'manifest.json', *(table + '.jsonl' for table in TABLES)}
+            result = {'settings': json.dumps(meta['settings'], sort_keys=True, allow_nan=False)}
+            counts = []
+            assets, icons, objects = set(), set(), {}
+            authors, users, source = {}, set(), set()
+            assignments = {}
+            has_member = False
+            for section in TABLES:
+                raw, content = hashlib.sha256(), hashlib.sha256()
+                count = 0
+                with archive.open(section + '.jsonl') as stream:
+                    while line := stream.readline(8388609):
+                        require(len(line) <= 8388608)
+                        raw.update(line)
+                        row = json.loads(line)
+                        require(isinstance(row, dict))
+                        if section == 'objects':
+                            # Older drengi-book/2 exports omitted empty assignments.
+                            row.setdefault('assigned_to', None)
+                        # Keep row order, ignoring JSON whitespace and the order of object keys.
+                        content.update(json.dumps(row, sort_keys=True, allow_nan=False).encode() + b'\n')
+                        count += 1
+                        if section in ('assets', 'icons', 'objects', 'users'):
+                            key = row['id']
+                            require(isinstance(key, str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,160}', key))
+                        if section == 'assets':
+                            require(key not in assets)
+                            assets.add(key)
+                        elif section == 'icons':
+                            name = f'icons/{key}.png'
+                            require(key not in icons and row['path'] == name and archive.getinfo(name).file_size <= 524288)
+                            png = archive.read(name)
+                            require(png.startswith(b'\x89PNG\r\n\x1a\n') and hashlib.sha256(png).hexdigest() == row['sha256'])
+                            icons.add(key)
+                            expected.add(name)
+                        elif section == 'objects':
+                            require(key not in objects and (row['icon'] is None or row['icon'] in icons))
+                            if utc and row.get('through') is not None:
+                                require(row['kind'] == 'account' and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', row['through']))
+                            objects[key] = row['kind']
+                            if row['kind'] == 'author':
+                                authors[key] = row['name']
+                            if row['assigned_to'] is not None:
+                                require(row['kind'] == 'author' and isinstance(row['assigned_to'], str))
+                                assignments[key] = row['assigned_to']
+                        elif section == 'entries':
+                            require(objects.get(row['account']) == 'account' and row['asset'] in assets)
+                            require(row['author'] is None or row['author'] in authors)
+                            require(row['op'] and row['kind'] and re.fullmatch(r'-?[0-9]+', row['minor']))
+                        elif section == 'history':
+                            require(row.get('actor_id') is None or row['actor_id'] in authors)
+                        elif section == 'users':
+                            require(key not in users and key in authors and authors[key] == row['name'])
+                            require(isinstance(row['name'], str) and isinstance(row['member'], bool))
+                            require(('timezone' in row) != utc)
+                            has_member |= row['member']
+                            users.add(key)
+                        elif section == 'source':
+                            pair = (row['section'], row['key'])
+                            require(pair not in source and isinstance(row['fields'], dict))
+                            require(all(v is None or type(v) in (str, int) for v in row['fields'].values()))
+                            source.add(pair)
+                if section == 'objects':
+                    require(all(target in authors and target not in assignments for target in assignments.values()))
+                elif section == 'users':
+                    require(has_member and users == authors.keys())
+                spec = meta['files'][section]
+                require(type(spec['rows']) is int and count == spec['rows'] and raw.hexdigest() == spec['sha256'])
+                result[section] = content.digest()
+                counts.append(f'{section}={count}')
+            section = 'ZIP'
+            require(names == expected)
+    except Exception:
+        # ZIP, JSON and OS errors can contain private names or text from the file.
+        print(f'Архив {number} · ошибка проверки раздела {section}', file=sys.stderr)
+        raise SystemExit(2) from None
+    print(f'Архив {number} · OK · ' + ' '.join(counts))
+    return result
+
+
+if __name__ == '__main__':
+    if len(sys.argv) not in (2, 3):
+        print('python3 tools/check_archive.py FILE [FILE2]', file=sys.stderr)
+        sys.exit(2)
+    first = check(sys.argv[1], 1)
+    if len(sys.argv) == 3:
+        second = check(sys.argv[2], 2)
+        changed = [section for section in first if first[section] != second[section]]
+        if changed:
+            print('Различия в разделах · ' + ', '.join(changed))
+            sys.exit(1)
+        print('Данные совпадают.')

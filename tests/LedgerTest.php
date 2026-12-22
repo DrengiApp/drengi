@@ -1,0 +1,1048 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{Accounts, Budgets, BulkEdit, Clock, Database, Editor, Problem, Rates, Reports};
+use PHPUnit\Framework\TestCase;
+
+final class LedgerTest extends TestCase
+{
+    private Connection $db;
+    private Reports $read;
+
+    protected function setUp(): void
+    {
+        $this->db = Database::open();
+        self::assertSame('drengi_test', $this->db->fetchOne('SELECT current_database()'));
+        $this->db->beginTransaction();
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true)");
+        $this->read = new Reports($this->db, 'Europe/Berlin');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->isTransactionActive()) {
+            $this->db->rollBack();
+        }
+    }
+
+    private function line(string $account='bank',string $minor='-7500',string $asset='eur',string $kind='expense',
+                          ?string $ref='food'): array
+    {
+        return compact('account','minor','asset','kind','ref') + ['when'=>'2020-02-29 16:23:05','tags'=>['t1']];
+    }
+
+    private function write(array $q, string $cmd='save'): array
+    {
+        $request = 'ab479470-6baa-4607-851c-'.bin2hex(random_bytes(6));
+        return (new Editor($this->db,'Europe/Berlin'))->run($cmd,$q + compact('request'));
+    }
+
+    private function reject(array $q, int $status=422, string $cmd='save'): Problem
+    {
+        try {
+            $this->write($q,$cmd);
+            self::fail('Запрос прошёл неожиданно');
+        } catch (Problem $p) {
+            self::assertSame($status,$p->getCode(),$p->getMessage());
+            return $p;
+        }
+    }
+
+    public function testLoginLimitIsSharedAcrossDevicesAndLoginCase(): void
+    {
+        $accounts = new Accounts($this->db,'');
+        for ($i=0; $i<10; $i++) $accounts->limit('test',['login'=>'TestMember']);
+        $accounts->limit('test',['login'=>'SomeoneElse']);
+        $this->expectException(Problem::class);
+        $this->expectExceptionCode(429);
+        $accounts->limit('second',['login'=>'testmember']);
+    }
+
+    public function testExpiredInvitationCannotBeOpened(): void
+    {
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        $token = bin2hex(random_bytes(32));
+        $this->db->executeStatement("INSERT INTO book_invitations(book,digest,issuer,expires)
+            VALUES ('personal',?,'me',now()-interval '1 second')",[hash('sha256',$token)]);
+        $this->expectException(Problem::class);
+        $this->expectExceptionCode(410);
+        (new Budgets($this->db))->preview(compact('token'));
+    }
+
+    public function testReceiptIsARevisionAndReplayIdempotent(): void
+    {
+        $q = ['lines'=>[$this->line()],'request'=>'b0cd6a00-54bf-485e-ad63-735757d7e010'];
+        $saved = $this->write($q);
+        $key = $saved['op'];
+        self::assertTrue($this->write($q)['replayed']);
+        $this->reject(['lines'=>[$this->line('cash')]] + $q,409);
+        $before = Reports::balances($this->db,'2020-03-01','Europe/Berlin');
+        $old = $this->read->lines($key)[0];
+        $row = ['minor'=>'-5000','note'=>'МОЛОКО <svg onload=1>']+$old;
+        $update = ['lines'=>[$row,$this->line('bank','-2000','eur','expense','home'),
+                             $this->line('bank','-500','eur','expense','hobby')]] + $saved;
+        $second = $this->write($update);
+        $this->reject($update,409);
+        self::assertEqualsCanonicalizing($before,Reports::balances($this->db,'2020-03-01','Europe/Berlin'));
+        $period = ['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $page = $this->read->journal($period+['text'=>'молоко','tag'=>'t1']);
+        self::assertCount(1,$page['ops']);
+        self::assertCount(3,$page['ops'][0]);
+        self::assertSame('5000',$page['totals'][0]['outgoing']);
+        $this->reject($second,422,'void');
+        $this->write($second+['reason'=>'Дубль'],'void');
+        self::assertCount(0,$this->read->lines($key));
+        self::assertSame(3,$this->read->history(['op'=>$key])['changeCount']);
+    }
+
+    public function testPairFeeAndReporting(): void
+    {
+        $a = $this->line('stellar','-121234567','mtl','transfer',null);
+        $b = $this->line('cash','1212','eur','transfer',null);
+        $fee = $this->line('bank','-101','mtl','expense','fee');
+        $this->reject(['lines'=>[$a]]);
+        $this->reject(['lines'=>[$a,['asset'=>'mtl','account'=>'bank']+$b]]);
+        $this->reject(['lines'=>[$a,['account'=>'stellar']+$b]]);
+        $this->write(['lines'=>[$a,$b,$fee]]);
+        $dates = ['from'=>'2020-02-29','to'=>'2020-02-29'];
+        foreach (['eur','mtl'] as $asset) {
+            $rows = $this->read->journal($dates+compact('asset'));
+            self::assertSame(1,$rows['total']);
+            self::assertCount(3,$rows['ops'][0]);
+        }
+        self::assertSame(0,$this->read->journal($dates+['account'=>'stellar','asset'=>'eur'])['total']);
+        $report = $this->read->report($dates+['asset'=>'mtl']);
+        self::assertSame('-101',array_column($report['groups'],'minor','kind')['expense']);
+        $s = $this->read->statement($dates+['account'=>'cash','asset'=>'eur']);
+        self::assertSame('1212',$s['totals'][0]['incoming']);
+        self::assertSame('13662',$s['rows'][0]['running']);
+        self::assertSame($s['totals'][0]['closing'],$s['rows'][0]['running']);
+    }
+
+    public function testIndependentFeeOnTransferAndExchange(): void
+    {
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $before=Reports::balances($this->db,$day['to'],'Europe/Berlin');
+        $fee=$this->line('stellar','-7','xlm','expense','fee');
+        foreach (['transfer','exchange'] as $kind) {
+            $a=$this->line('bank','-1000','eur',$kind,null);
+            $b=$this->line($kind==='transfer'?'cash':'bank','1100','usd',$kind,null);
+            $this->reject(['lines'=>[$a,$b,$this->line('bank','7','xlm','income','gift')]]);
+            $this->reject(['lines'=>[$a,$b,['when'=>'2020-02-29 16:23:06']+$fee]]);
+            $this->reject(['lines'=>[$a,$b,['account'=>'secret']+$fee]]);
+            $this->reject(['lines'=>[$a,$b,['account'=>'other']+$fee]],409);
+            $saved=$this->write(['lines'=>[$a,$b,$fee]]);
+            $q=$day+['asset'=>'xlm','account'=>'stellar'];
+            $journal=$this->read->journal($q);
+            self::assertSame(1,$journal['total']);
+            self::assertSame([false,false,true],array_column($journal['ops'][0],'matched'));
+            self::assertSame('-7',$this->read->report($q+['tree'=>true])['tree'][0]['minor']);
+            self::assertSame('7',$this->read->statement($q)['totals'][0]['outgoing']);
+            $lines=$this->read->lines($saved['op']);
+            $lines[2]=['asset'=>'usd','account'=>'bank','minor'=>'-15']+$lines[2];
+            $edited=$this->write($saved+['lines'=>$lines]);
+            self::assertSame(0,$this->read->journal($q)['total']);
+            self::assertSame('-15',$this->read->report($day+['asset'=>'usd','kind'=>'expense'])['groups'][0]['minor']);
+            $this->write($edited+['reason'=>'Проверка отмены'],'void');
+            self::assertEqualsCanonicalizing($before,Reports::balances($this->db,$day['to'],'Europe/Berlin'));
+        }
+    }
+
+    public function testFeeCategoryBelongsToTheBook(): void
+    {
+        $default=fn()=>$this->read->catalog()['book']['fee_category'];
+        self::assertNull($default());
+        foreach (['bank','secret','gift','missing'] as $id) {
+            $this->reject(['feeCategory'=>$id],422,'settings');
+        }
+        $a=$this->line('bank','-1000','eur','transfer',null);
+        $b=$this->line('cash','1000','eur','transfer',null);
+        $fee=$this->line('stellar','-7','xlm','expense','fee');
+        $this->reject(['previousFee'=>null,'lines'=>[$a,$b]]);
+        $this->reject(['previousFee'=>null,'lines'=>[$fee,$fee,$fee]]);
+        $this->reject(['previousFee'=>null,'lines'=>[$a,$b,['account'=>'other']+$fee]],409);
+        self::assertNull($default());
+        $saved=$this->write(['previousFee'=>null,'lines'=>[$a,$b,$fee]]);
+        self::assertSame('fee',$default());
+        $this->reject(['feeCategory'=>'home','previous'=>null],409,'settings');
+        $setting=$this->write(['feeCategory'=>'home','previous'=>'fee'],'settings');
+        $change=$this->read->history($setting)['changes'][0];
+        self::assertSame('Комиссия',$change['prior']->name);
+        self::assertSame('Для дома',$change['result']->name);
+        $this->write($saved+['lines'=>$this->read->lines($saved['op'])]);
+        $this->write(['previousFee'=>null,'lines'=>[$a,$b,$fee]]);
+        self::assertSame('home',$default());
+        $this->write(['previousFee'=>'home','lines'=>[$a,$b,$fee]]);
+        self::assertSame('fee',$default());
+        $this->db->fetchOne("SELECT set_config('drengi.book','other',true)");
+        self::assertNull($default());
+        $this->reject(['feeCategory'=>'fee'],422,'settings');
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true)");
+        $this->write(['feeCategory'=>null,'previous'=>'fee'],'settings');
+        self::assertNull($default());
+    }
+
+    public function testMissingPriceForFeeOnNeutralTransfer(): void
+    {
+        $this->write(['lines'=>[$this->line('bank','-800','gel','transfer',null),
+            $this->line('cash','800','gel','transfer',null),$this->line('bank','-1','gel','expense','fee')]]);
+        $missing=$this->read->report(['from'=>'2020-02-29','to'=>'2020-02-29'])['missing'];
+        self::assertSame('gel',$missing[0]['asset']);
+        self::assertSame(1,$missing[0]['n']);
+    }
+
+    public function testCutoffAndOneTimeException(): void
+    {
+        $wrong=['lines'=>[$this->line('cash','-123','mtl')]];
+        self::assertTrue($this->reject($wrong,409)->fields['allowOnce']);
+        $this->write($wrong+['once'=>true]);
+        $this->reject($wrong,409);
+        $saved=$this->write(['lines'=>[$this->line()]]);
+        $version=$this->read->version();
+        $params=['account'=>'bank','through'=>'2020-02-29T22:59:59Z','revision'=>$version];
+        $this->write($params,'settings');
+        $this->reject($params,409,'settings');
+        $this->reject(['lines'=>[$this->line()],'once'=>true],409);
+        $this->reject(['lines'=>[$this->line('cash')]]+$saved,409);
+        $this->reject($saved+['reason'=>'Тест'],409,'void');
+        $a=$this->line('cash','-100','eur','transfer',null);
+        $b=$this->line('stellar','100','eur','transfer',null);
+        $this->reject(['lines'=>[$a,$b,$this->line('bank','-16','eur','expense','fee')]],409);
+        $this->reject(['once'=>true,'lines'=>[$this->line('stellar','-500','eur','exchange',null),
+            $this->line('stellar','550','usd','exchange',null),$this->line('bank','-1','xlm','expense','fee')]],409);
+        $this->write(['lines'=>[$a,$b]]);
+        $reopen=['through'=>null,'revision'=>$this->read->version()]+$params;
+        $this->reject($reopen,422,'settings');
+        $this->write($reopen+['reason'=>'Исправление'],'settings');
+        self::assertNotEmpty($this->write($saved+['reason'=>'Тест'],'void'));
+    }
+
+    public function testBoundariesAndAmounts(): void
+    {
+        foreach (['-1.50','0','150','-9223372036854775808','-3e5'] as $n) {
+            $this->reject(['lines'=>[$this->line('cash',$n)]]);
+        }
+        $this->reject(['lines'=>[$this->line('secret')]]);
+        self::assertFalse($this->db->fetchOne("SELECT 1 FROM objects WHERE book='other'"));
+        self::assertFalse($this->db->fetchOne("SELECT has_table_privilege(current_user, 'history', 'DELETE')"));
+        $this->write(['lines'=>[$this->line('bank','-9007199254740993')]]);
+        $this->write(['lines'=>[$this->line('bank','-1')]]);
+        $page=$this->read->journal(['from'=>'2020-02-29','to'=>'2020-02-29']);
+        self::assertSame('9007199254740994',$page['totals'][0]['outgoing']);
+    }
+
+    public function testTimezone(): void
+    {
+        [$wall,$moment] = Clock::at('2026-12-21 00:30:00','Europe/Helsinki');
+        self::assertSame('2026-12-21 00:30:00',$wall);
+        self::assertSame('2026-12-20T22:30:00Z', Clock::utc($moment));
+        [$one,$t1]=Clock::at('2026-10-25 02:30:00','Europe/Berlin',null,0);
+        [$two,$t2]=Clock::at('2026-10-25 02:30:00','Europe/Berlin',null,1);
+        self::assertSame($one,$two);
+        self::assertSame(3600,strtotime($t2)-strtotime($t1));
+        $this->reject(['lines'=>[['when'=>'2026-10-25 02:30:00']+$this->line()]],409);
+        $this->reject(['lines'=>[['when'=>'2026-03-29 02:30:00']+$this->line()]]);
+        $this->reject(['lines'=>[['when'=>'2026-02-29 10:00:00']+$this->line()]]);
+    }
+
+    public function testPersonalDayAndSharedInstant(): void
+    {
+        $helsinki = new Reports($this->db,'Europe/Helsinki');
+        $editor = new Editor($this->db,'Europe/Helsinki','u2','Другой участник');
+        $row = ['when'=>'2020-03-01 00:30:00']+$this->line();
+        $save = fn()=>$editor->run('save',['request'=>'ab479470-6baa-4607-851c-'.bin2hex(random_bytes(6)),'lines'=>[$row]]);
+        $op = $save()['op'];
+        self::assertSame('u2',$this->read->lines($op)[0]['author']);
+        self::assertSame('Другой участник',$this->read->history(['op'=>$op])['changes'][0]['actor']);
+        foreach ([[$this->read,'2020-02-29','23:30:00'],[$helsinki,'2020-03-01','00:30:00']] as [$view,$day,$time]) {
+            $q = ['from'=>$day,'to'=>$day,'account'=>'bank','asset'=>'eur'];
+            self::assertSame("$day $time",$view->journal($q)['ops'][0][0]['when']);
+            self::assertSame('7500',$view->statement($q)['totals'][0]['outgoing']);
+            self::assertSame(substr($day,0,7),$view->report($q)['groups'][0]['period']);
+        }
+        $bank = fn(string $zone)=>array_column(array_filter(Reports::balances($this->db,'2020-02-29',$zone),
+            fn($r)=>$r['account']==='bank'),'minor','asset')['eur'];
+        self::assertSame('7500',bcsub($bank('Europe/Helsinki'),$bank('Europe/Berlin')));
+        $this->write(['revision'=>$this->read->version(),'account'=>'bank','through'=>'2020-02-29T22:59:59Z'],'settings');
+        try { $save(); self::fail('Личная зона обошла дату сверки'); }
+        catch (Problem $e) { self::assertSame(409,$e->getCode()); }
+        foreach (['2026-03-29'=>23,'2026-10-25'=>25] as $day=>$hours) {
+            [$start, $stop]=Clock::range($day,$day,'Europe/Helsinki');
+            self::assertSame($hours*3600,strtotime($stop)-strtotime($start));
+        }
+    }
+
+    public function testTimezonesArePrivateToEachMembership(): void
+    {
+        $context=function(string $book,string $member) {
+            $this->db->fetchOne("SELECT set_config('drengi.book',?,true),set_config('drengi.member',?,true)",[$book,$member]);
+            return $this->db->fetchFirstColumn('SELECT timezone FROM book_members');
+        };
+        self::assertSame([null],$context('personal','u2'));
+        self::assertSame(1,$this->db->executeStatement("UPDATE book_members SET timezone='Europe/Helsinki'"));
+        self::assertSame([null],$context('personal','me'));
+        self::assertSame([],$context('other','me'));
+        self::assertSame([null],$context('other','u2'));
+        self::assertSame(['Europe/Helsinki'],$context('personal','u2'));
+        self::assertFalse($this->db->fetchOne("SELECT has_table_privilege(current_user,'book_members','INSERT')"));
+        self::assertFalse($this->db->fetchOne("SELECT has_column_privilege(current_user,'book_members','admin','UPDATE')"));
+        self::assertFalse($this->db->fetchOne("SELECT has_column_privilege(current_user,'book_members','user_id','UPDATE')"));
+    }
+
+    public function testArchivedTransferKeepsItsActualTimeWhenAddingFee(): void
+    {
+        $this->db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,asset,minor,note,tags,author)
+            SELECT 'personal','legacy','2014-01-01 08:00:15','2014-01-01 08:00:15+04','archive','transfer',a,'eur',v,'','{}','u2'
+            FROM (VALUES ('bank',-400),('cash',400)) t(a,v)");
+        $op=$this->read->operation('legacy');
+        $fee=['when'=>$op['lines'][0]['when']]+$this->line('bank','-12','eur','expense','fee');
+        $saved=$this->write(['op'=>'legacy','lines'=>[...$op['lines'],$fee],'version'=>0]);
+        $after=$this->read->lines($saved['op']);
+        self::assertSame(['u2','u2','me'],array_column($after,'author'));
+        self::assertSame([$op['lines'][0]['moment']],array_values(array_unique(array_column($after,'moment'))));
+        $this->reject(['op'=>'legacy','version'=>0,'lines'=>$op['lines']],409);
+        $q=['from'=>'2014-01-01','to'=>'2014-01-01','account'=>'bank'];
+        $stmt=$this->read->statement($q+['asc'=>true]);
+        self::assertSame('412',$stmt['totals'][0]['outgoing']);
+        self::assertSame('233588',$stmt['rows'][1]['running']);
+        $onlyFee=$this->read->statement($q+['text'=>'КОМИССИЯ']);
+        self::assertSame(1,$onlyFee['total']);
+        self::assertSame($stmt['totals'],$onlyFee['totals']);
+        self::assertSame('233588',$onlyFee['rows'][0]['running']);
+        self::assertSame('233600',$this->read->statement($q+['text'=>'наличные'])['rows'][0]['running']);
+    }
+
+    public function testIndependentCurrencyAndTimeFilters(): void
+    {
+        $q=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $this->write(['lines'=>[$this->line('bank','-350','eur','expense','milk'),$this->line('bank','-500')]]);
+        $this->write(['lines'=>[$this->line('bank','-1000','rub')]]);
+        $f=$q+['asset'=>'eur','ref'=>'food','account'=>'family'];
+        self::assertSame('850',$this->read->journal($f)['totals'][0]['outgoing']);
+        self::assertSame('500',$this->read->journal($f+['exactRef'=>true])['totals'][0]['outgoing']);
+        $selected=$this->read->journal($q+['asset'=>'eur','max'=>'400']);
+        self::assertSame('350',$selected['totals'][0]['outgoing']);
+        self::assertSame([true,false],array_column($selected['ops'][0],'matched'));
+        $this->write(['lines'=>[['when'=>'2020-02-29 23:30:00']+$this->line('bank','-1')]]);
+        $helsinki=new Reports($this->db,'Europe/Helsinki');
+        self::assertSame(3,$this->read->journal($q)['total']);
+        self::assertSame(2,$helsinki->journal($q)['total']);
+        $tomorrow=$helsinki->journal(['from'=>'2020-03-01','to'=>'2020-03-01']);
+        self::assertSame('2020-03-01 00:30:00',$tomorrow['ops'][0][0]['when']);
+    }
+
+    public function testStatementOmitsOnlyDormantZeroBalances(): void
+    {
+        $this->write(['lines'=>[$this->line('cash','100','amd','income','wage')]]);
+        $this->write(['lines'=>[$this->line('cash','-100','amd')]]);
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29','account'=>'cash'];
+        $period=$this->read->statement($day);
+        self::assertSame(['amd','eur'],array_column($period['totals'],'asset'));
+        self::assertSame('100',$period['totals'][0]['incoming']);
+        self::assertSame('100',$period['totals'][0]['outgoing']);
+        self::assertSame('0',$period['totals'][0]['closing']);
+        $later=$this->read->statement(['account'=>'cash','from'=>'2020-03-01','to'=>'2020-03-31']);
+        self::assertSame(['eur'],array_column($later['totals'],'asset'));
+        self::assertSame('12450',$later['totals'][0]['closing']);
+    }
+
+    public function testHistoricalValuationAndPaymentFilter(): void
+    {
+        $line=$this->line('coins','-1000000000','btc');
+        $this->write(['lines'=>[['when'=>'2016-01-02 16:00:00']+$line]]);
+        $this->write(['lines'=>[$line]]);
+        $this->write(['lines'=>[$this->line('bank','-5')]]);
+        $range=['from'=>'2016-01-01','to'=>'2020-03-01','asset'=>'btc','step'=>'year'];
+        // 0.05 EUR × 1.10 is exactly 5.5 US cents. Never round the reciprocal rate first.
+        $half=$this->read->report(['asset'=>'eur','target'=>'usd']+$range);
+        self::assertSame('-6',$half['groups'][0]['minor']);
+        self::assertSame('eur',$this->read->report(['from'=>$range['from'],'to'=>$range['to']])['target']);
+        $report=$this->read->report($range+['target'=>'eur']);
+        self::assertSame('eur',$report['target']);
+        self::assertSame([],$report['missing']);
+        self::assertSame(['-320000','-7727273'],array_column($report['groups'],'minor'));
+        $dollars=$this->read->report($range+['target'=>'usd']);
+        self::assertSame(['-400000','-8500000'],array_column($dollars['groups'],'minor'));
+        self::assertSame(['-1000000000','-1000000000'],
+            array_column($this->read->report($range+['target'=>'btc'])['groups'],'minor'));
+        self::assertArrayNotHasKey('btc',Rates::at($this->db,'2016-01-01'));
+        self::assertSame('2016-01-02',Rates::at($this->db,'2016-01-03')['btc']['asof']);
+        self::assertArrayNotHasKey('btc',Rates::at($this->db,'2016-01-04'));
+        self::assertSame('2016-01-02',Rates::at($this->db,'2016-01-09')['usd']['asof']);
+        self::assertArrayNotHasKey('usd',Rates::at($this->db,'2016-01-10'));
+        self::assertArrayNotHasKey('btc',Rates::at($this->db,'2016-01-10'));
+        $this->write(['lines'=>[['when'=>'2016-01-01 16:00:00']+$line]]);
+        $partial=$this->read->report($range+['target'=>'eur']);
+        self::assertSame($report['groups'],$partial['groups']);
+        self::assertSame([['asset'=>'btc','n'=>1,'first'=>'2016-01-01','last'=>'2016-01-01']],$partial['missing']);
+    }
+
+    public function testOneValuationDateOrEachPaymentDate(): void
+    {
+        $year=['from'=>'2020-01-01','to'=>'2020-12-31','target'=>'eur','asset'=>'rub','account'=>'other'];
+        foreach (['2020-01-02'=>'0.0125','2020-12-18'=>'0.01'] as $date=>$price) {
+            $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub',?,?)",[$date,$price]);
+            $this->write(['lines'=>[['when'=>"$date 12:00:00",'note'=>$date]+$this->line('other','-1000000','rub','expense','milk')]]);
+        }
+        $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub',timezone('Europe/Berlin',now())::date,0.008)");
+        $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub','2019-12-31',0.01),('personal','rub','2020-12-31',0.02)");
+        foreach (['historical'=>['-12500','-10000'],'current'=>['-8000','-8000']] as $mode=>$amounts) {
+            $q=$year+compact('mode')+['asc'=>true];
+            $r=$this->read->report($q+['ref'=>'food']);
+            self::assertSame(['2020-01','2020-12'],array_column($r['groups'],'period'));
+            self::assertSame($amounts,array_column($r['groups'],'minor'));
+            self::assertSame([], $r['missing']);
+            $s=$this->read->statement($q);
+            self::assertSame($amounts,array_column($s['rows'],'converted'));
+            $journal=$this->read->journal($q+['ref'=>'food']);
+            self::assertSame($amounts,array_map(fn($lines)=>$lines[0]['converted'],$journal['ops']));
+            self::assertSame($mode==='current'?'-16000':'-22500',$journal['totals'][0]['converted']);
+            self::assertSame(['-1000000','-1000000'],array_column($s['rows'],'minor'));
+            self::assertSame($mode==='current'?'16000':'22500',$s['valuation']['outgoing']);
+            self::assertSame($mode==='current'?'6896':'8620',$s['valuation']['initial']);
+            self::assertSame($mode==='current'?'-9104':'-22760',$s['valuation']['closing']);
+            self::assertSame($mode==='current'?'0':'-8880',$s['valuation']['difference']);
+            self::assertSame($s['valuation']['closing'],$this->read->balanceValue(
+                ['day'=>$q['to'],'target'=>'eur','mode'=>$mode,'accounts'=>['other']])['minor']);
+            $one=$this->read->statement($q+['text'=>'2020-12']);
+            self::assertSame($s['valuation'],$one['valuation']);
+            self::assertSame([$amounts[1]],array_column($one['rows'],'converted'));
+            self::assertSame($s['rows'][1]['running'],$one['rows'][0]['running']);
+        }
+        self::assertArrayNotHasKey('valuation',$this->read->statement(['target'=>'']+$year));
+        $this->expectException(Problem::class);
+        $this->read->report($year+['mode'=>'end']);
+    }
+
+    private function assetEdit(string $id): array
+    {
+        $row=$this->db->fetchAssociative('SELECT name,code,scale,crypto,main,hidden,auto_rate FROM assets WHERE id=?',[$id]);
+        return ['asset'=>$id,'revision'=>$this->read->version()]+$row;
+    }
+
+    public function testAccountBalancesAddUpAfterConversion(): void
+    {
+        $q=['day'=>'2016-01-02','target'=>'usd'];
+        // 124.50 and 285.50 EUR at 1.25 USD/EUR both land on a half-cent.
+        $result=$this->read->balanceValue($q+['accounts'=>['cash','joint1']]);
+        self::assertSame('51251',$result['minor']);
+        self::assertSame('51251',$result['parts'][0]['converted']);
+        self::assertSame('41000',$result['parts'][0]['minor']);
+        $friend=$this->read->balanceValue(['day'=>$q['day'],'target'=>'eur','accounts'=>['friend']]);
+        self::assertSame('-274',$friend['minor']);
+    }
+
+    public function testBranchTotalsAndCrossCurrencyBalances(): void
+    {
+        $uah=$this->write(['kind'=>'asset','instrument'=>'iso:UAH','code'=>'UAH','name'=>'₴','scale'=>2],'add')['op'];
+        $this->write($this->assetEdit($uah)+['day'=>'2020-02-29','price'=>'0.025'],'asset');
+        $this->write(['lines'=>[$this->line('bank','-500','eur'),$this->line('bank','-550','usd','expense','milk')]]);
+        $q=['from'=>'2020-02-29','to'=>'2020-02-29','target'=>$uah,'tree'=>true];
+        $r=$this->read->report($q);
+        $tree=array_column($r['tree'],null,'ref');
+        self::assertSame('-40000',$tree['food']['minor']);
+        self::assertSame('-20000',$tree['food']['direct']);
+        self::assertSame(2,$tree['food']['n']);
+        self::assertSame('-20000',$tree['milk']['minor']);
+        self::assertSame('food',$tree['milk']['parent']);
+        self::assertNull($this->read->report($q+['ref'=>'milk'])['tree'][0]['parent']);
+        self::assertSame('-20000',$this->read->report($q+['ref'=>'food','exactRef'=>true])['tree'][0]['minor']);
+        $hits=$this->read->journal($q+['ref'=>'milk'])['ops'][0];
+        self::assertArrayNotHasKey('converted',$hits[0]);
+        self::assertSame('-20000',$hits[1]['converted']);
+        $totals=$this->read->balanceValue(['day'=>$q['to'],'target'=>$uah,'accounts'=>['bank']]);
+        self::assertSame('9320000',$totals['minor']);
+        self::assertSame([],$totals['missing']);
+        $unknown=$this->read->balanceValue(['day'=>$q['from'],'target'=>$uah,'accounts'=>['other']]);
+        self::assertNull($unknown['minor']);
+        self::assertSame(['rub'],$unknown['missing']);
+        $native=$this->read->balanceValue(['day'=>$q['from'],'target'=>'rub','accounts'=>['other']]);
+        self::assertSame('862000',$native['minor']);
+        $this->expectException(Problem::class);
+        $this->read->balanceValue(['day'=>$q['to'],'target'=>'eur','accounts'=>['secret']]);
+    }
+
+    public function testBankIsExplicitAndSourceCannotBeSelectedByTicker(): void
+    {
+        $rule=['day'=>'2020-02-29','method'=>'bank'];
+        $this->write($this->assetEdit('usd')+['rule'=>$rule],'asset');
+        self::assertSame('ECB',Rates::at($this->db,'2020-02-29')['usd']['source']);
+        self::assertSame('fiat',Rates::at($this->db,'2016-01-02')['usd']['source']);
+        $this->write($this->assetEdit('rub')+['rule'=>$rule],'asset');
+        self::assertArrayNotHasKey('rub',Rates::at($this->db,gmdate('Y-m-d')));
+        $private=$this->write(['name'=>'Свой доллар','kind'=>'asset','code'=>'USD','scale'=>2],'add')['op'];
+        $this->reject($this->assetEdit($private)+['rule'=>$rule],422,'asset');
+        $this->reject($this->assetEdit('btc')+['rule'=>$rule],422,'asset');
+        $this->reject(['kind'=>'asset','instrument'=>'iso:USD','code'=>'UAH','name'=>'Проверка','scale'=>2],422,'add');
+        self::assertFalse($this->db->fetchOne("SELECT has_table_privilege(current_user,'live_rates','UPDATE')"));
+    }
+
+    public function testTokenIdentityInceptionGoldAndLivePrice(): void
+    {
+        self::assertArrayNotHasKey('mtl',Rates::at($this->db,'2021-05-31'));
+        self::assertSame('peg',Rates::at($this->db,'2021-06-01')['mtl']['source']);
+        $token=$this->db->fetchOne("SELECT id FROM instruments WHERE code='AUMTL'");
+        $new=['kind'=>'asset','code'=>'AUMTL','crypto'=>true,'scale'=>7];
+        $id=$this->write($new+['name'=>'Золото','instrument'=>$token],'add')['op'];
+        $other=$this->write($new+['name'=>'Другой эмитент'],'add')['op'];
+        $quotes=Rates::at($this->db,'2021-11-29');
+        self::assertSame('gold',$quotes[$id]['source']);
+        self::assertSame('100.0000000',bcdiv($quotes[$id]['n'],$quotes[$id]['d'],7));
+        self::assertArrayNotHasKey($other,$quotes);
+        self::assertArrayNotHasKey($id,Rates::at($this->db,'2021-11-28'));
+        $day=$this->db->fetchOne("SELECT timezone('Europe/Berlin',now())::date");
+        $live=Rates::at($this->db,$day,'Europe/Berlin')['gel'];
+        self::assertNotNull($live['observed']);
+        self::assertSame('0.33333333',bcdiv($live['n'],$live['d'],8));
+        self::assertArrayNotHasKey('gel',Rates::at($this->db,Clock::day($day)->modify('-1 day')->format('Y-m-d'),'Europe/Berlin'));
+    }
+
+    public function testDatedPegsCsvAndIsolation(): void
+    {
+        $private=$this->write(['name'=>'Частная','code'=>'USD','kind'=>'asset','scale'=>2],'add')['op'];
+        $this->assertArrayNotHasKey($private,Rates::at($this->db,'2020-02-29'));
+        $dates=['from'=>'2020-02-28','to'=>'2020-03-02','asset'=>$private,'target'=>'usd'];
+        $csv="\xEF\xBB\xBFДата;Курс\r\n2020-02-28;2\r\n2020-02-29;3,25";
+        $rules=new Drengi\RateRules($this->db);
+        self::assertSame(2,$rules->preview($private,$csv)['added']);
+        self::assertArrayNotHasKey($private,Rates::at($this->db,'2020-02-29'));
+        $this->write($this->assetEdit($private)+compact('csv'),'asset');
+        self::assertSame(2,$rules->preview($private,$csv)['same']);
+        foreach (['2020-02-29,0','2020-02-30,1.5',"2020-02-28,3\n2020-02-28,1",'2020-02-28,1e8'] as $bad) {
+            $this->reject($this->assetEdit($private)+['csv'=>$bad],422,'asset');
+        }
+        $this->reject($this->assetEdit($private)+['csv'=>'2020-02-28,9'],409,'asset');
+        $this->write($this->assetEdit($private)+['csv'=>'2020-02-28,9','replace'=>true],'asset');
+        $peg=['method'=>'peg','day'=>'2020-03-01','anchor'=>'usd','factor'=>'2.5'];
+        $this->write($this->assetEdit($private)+['rule'=>$peg],'asset');
+        $this->write($this->assetEdit('gel')+['rule'=>['anchor'=>$private,'factor'=>'0.4']+$peg],'asset');
+        $history=Rates::history($this->db,'Europe/Berlin',$dates);
+        self::assertCount(4,$history);
+        self::assertNull($history[0]['n']);
+        self::assertSame('3.5750',bcdiv($history[1]['n'],$history[1]['d'],4));
+        self::assertSame('2.5000',bcdiv($history[2]['n'],$history[2]['d'],4));
+        $chain=Rates::at($this->db,'2020-03-01')['gel'];
+        self::assertSame('0.90909090',bcdiv($chain['n'],$chain['d'],8));
+        // A same-day exception in an intermediate anchor changes the entire chain.
+        $this->write($this->assetEdit($private)+['day'=>'2020-03-01','price'=>'5'],'asset');
+        $chain=Rates::at($this->db,'2020-03-01')['gel'];
+        self::assertSame('2',bcdiv($chain['n'],$chain['d']));
+        $this->write($this->assetEdit($private)+['rule'=>['method'=>'none','day'=>'2020-03-02']],'asset');
+        self::assertArrayNotHasKey('gel',Rates::at($this->db,'2020-03-02'));
+        $this->db->fetchOne("SELECT set_config('drengi.book','other',true)");
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM rate_rules'));
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM manual_rates'));
+        self::assertSame([],Rates::at($this->db,'2020-03-01'));
+    }
+
+    public function testBackdatedCycleAndDisjointPegs(): void
+    {
+        $peg=['method'=>'peg','day'=>'2020-04-01','factor'=>'1','anchor'=>'rub'];
+        $this->write($this->assetEdit('gel')+['rule'=>$peg],'asset');
+        $this->write($this->assetEdit('rub')+['rule'=>['method'=>'market','day'=>'2020-04-01']],'asset');
+        $this->write($this->assetEdit('rub')+['rule'=>['anchor'=>'gel','day'=>'2020-01-01']+$peg],'asset');
+        // Removing the April boundary retroactively would make the two intervals overlap.
+        $this->db->beginTransaction();
+        $this->reject($this->assetEdit('rub')+['rule'=>['method'=>'remove','day'=>'2020-04-01']],422,'asset');
+        $this->db->rollBack();
+        self::assertCount(2,(new Drengi\RateRules($this->db))->list('rub'));
+        $this->reject($this->assetEdit('rub')+['rule'=>$peg],422,'asset');
+        $this->reject($this->assetEdit('rub')+['rule'=>['anchor'=>'secret']+$peg],422,'asset');
+    }
+
+    public function testManualRatesAndAssetChanges(): void
+    {
+        $date='2020-02-29';
+        $q=['day'=>$date,'asset'=>'btc','name'=>'₿','code'=>'BTC','scale'=>8,'crypto'=>true,'main'=>false,
+            'auto_rate'=>true,'hidden'=>false,'price'=>'0.5'];
+        $edit=fn()=>['revision'=>$this->read->version()]+$q;
+        $this->reject(['scale'=>7]+$edit(),422,'asset');
+        $this->reject(['previous'=>['name'=>'Устаревшая версия']]+$edit(),409,'asset');
+        $this->reject(['hidden'=>true,'main'=>true]+$edit(),422,'asset');
+        $this->reject(['price'=>'1e3']+$edit(),422,'asset');
+        $stale=$edit();
+        $this->write($stale,'asset');
+        $this->reject($stale,409,'asset');
+        $r=Rates::at($this->db,$date)['btc'];
+        self::assertSame('manual',$r['source']);
+        self::assertSame('500000000000000000000000',$r['n']);
+        self::assertSame('crypto',Rates::at($this->db,'2020-03-01')['btc']['source']);
+        $this->write(['lines'=>[$this->line('coins','-1000000','btc')]]);
+        $report=$this->read->report(['from'=>$date,'to'=>$date]);
+        self::assertSame('-1',$report['groups'][0]['minor']);
+        $this->write(['auto_rate'=>false,'main'=>true]+$edit(),'asset');
+        self::assertSame('btc',$this->db->fetchOne('SELECT id FROM assets WHERE main'));
+        self::assertSame('manual',Rates::at($this->db,'2020-03-21')['btc']['source']);
+        $this->write(['main'=>true,'price'=>null]+$edit(),'asset');
+        self::assertSame('crypto',Rates::at($this->db,$date)['btc']['source']);
+        self::assertSame('0.5',$this->read->history([])['changes'][0]['prior']->price);
+        self::assertFalse($this->db->fetchOne("SELECT has_table_privilege(current_user,'market_rates','UPDATE')"));
+    }
+
+    public function testMissingPriceFallsBackToSameDayExchangeOnly(): void
+    {
+        $this->write(['lines'=>[$this->line('bank','-900','gel','exchange',null),
+            $this->line('bank','300','eur','exchange',null)]]);
+        $this->write(['lines'=>[$this->line('bank','-900','gel')]]);
+        $r=$this->read->report(['from'=>'2020-02-29','to'=>'2020-02-29','kind'=>'expense']);
+        self::assertTrue($r['trade']);
+        self::assertSame('-300',$r['groups'][0]['minor']);
+        self::assertArrayNotHasKey('gel',Rates::at($this->db,'2020-03-01'));
+        self::assertArrayNotHasKey('gel2',Rates::at($this->db,'2020-02-29'));
+    }
+
+    public function testValuationThroughQuotedLegAndNeutralTransfers(): void
+    {
+        $range=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $this->write(['lines'=>[$this->line('bank','-800','gel','transfer',null),
+            $this->line('cash','800','gel','transfer',null)]]);
+        self::assertSame([],$this->read->report($range)['missing']);
+        self::assertSame('gel',$this->read->report($range+['account'=>'cash'])['missing'][0]['asset']);
+        $this->write(['lines'=>[$this->line('bank','-800','gel','exchange',null),
+            $this->line('bank','110','usd','exchange',null)]]);
+        $this->write(['lines'=>[$this->line('bank','-1600','gel')]]);
+        $r=$this->read->report($range+['kind'=>'expense']);
+        self::assertSame('-200',$r['groups'][0]['minor']);
+        self::assertSame('trade',Rates::at($this->db,'2020-02-29')['gel']['source']);
+        $this->write(['lines'=>[
+            ['when'=>'2020-02-29 23:30:00']+$this->line('bank','-800','amd','exchange',null),
+            ['when'=>'2020-02-29 23:30:00']+$this->line('bank','110','usd','exchange',null)]]);
+        self::assertArrayNotHasKey('amd',Rates::at($this->db,'2020-02-29','Europe/Helsinki'));
+        self::assertSame('trade',Rates::at($this->db,'2020-03-01','Europe/Helsinki')['amd']['source']);
+    }
+
+    public function testReconciliationIsInclusiveToTheSecondAcrossTimezones(): void
+    {
+        self::assertArrayNotHasKey('timezone',$this->read->catalog()['book']);
+        $this->write(['lines'=>[$this->line()]]);
+        $settings=['revision'=>$this->read->version(),'account'=>'bank'];
+        foreach (['2020-02-29','2020-02-29T15:23:05','2020-02-29T15:23:05+01:00','2020-02-30T00:00:00Z','2099-12-31T00:00:00Z'] as $bad) {
+            $this->reject(['through'=>$bad]+$settings,422,'settings');
+        }
+        $cut='2020-02-29T15:23:05Z';
+        $this->write(['through'=>$cut]+$settings,'settings');
+        self::assertSame($cut,array_column($this->read->catalog()['objects'],'through','id')['bank']);
+        $this->reject(['lines'=>[$this->line()]],409);
+        $this->write(['lines'=>[['when'=>'2020-02-29 16:23:06']+$this->line('bank','-90')]]);
+        $q=['account'=>'bank','after'=>$cut,'target'=>'eur'];
+        foreach (['Europe/Berlin'=>'2020-02-29','Asia/Tokyo'=>'2020-03-01'] as $zone=>$day) {
+            $r=new Reports($this->db,$zone);
+            $filter=$q+['from'=>$day,'to'=>$day];
+            $s=$r->statement($filter);
+            self::assertSame(1,$s['total']);
+            self::assertSame('90',$s['totals'][0]['outgoing']);
+            self::assertSame('226500',$s['totals'][0]['initial']);
+            self::assertSame('226410',$s['totals'][0]['closing']);
+            self::assertSame('226500',$s['valuation']['initial']);
+            self::assertSame(1,$r->journal($filter)['total']);
+            $bank=array_filter($r->atCutoff($cut),fn($v)=>$v['account']==='bank');
+            self::assertSame('226500',array_column($bank,'minor','asset')['eur']);
+        }
+    }
+
+    public function testCurrencyOrder(): void
+    {
+        $ids=fn()=>array_column($this->read->catalog()['assets'],'id');
+        $move=fn($id,$anchor=null,$after=false)=>['kind'=>'asset','parent'=>null,'revision'=>$this->read->version()]+compact('id','anchor','after');
+        $before=$this->read->catalog();
+        $q=$move('btc','rub')+['request'=>'85401eea-b511-4bbe-b318-634fbfacff4f'];
+        $this->write($q,'move');
+        self::assertTrue($this->write($q,'move')['replayed']);
+        self::assertSame(['eur','btc','rub','usd','mtl','xlm','gel','gel2','amd'],$ids());
+        $change=$this->read->history([])['changes'][0];
+        self::assertSame(4,$change['prior']->position);
+        self::assertSame(2,$change['result']->position);
+        $this->reject(['revision'=>$q['revision']]+$move('rub'),409,'move');
+        foreach ([$move('eur'),$move('rub','eur'),$move('rub','cash'),$move('cash'),$move('usd','usd'),
+            $move('btc','rub'),['parent'=>'rub']+$move('usd')] as $bad) {
+            $this->reject($bad,422,'move');
+        }
+        $this->write($move('gel2','btc',true),'move');
+        $this->write($move('rub'),'move');
+        self::assertSame(['eur','btc','gel2','usd','mtl','xlm','gel','amd','rub'],$ids());
+        $after=$this->read->catalog();
+        self::assertEqualsCanonicalizing($before['assets'],$after['assets']);
+        self::assertSame($before['objects'],$after['objects']);
+        $new=$this->write(['kind'=>'asset','name'=>'Тест','code'=>'TEST','scale'=>2],'add');
+        self::assertSame($new['op'],array_slice($ids(),-1)[0]);
+        $stale=$move('rub','usd');
+        $this->write(['main'=>true]+$this->assetEdit('usd'),'asset');
+        $this->reject($stale,409,'move');
+        self::assertSame('usd',$ids()[0]);
+        $this->reject($move('usd'),422,'move');
+    }
+
+    public function testAccountPlacementAndOrdering(): void
+    {
+        $children=fn($folder)=>$this->db->fetchFirstColumn("SELECT id FROM objects WHERE parent=? ORDER BY position,id",[$folder]);
+        $move=fn($id,$parent,$anchor=null,$after=false)=>['revision'=>$this->read->version()]+compact('id','parent','anchor','after');
+        $balances=Reports::balances($this->db,'2099-12-31','Europe/Berlin');
+        $this->write($move('reserve','family','cash'),'move');
+        self::assertSame(['reserve','cash','bank','other'],$children('family'));
+        $q=$move('reserve','digital','stellar',true);
+        $this->write($q,'move');
+        self::assertSame(['stellar','reserve','coins'],$children('digital'));
+        $this->reject($q,409,'move');
+        $this->reject($move('cash','bank'),422,'move');
+        $this->reject($move('bank','family','stellar'),422,'move');
+        $this->reject($move('friend','family'),422,'move');
+        $this->reject($move('store','family'),422,'move');
+        $this->reject($move('food','family'),422,'move');
+        $this->write($move('digital','family','cash',true),'move');
+        self::assertSame(['cash','digital','bank','other'],$children('family'));
+        $this->reject($move('family','digital'),422,'move');
+        $this->reject($move('family','family'),422,'move');
+        $this->write($move('digital',null,'family'),'move');
+        $this->write(['revision'=>$this->read->version(),'account'=>'reserve','parent'=>null],'settings');
+        self::assertNull($this->db->fetchOne("SELECT parent FROM objects WHERE id='reserve'"));
+        $this->write(['revision'=>$this->read->version(),'account'=>'reserve','parent'=>'family'],'settings');
+        self::assertSame(['cash','bank','other','reserve'],$children('family'));
+        $this->write(['kind'=>'account','parent'=>'digital','name'=>'Наличные'],'add');
+        $this->reject($move('cash','digital'),422,'move');
+        self::assertEqualsCanonicalizing($balances,Reports::balances($this->db,'2099-12-31','Europe/Berlin'));
+    }
+
+    public function testTreeEditsPreserveReferencesAndStayInsideOneCatalog(): void
+    {
+        $edit=fn($object,$name,$parent)=>compact('object','name','parent')+['revision'=>$this->read->version()];
+        $move=fn($id,$parent,$anchor=null)=>compact('id','parent','anchor')+['revision'=>$this->read->version()];
+        $rows=fn($kind)=>$this->db->fetchFirstColumn('SELECT id FROM objects WHERE kind=? AND parent IS NULL ORDER BY position,id',[$kind]);
+        $folders=$rows('folder');
+        $entries=$this->db->fetchAllAssociative('SELECT id,account,ref,tags FROM entries ORDER BY id');
+        foreach ([['category','cafe','food'],['source','gift','wage'],['tag','t2','t1']] as [$kind,$id,$target]) {
+            $this->write($move($id,null,$target),'move');
+            self::assertSame($id,$rows($kind)[0]);
+            $this->write($move($id,$target),'move');
+            $this->reject($move($target,$id),422,'move');
+            $this->reject($move($id,$id),422,'move');
+            $this->reject($edit($target,'Тест',$id),422,'settings');
+            $this->reject($edit($id,'   ',null),422,'settings');
+            $this->reject($edit($id,'Тест','family'),422,'settings');
+            $q=$edit($id,'Новое имя',null);
+            $this->write($q,'settings');
+            $this->reject($q,409,'settings');
+            self::assertSame('Новое имя',$this->db->fetchOne('SELECT name FROM objects WHERE id=? AND parent IS NULL',[$id]));
+        }
+        $this->reject($edit('gift','зАРпЛАТА',null),422,'settings');
+        $this->reject($move('food',null,'wage'),422,'move');
+        $this->reject($move('food','wage'),422,'move');
+        $this->reject($move('family','food'),422,'move');
+        $this->reject($edit('me','Смена автора',null),422,'settings');
+        $this->reject($edit('bank','Другой счёт',null),422,'settings');
+        $this->reject($edit('secret','Чужой объект',null),422,'settings');
+        $this->write($edit('food','Еда','cafe'),'settings');
+        self::assertSame('food',$this->db->fetchOne("SELECT parent FROM objects WHERE id='milk'"));
+        self::assertSame($folders,$rows('folder'));
+        self::assertSame($entries,$this->db->fetchAllAssociative('SELECT id,account,ref,tags FROM entries ORDER BY id'));
+    }
+
+    public function testFolderIconAndSubtree(): void
+    {
+        $icon=$this->write(['pixels'=>base64_encode(str_repeat("\xff\xff\x88\xff",4096))],'icon')['op'];
+        $folder=$this->write(['kind'=>'folder','name'=>'Карты','icon'=>$icon],'add')['op'];
+        $this->reject(['remove'=>$icon],409,'icon');
+        $edit=fn($object,$name,$parent,$icon)=>compact('object','name','parent','icon')+['revision'=>$this->read->version()];
+        $this->write($edit('family','Карты',$folder,$icon),'settings');
+        $this->reject($edit($folder,'Круг','family',null),422,'settings');
+        $this->reject($edit('family','Карты',null,$icon),422,'settings');
+        $this->write($edit($folder,'Банки',null,null),'settings');
+        $this->reject(['remove'=>$icon],409,'icon');
+        $this->write($edit('family','Счета',null,null),'settings');
+        self::assertSame('family',$this->db->fetchOne("SELECT parent FROM objects WHERE id='bank'"));
+        $this->write(['remove'=>$icon],'icon');
+        $this->reject($edit($folder,'Тест',null,$icon),422,'settings');
+        $this->reject(['kind'=>'folder','name'=>'Тест','icon'=>$icon],422,'add');
+    }
+
+    public function testExcludedAccountRequiresExplicitSettings(): void
+    {
+        $q=fn($account,$parent,$excluded)=>compact('account','parent','excluded')+['revision'=>$this->read->version()];
+        $stored=fn()=> $this->db->fetchAssociative("SELECT parent,excluded,hidden FROM objects WHERE id='store'");
+        $before=Reports::balances($this->db,'2099-12-31','Europe/Berlin');
+        $this->write($q('store',null,false),'settings');
+        self::assertSame(['parent'=>null,'excluded'=>false,'hidden'=>false],$stored());
+        $this->write($q('store',null,true),'settings');
+        $this->write($q('store','family',false),'settings');
+        self::assertSame(['parent'=>'family','excluded'=>false,'hidden'=>false],$stored());
+        $this->reject($q('store','family',true),422,'settings');
+        $this->reject($q('friend',null,true),422,'settings');
+        $this->reject($q('store',null,true)+['id'=>'store'],422,'move');
+        $this->write($q('store',null,true),'settings');
+        self::assertSame(['parent'=>null,'excluded'=>true,'hidden'=>false],$stored());
+        $this->reject(['kind'=>'account','name'=>'Долг','debt'=>true,'excluded'=>true],422,'add');
+        $this->reject(['kind'=>'folder','name'=>'Группа','excluded'=>true],422,'add');
+        $id=$this->write(['kind'=>'account','name'=>'Вне итогов','excluded'=>true],'add')['op'];
+        self::assertTrue($this->db->fetchOne('SELECT excluded FROM objects WHERE id=?',[$id]));
+        self::assertEqualsCanonicalizing($before,Reports::balances($this->db,'2099-12-31','Europe/Berlin'));
+    }
+
+    public function testArchivePreservesTreeHistoryAndBalances(): void
+    {
+        $objects=fn()=>array_column($this->read->catalog()['objects'],null,'id');
+        $before=$objects();
+        $balances=Reports::balances($this->db,'2099-01-01','Europe/Berlin');
+        $lines=$this->read->lines('group1');
+        foreach (['bank','store','family','food','wage','t1'] as $id) {
+            $target=$before[$id]['kind']==='account'?['account'=>$id]:['object'=>$id,'name'=>$before[$id]['name']];
+            $q=$target+['revision'=>$this->read->version(),'hidden'=>true];
+            $this->reject(['hidden'=>'false']+$q,422,'settings');
+            $change=$this->write($q,'settings');
+            $this->reject($q,409,'settings');
+            $entry=$this->read->history(['op'=>$change['op']])['changes'][0];
+            self::assertFalse($entry['prior']->hidden);
+            self::assertTrue($entry['result']->hidden);
+            self::assertSame(array_replace_recursive($before,[$id=>['hidden'=>true]]),$objects());
+            self::assertSame($lines,$this->read->lines('group1'));
+            self::assertEqualsCanonicalizing($balances,Reports::balances($this->db,'2099-01-01','Europe/Berlin'));
+            $this->write($target+['revision'=>$change['version'],'hidden'=>false],'settings');
+            self::assertSame($before,$objects());
+        }
+        $this->reject(['account'=>'bank','hidden'=>true,'previous'=>['hidden'=>true],'revision'=>$this->read->version()],409,'settings');
+    }
+
+    private function batch(array $q): array
+    {
+        $plan=(new BulkEdit($this->db,'Europe/Berlin'))->preview($q);
+        $this->write($q+['token'=>$plan['token']],'bulk');
+        return $plan;
+    }
+
+    private function blockedBatch(array $q,string $why): void
+    {
+        try {
+            (new BulkEdit($this->db,'Europe/Berlin'))->preview($q);
+            self::fail('Недопустимая выборка принята');
+        } catch (Problem $p) {
+            self::assertStringContainsString($why,$p->getMessage());
+        }
+    }
+
+    public function testBulkUsesMatchedPositionsAcrossPagesAndRechecksPreview(): void
+    {
+        $filter=['from'=>'1900-01-01','to'=>'2100-12-31','ref'=>'food','min'=>'1','asset'=>'eur'];
+        $q=compact('filter')+['field'=>'tagAdd','value'=>'t2'];
+        $bulk=new BulkEdit($this->db,'Europe/Berlin');
+        $plan=$bulk->preview($q);
+        $total=$this->read->journal($filter)['total'];
+        self::assertGreaterThan(60,$total);
+        self::assertSame($total,$plan['operations']);
+        self::assertCount(60,$plan['rows']);
+        $params=$q+['token'=>$plan['token'],'request'=>'77d81ffa-362a-4fff-bb81-f27d6451c609'];
+        $more=$bulk->preview($params+['offset'=>60]);
+        self::assertNotSame($plan['rows'][0][0]['id'],$more['rows'][0][0]['id']);
+        self::assertSame(0,$this->read->version());
+        $this->reject(['value'=>'t1']+$params,409,'bulk');
+        $this->reject(['filter'=>['text'=>'Кофе']+$filter]+$params,409,'bulk');
+        $this->reject($q,409,'bulk');
+        $before=$this->read->lines('group1');
+        $this->write($params,'bulk');
+        self::assertTrue($this->write($params,'bulk')['replayed']);
+        $op=$this->read->operation('group1');
+        self::assertGreaterThan(0,$op['version']);
+        self::assertSame($before[1],$op['lines'][1]);
+        self::assertSame(['t2'],$op['lines'][0]['tags']);
+        self::assertSame($before[0]['id'],$op['lines'][0]['id']);
+        self::assertSame($total,$this->read->journal(['tag'=>'t2']+$filter)['total']);
+        self::assertSame(0,$bulk->preview($q)['lines']);
+        $this->reject($q+['token'=>$plan['token']],409,'bulk');
+        $this->batch(['field'=>'tagRemove']+$q);
+        self::assertSame($before,$this->read->lines('group1'));
+        $this->batch(['field'=>'category','value'=>'cafe']+$q);
+        self::assertSame(['cafe','home'],array_column($this->read->lines('group1'),'ref'));
+    }
+
+    public function testCurrencyMergeMovesPricesSettingsOpeningAndKeepsAudit(): void
+    {
+        $db=$this->db;
+        $db->executeStatement("UPDATE assets SET scale=4 WHERE id='gel'");
+        $db->executeStatement("UPDATE objects SET allowed=ARRAY['gel2','gel','eur'],preferred='gel2' WHERE id='bank'");
+        $db->executeStatement("INSERT INTO manual_rates VALUES ('personal','gel2','2020-01-01',0.3)");
+        $db->executeStatement("INSERT INTO rate_rules VALUES ('personal','amd','2020-01-01','peg','gel2',1),
+            ('personal','gel2','2020-01-02','manual',NULL,NULL)");
+        $db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,asset,minor,note,tags)
+            VALUES('personal','initial','2000-01-01','2000-01-01','archive','opening','bank','gel2',1234,'','{}')");
+        $op=$this->write(['lines'=>[$this->line('bank','-123','gel2')]]);
+        $old=$this->read->lines($op['op'])[0];
+        $plan=$this->batch(['field'=>'asset','merge'=>'gel2','value'=>'gel']);
+        self::assertSame(1,$plan['openings']);
+        self::assertSame(2,$plan['operations']);
+        self::assertSame(['prices'=>1,'rules'=>2,'accounts'=>1],$plan['links']);
+        self::assertFalse($db->fetchOne("SELECT 1 FROM assets WHERE id='gel2'"));
+        self::assertSame('gel',$db->fetchOne("SELECT preferred FROM objects WHERE id='bank'"));
+        self::assertSame('{gel,eur}',$db->fetchOne("SELECT allowed FROM objects WHERE id='bank'"));
+        self::assertSame('gel',$db->fetchOne("SELECT anchor FROM rate_rules WHERE asset='amd'"));
+        self::assertSame('manual',$db->fetchOne("SELECT method FROM rate_rules WHERE asset='gel'"));
+        self::assertSame('0.3',$db->fetchOne("SELECT trim_scale(eur)::text FROM manual_rates WHERE asset='gel'"));
+        self::assertSame('123400',$this->read->lines('initial')[0]['minor']);
+        self::assertSame(array_replace($old,['minor'=>'-12300','asset'=>'gel']),$this->read->lines($op['op'])[0]);
+        self::assertSame('gel2',$this->read->operation($op['op'])['changes'][0]['prior'][0]->asset);
+        self::assertSame(2,$this->read->catalog()['merged'][0]->scale);
+        self::assertSame('gel',$this->read->catalog()['merged'][0]->into);
+        self::assertSame(3,$db->fetchOne("SELECT count(*) FROM history WHERE action IN ('edit','merge') AND actor_id='me'"));
+        $this->reject($op+['reason'=>'Старая версия'],409,'void');
+    }
+
+    public function testBatchKeepsTheSelectionAndRejectsConflictingRates(): void
+    {
+        $filter=['from'=>'1900-01-01','to'=>'2100-12-31','text'=>'Пополнение наличных','account'=>'cash'];
+        $q=['field'=>'tagAdd','value'=>'t2','filter'=>$filter];
+        $plan=(new BulkEdit($this->db,'Europe/Berlin','session1'))->preview($q);
+        self::assertSame(1,$plan['lines']);
+        $this->reject($q+['token'=>$plan['token']],409,'bulk');
+        $this->batch($q);
+        self::assertSame([[],['t2']],array_column($this->read->lines('transfer1'),'tags'));
+        $op=$this->write(['lines'=>[$this->line('bank','-123','gel2')]]);
+        $this->batch(['field'=>'asset','value'=>'gel','filter'=>['asset'=>'gel2','from'=>'2020-02-29','to'=>'2020-02-29']]);
+        self::assertSame('gel',$this->read->lines($op['op'])[0]['asset']);
+        self::assertTrue($this->db->fetchOne("SELECT hidden FROM assets WHERE id='gel2'"));
+        $this->db->executeStatement("INSERT INTO rate_rules VALUES ('personal','gel2','2021-01-01','peg','gel',1)");
+        $this->blockedBatch(['field'=>'asset','merge'=>'gel2','value'=>'gel'],'Замкнутая цепочка');
+        $copy=$this->write(['kind'=>'asset','name'=>'Евро','code'=>'EUR','scale'=>2],'add')['op'];
+        $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal',?,'2021-01-01',0.9)",[$copy]);
+        $this->blockedBatch(['field'=>'asset','merge'=>$copy,'value'=>'eur'],'ручных цен');
+    }
+
+    public function testMergeTreeTagAndFee(): void
+    {
+        $op=$this->write(['lines'=>[['tags'=>['t1','t2']]+$this->line()]]);
+        $this->blockedBatch(['field'=>'tag','merge'=>'t1','value'=>'t2'],'вложенным');
+        $this->batch(['field'=>'tag','merge'=>'t2','value'=>'t1']);
+        self::assertSame(['t1'],$this->read->lines($op['op'])[0]['tags']);
+        $this->write(['feeCategory'=>'food','previous'=>null],'settings');
+        $this->batch(['field'=>'category','merge'=>'food','value'=>'cafe']);
+        self::assertSame('cafe',$this->db->fetchOne('SELECT fee_category FROM books'));
+        self::assertSame('cafe',$this->db->fetchOne("SELECT parent FROM objects WHERE id='milk'"));
+        self::assertSame(['cafe','home'],array_column($this->read->lines('group1'),'ref'));
+        $this->batch(['field'=>'folder','merge'=>'digital','value'=>'family']);
+        self::assertSame('family',$this->db->fetchOne("SELECT parent FROM objects WHERE id='stellar'"));
+        $this->batch(['field'=>'source','merge'=>'wage','value'=>'gift']);
+        self::assertSame('gift',$this->read->lines('d2')[0]['ref']);
+        $this->batch(['field'=>'account','merge'=>'reserve','value'=>'bank']);
+        self::assertSame('bank',$this->read->lines('o3')[0]['account']);
+    }
+
+    public function testBulkConflictsAndSides(): void
+    {
+        $q=['filter'=>['from'=>'1900-01-01','to'=>'2100-12-31','text'=>'Пополнение наличных']];
+        $this->blockedBatch(['field'=>'account','merge'=>'cash','value'=>'bank'],'разных счёта');
+        $this->blockedBatch(['field'=>'asset','merge'=>'usd','value'=>'eur'],'разные инструменты');
+        $this->blockedBatch(['field'=>'assetIn','value'=>'eur','filter'=>['text'=>'Обмен']+$q['filter']],'разных валют');
+        $this->blockedBatch(['field'=>'asset','merge'=>'eur','value'=>'usd'],'основную');
+        $this->blockedBatch(['field'=>'account','merge'=>'cash','value'=>'secret'],'не найден');
+        $this->blockedBatch(['field'=>'asset','value'=>'usd','filter'=>['account'=>'bank']+$q['filter']],'одна сторона');
+        $this->batch(['field'=>'accountIn','value'=>'reserve']+$q);
+        $this->batch(['field'=>'assetIn','value'=>'usd']+$q);
+        self::assertSame(['bank','reserve'],array_column($this->read->lines('transfer1'),'account'));
+        self::assertSame(['eur','usd'],array_column($this->read->lines('transfer1'),'asset'));
+        $this->batch(['field'=>'comment','value'=>'Тест']+$q);
+        self::assertSame("Пополнение наличных\nТест",$this->read->lines('transfer1')[0]['note']);
+        $this->db->executeStatement("UPDATE objects SET through=(SELECT max(moment) FROM entries WHERE op='transfer1') WHERE id='reserve'");
+        $this->blockedBatch(['field'=>'accountOut','value'=>'cash']+$q,'Период закрыт');
+        $this->db->executeStatement("UPDATE assets SET scale=0 WHERE id='gel2'");
+        $this->blockedBatch(['field'=>'asset','value'=>'gel2','filter'=>['text'=>'на неделю']+$q['filter']],'точности');
+        $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal','gel','2020-01-01',1),('personal','gel2','2020-01-01',2)");
+        $this->blockedBatch(['field'=>'asset','merge'=>'gel2','value'=>'gel'],'Разные ручные курсы');
+    }
+
+    public function testRemoveUnusedCatalogItems(): void
+    {
+        $before = $this->read->catalog();
+        $ids = [];
+        foreach (['folder','account','category','source','tag','asset'] as $kind) {
+            $ids[$kind] = $this->write(['kind'=>$kind,'name'=>'Тест','code'=>'TEST','scale'=>2,
+                'parent'=>$kind==='account'?$ids['folder']:null],'add')['op'];
+        }
+        $query = fn($kind)=>['kind'=>$kind,'id'=>$ids[$kind],'revision'=>$this->read->version()];
+        $stale = $query('account');
+        $this->write(['account'=>$ids['account'],'hidden'=>true,'revision'=>$this->read->version()],'settings');
+        $this->reject($stale,409,'remove');
+        $this->reject($query('folder'),422,'remove'); // Hidden children count too.
+        foreach (['account','folder','category','source','tag','asset'] as $kind) {
+            $request = 'b3ec22ce-c78b-490e-8d07-'.bin2hex(random_bytes(6));
+            $q = $query($kind)+compact('request');
+            $saved = $this->write($q,'remove');
+            self::assertTrue($this->write($q,'remove')['replayed']);
+            $event = $this->read->history(['op'=>$saved['op']])['changes'][0];
+            self::assertSame('remove',$event['action']);
+            self::assertSame($kind,$event['prior']->kind);
+            self::assertNull($event['result']);
+            $this->reject($query($kind),404,'remove');
+        }
+        self::assertSame($before,$this->read->catalog());
+    }
+
+    public function testProtectCatalogReferences(): void
+    {
+        $blocked = fn($kind,$id,$code=422)=>$this->reject(compact('kind','id')+
+            ['revision'=>$this->read->version()],$code,'remove');
+        $blocked('author','me');
+        $blocked('account','secret',404); // Other book.
+        $blocked('category','gift',404); // Wrong kind.
+        $blocked('account','reserve'); // Opening balance only.
+        $blocked('source','wage');
+        $blocked('asset','eur');
+        $this->write(['feeCategory'=>'fee','previous'=>null],'settings');
+        $blocked('category','fee');
+        $this->write(['account'=>'bank','allowed'=>['gel','fiat'],'preferred'=>'gel2','revision'=>$this->read->version()],'settings');
+        $blocked('asset','gel');
+        $blocked('asset','gel2');
+        $this->write(['account'=>'bank','allowed'=>[],'preferred'=>null,'revision'=>$this->read->version()],'settings');
+        $this->db->executeStatement("INSERT INTO rate_rules VALUES ('personal','gel',current_date,'peg','gel2',1)");
+        $blocked('asset','gel');
+        $blocked('asset','gel2');
+        $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal','amd',current_date,1)");
+        $blocked('asset','amd');
+        $id=$this->write(['kind'=>'account','name'=>'Пустой'],'add')['op'];
+        $asset=$this->write(['kind'=>'asset','name'=>'Тест','code'=>'TEST','scale'=>2],'add')['op'];
+        $q=['kind'=>'tag','id'=>'t2','revision'=>$this->read->version()];
+        $op=$this->write(['lines'=>[['tags'=>['t2']]+$this->line($id,'-100',$asset,'expense','milk')]]);
+        $this->reject($q,422,'remove'); // A new transaction after opening the editor.
+        $this->write($op+['reason'=>'Тест'],'void');
+        $blocked('tag','t2');
+        $blocked('category','milk');
+        $blocked('account',$id);
+        $blocked('asset',$asset);
+        self::assertSame(0,$this->db->executeStatement("DELETE FROM objects WHERE id='me'"));
+        self::assertSame(0,$this->db->executeStatement("DELETE FROM assets WHERE main"));
+    }
+
+    public function testIconLibraryAndReferences(): void
+    {
+        $this->reject(['pixels'=>'bad'],422,'icon');
+        $this->reject(['pixels'=>str_repeat('!',21848)],422,'icon');
+        $pixels=base64_encode(str_repeat("\x12\x56\x78\xff",64*64));
+        $id=$this->write(compact('pixels'),'icon')['op'];
+        self::assertSame($id,$this->reject(compact('pixels'),409,'icon')->fields['existing']);
+        $png=base64_decode($this->read->catalog()['icons'][$id]);
+        self::assertSame([64,64],array_slice(getimagesizefromstring($png),0,2));
+        $a=$this->write(['kind'=>'account','name'=>'Иконка','icon'=>$id],'add')['op'];
+        $change=fn($account,$icon)=>$this->write(compact('account','icon')+['revision'=>$this->read->version()],'settings');
+        $change('cash',$id);
+        $this->reject(['remove'=>$id],409,'icon');
+        $change($a,null);
+        $this->reject(['remove'=>$id],409,'icon');
+        $change('cash',null);
+        self::assertSame('{fiat}',$this->db->fetchOne("SELECT allowed FROM objects WHERE id='cash'"));
+        $this->write(['remove'=>$id],'icon');
+        self::assertArrayNotHasKey($id,$this->read->catalog()['icons']);
+        $this->reject(['kind'=>'account','name'=>'Дубль','icon'=>$id],422,'add');
+        self::assertStringNotContainsString($pixels,json_encode($this->read->history([])));
+    }
+
+    public function testSettingsAndCatalog(): void
+    {
+        $a=$this->write(['kind'=>'account','parent'=>'family','name'=>'Второй счёт'],'add');
+        $this->reject(['kind'=>'account','parent'=>'family','name'=>'Второй счёт'],422,'add');
+        $currency=['name'=>'Грош','kind'=>'asset','scale'=>7,'code'=>'GR','crypto'=>true];
+        $this->reject(['scale'=>19]+$currency,422,'add');
+        $u=$this->write($currency,'add');
+        $opts=['revision'=>$this->read->version(),'account'=>$a['op'],'preferred'=>$u['op'],'allowed'=>['crypto']];
+        $this->reject(['allowed'=>['fiat']]+$opts,422,'settings');
+        $this->write($opts,'settings');
+        $this->reject(['revision'=>$this->read->version(),'previous'=>['preferred'=>null,'through'=>null,'allowed'=>[]]]+$opts,409,'settings');
+        $this->write(['lines'=>[$this->line($a['op'],'-1234567',$u['op'])]]);
+        $this->reject(['lines'=>[$this->line($a['op'])]],409);
+        self::assertSame('1234567',$this->read->statement(['account'=>$a['op'],'from'=>'2020-02-29','to'=>'2020-02-29'])['totals'][0]['outgoing']);
+    }
+}

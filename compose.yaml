@@ -1,0 +1,70 @@
+name: drengi
+services:
+  db:
+    image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    network_mode: none
+    environment:
+      POSTGRES_DB: ${DRENGI_DATABASE:-drengi}
+      POSTGRES_INITDB_ARGS: "--auth-local=peer --auth-host=reject --locale=C.UTF-8"
+      POSTGRES_PASSWORD_FILE: /run/secrets/init
+      PGDATA: /var/lib/postgresql/18/docker
+    secrets: [init]
+    command: [postgres, "-c", "listen_addresses=", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length_on_error=0"]
+    volumes:
+      - ledger:/var/lib/postgresql
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "gosu", "postgres", "psql", "-X", "-qAt", "-d", "${DRENGI_DATABASE:-drengi}", "-c", "SELECT 1"]
+      interval: 3s
+      retries: 20
+      timeout: 3s
+    restart: unless-stopped
+  app:
+    image: ${DRENGI_IMAGE:-drengi-local:dev}
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DRENGI_PORT:-43187}:8080"
+    environment:
+      DRENGI_PORT: ${DRENGI_PORT:-43187}
+      DRENGI_ORIGIN: ${DRENGI_ORIGIN:-}
+      DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
+    secrets: [login]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:mode=1777
+      - /app/var:uid=33,gid=33,mode=700
+      - /var/run/apache2:uid=33,gid=33,mode=700
+      - /var/lock/apache2:uid=33,gid=33,mode=700
+    volumes:
+      - socket:/var/run/postgresql:ro
+    restart: unless-stopped
+  rates:
+    image: ${DRENGI_IMAGE:-drengi-local:dev}
+    profiles: [prices]
+    command: ["php", "bin/console", "rates", "--watch"]
+    user: "65534:65534"
+    environment:
+      DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
+    depends_on:
+      db:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp:mode=1777]
+    volumes:
+      - socket:/var/run/postgresql:ro
+    restart: unless-stopped
+volumes:
+  ledger:
+  socket:
+secrets:
+  init:
+    file: ${DRENGI_HOME:-${HOME}/.local/share/drengi}/init
+  login:
+    file: ${DRENGI_HOME:-${HOME}/.local/share/drengi}/login

@@ -1,0 +1,213 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, Response};
+
+final class Api
+{
+    private const WRITE = ['save','void','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
+        'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append'];
+    // Browser cookies share a host across ports. Keep parallel local installations independent.
+    private function cookie(): string
+    {
+        if (getenv('DRENGI_ORIGIN')) return '__Host-drengi_session';
+        $port = getenv('DRENGI_PORT') ?: '43187';
+        return $port==='43187' ? 'drengi_session' : 'drengi_session_'.$port;
+    }
+
+    private function host(): string
+    {
+        return '127.0.0.1:'.(getenv('DRENGI_PORT') ?: '43187');
+    }
+
+    public function login(Request $request): Response
+    {
+        if (getenv('DRENGI_ORIGIN')) return new Response('',404);
+        // The private launcher posts its credential to loopback, never in a URL.
+        $key = @file_get_contents('/run/secrets/login');
+        if (!is_string($key) || strlen($key)!==64 || $request->headers->get('host') !== $this->host()
+            || !in_array($request->headers->get('origin'), [null,'null'], true)
+            || !hash_equals(hash_hmac('sha256', 'local-browser', $key),
+                $request->request->getString('ticket'))) {
+            return new Response('Не удалось открыть книгу. Воспользуйся личным файлом входа.', 403);
+        }
+        $db = Database::open();
+        $accounts = new Accounts($db,$this->digest($request));
+        $id = $db->fetchOne('SELECT id FROM app_users WHERE launcher');
+        if (!$id) return new Response('',403);
+        $accounts->start($id);
+        return $accounts->cookie(new RedirectResponse('/',303),$this->cookie());
+    }
+
+    private function digest(Request $request): string
+    {
+        return hash('sha256', $request->cookies->getString($this->cookie()));
+    }
+
+    public function call(Request $request, string $action): Response
+    {
+        try {
+            $upload = in_array($action,['import','convert','append'],true);
+            $origin = getenv('DRENGI_ORIGIN');
+            $server = (bool)$origin;
+            $protocol = $server ? 'https://' : 'http://';
+            $origin = $origin ?: $protocol.$this->host();
+            Problem::check($protocol.$request->headers->get('host')===$origin &&
+                $request->headers->get('origin')===$origin &&
+                (!$server || $request->headers->get('x-forwarded-proto')==='https') &&
+                $request->getContentTypeFormat()===($upload?'form':'json') &&
+                $request->headers->get('X-Drengi')==='1' &&
+                $request->headers->get('Sec-Fetch-Site','same-origin')==='same-origin','Запрос отклонён.',403);
+            $db = Database::open();
+            $key = $this->digest($request);
+            $p = $upload ? $request->request->all() : json_decode($request->getContent(),true,32,JSON_THROW_ON_ERROR);
+            Problem::check(is_array($p));
+            $accounts = new Accounts($db,$key);
+            $budgets = new Budgets($db);
+            if ($action==='inviteInfo') return new JsonResponse($budgets->preview($p));
+            $user = $accounts->current($p,in_array($action,['session','signIn','register','setup'],true));
+            if ($action==='session') {
+                $out = $user ? $accounts->overview() : ['user'=>null,'books'=>[]];
+                if ($server && !$user && (new Installation($db))->pending()) {
+                    $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
+                }
+                return new JsonResponse($out);
+            }
+            if ($action==='setup') {
+                Problem::check($server && !$user,'Первичная настройка недоступна.',410);
+                $out = (new Installation($db))->finish($p,$accounts,$budgets);
+                return $accounts->cookie(new JsonResponse($out),$this->cookie());
+            }
+            // The host proxy overwrites X-Real-IP. Never trust client-supplied forwarding chains.
+            $ip = ($server && filter_var($request->headers->get('x-real-ip'),FILTER_VALIDATE_IP))
+                ? $request->headers->get('x-real-ip') : ($request->getClientIp()??'local');
+            if ($action==='signIn' || $action==='register') {
+                if ($user && $action==='register') {
+                    $budgets->preview($p); // A different tab may have already used this link.
+                    throw new Problem('В этом браузере уже выполнен вход. Выбери «Уже есть аккаунт».',409);
+                }
+                $accounts->limit($ip,$action==='signIn' ? $p : null);
+                if ($action==='signIn') {
+                    $db->transactional(fn()=>$accounts->signIn($p,$user));
+                    $out = $accounts->overview();
+                } else {
+                    $out = $budgets->join($p,$accounts,true);
+                }
+                return $accounts->cookie(new JsonResponse($out),$this->cookie());
+            }
+            if (in_array($action,['credentials','theme','join','createBook','logout'],true)) {
+                Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
+            }
+            if ($action==='credentials') {
+                if ($user['login']!==null) $accounts->limit($ip,$user);
+                $db->transactional(fn()=>$accounts->credentials($p,$user));
+                return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
+            }
+            if ($action==='theme') {
+                $accounts->theme($p,$user);
+                return new JsonResponse(['ok'=>true]);
+            }
+            if ($action==='join') return new JsonResponse($budgets->join($p,$accounts,false));
+            if ($action==='createBook') return new JsonResponse($budgets->create($p));
+            if ($action === 'logout') {
+                $db->executeStatement('DELETE FROM sessions WHERE digest=?', [$key]);
+                $res = new JsonResponse(['ok'=>true]);
+                $res->headers->clearCookie($this->cookie(),$server?'/':'/api',null,$server,true,'strict');
+                return $res;
+            }
+            $book = $p['book']??null;
+            Problem::check(is_string($book) && $book!=='' && strlen($book)<=128 && !str_contains($book,"\0"),'Недоступный бюджет.',403);
+            $out = Database::inBook($db,$book,
+                fn() => $this->execute($db,$budgets,$action,$p,$request), in_array($action,self::WRITE,true));
+            if ($action==='export' || $action==='convert') {
+                return new Response($out,200,['Content-Type'=>'application/zip',
+                    'Content-Disposition'=>'attachment; filename="Drengi-'.gmdate('Y-m-d').'.drengi"']);
+            }
+            return new JsonResponse($out);
+        } catch (Problem $e) {
+            return new JsonResponse(['error'=>$e->getMessage()] + $e->fields,$e->getCode());
+        } catch (\TypeError|\ValueError|\JsonException $e) {
+            return new JsonResponse(['error'=>'Некорректный формат данных.'],400);
+        } catch (\Throwable $e) {
+            error_log('Drengi: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
+            return new JsonResponse(['error'=>'Не удалось получить результат. Обнови данные или повтори этот же запрос.'],500);
+        }
+    }
+
+    private function execute(Connection $db, Budgets $budgets, string $action, array $p, Request $request): array|string
+    {
+        $viewer = $budgets->viewer($p);
+        if ((isset($p['generation']) || in_array($action,self::WRITE,true) || $action==='export')
+            && ($p['generation']??null)!==$viewer['generation']) {
+            throw new Problem('Данные бюджета заменены. Перезагрузи страницу.',409,['replaced'=>true]);
+        }
+        unset($viewer['generation']);
+        if (in_array($action,self::WRITE,true) || $action==='export') {
+            Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
+        }
+        if (in_array($action,['invite','revoke','assignAuthor','renameBook','export','import','convert'],true)) {
+            Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
+        }
+        $personal = $viewer['timezone'];
+        $zone = $p['zone'] ?? (!$personal || $personal==='device' ? 'UTC' : $personal);
+        if (in_array($action,['import','export','convert','append'],true)) {
+            $archive = new BookArchive($db,$zone);
+            if ($action==='export') return $archive->export(($p['transactions']??false)===true);
+            $key = @file_get_contents('/run/secrets/login');
+            Problem::check(is_string($key) && strlen($key)===64,'Не удалось подтвердить сеанс.',403);
+            $secret = hash_hmac('sha256','archive:'.$this->digest($request),$key);
+            if ($action==='append') {
+                return (new TransactionImport($db,$zone,$viewer,$secret))->run($request->files->get('file'),$p);
+            }
+            return $archive->import($request->files->get('file'),$p,$secret,$action==='convert');
+        }
+        $r = new Reports($db,$zone);
+        $result = match ($action) {
+            'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
+            'people' => $budgets->people($viewer['admin']),
+            'profile' => $budgets->profile($p,$viewer),
+            'assignAuthor' => $budgets->assignAuthor($p,$viewer),
+            'preferences' => $budgets->preferences($p),
+            'invite' => $budgets->invite($p),
+            'revoke' => $budgets->revoke($p),
+            'access' => $budgets->access($p,$viewer),
+            'renameBook' => $budgets->rename($p),
+            'myTimezone' => $this->myTimezone($db,$p,$viewer['timezone']),
+            'ratesVersion' => ['ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
+                'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title']],
+            'journal' => $r->journal($p),
+            'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through'])] :
+                ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone)],
+            'balanceValue' => $r->balanceValue($p),
+            'quotes' => ['quotes'=>Rates::at($db,$p['day']??'',$zone),
+                'rules'=>isset($p['asset'])?(new RateRules($db))->list($p['asset']):[]],
+            'previewRates' => (new RateRules($db))->preview($p['asset']??'',$p['csv']??''),
+            'rateHistory' => ['points'=>Rates::history($db,$zone,$p)],
+            'statement' => $r->statement($p),
+            'report' => $r->report($p),
+            'history' => $r->history($p),
+            'removalCheck' => CatalogTree::removal($db,$p),
+            'operation' => $r->operation($p['op']??''),
+            'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
+            'save','void','add','settings','asset','move','remove','bulk','icon' =>
+                (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($action,$p),
+            default => throw new Problem('Команда не найдена.',404),
+        };
+        return $result + ['revision'=>$r->version()];
+    }
+
+    private function myTimezone(Connection $db, array $p, ?string $current): array
+    {
+        $next = $p['timezone']??'';
+        if ($next!=='device') Clock::zone($next);
+        if ($next!==$current) {
+            Problem::check(($p['previous']??null)===$current,'Твой часовой пояс уже изменился. Обнови страницу.',409);
+            $db->executeStatement("UPDATE book_members SET timezone=?
+                WHERE book=current_setting('drengi.book') AND member=current_setting('drengi.member')",[$next]);
+        }
+        return ['timezone'=>$next];
+    }
+}

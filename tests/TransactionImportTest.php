@@ -1,0 +1,329 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{BookArchive, Database, Problem, SnapshotFixture, TransactionImport};
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+
+require_once __DIR__.'/SnapshotFixture.php';
+
+final class TransactionImportTest extends TestCase
+{
+    private Connection $db;
+    private string $path;
+    private const ADMIN = ['admin'=>true,'member'=>'me','name'=>'Администратор','access_id'=>'admin'];
+    private const MEMBER = ['admin'=>false,'member'=>'u2','name'=>'Участник','access_id'=>'member'];
+
+    protected function setUp(): void
+    {
+        $this->db=Database::open();
+        self::assertSame('drengi_test',$this->db->fetchOne('SELECT current_database()'));
+        $this->db->beginTransaction();
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
+        $this->path=tempnam(sys_get_temp_dir(),'transactions-');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->path)) unlink($this->path);
+        if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
+    }
+
+    private function load(array $p=[], array $viewer=self::ADMIN): array
+    {
+        $this->db->fetchOne("SELECT set_config('drengi.member',?,true)",[$viewer['member']]);
+        $file=new UploadedFile($this->path,'data.csv',test:true);
+        return $this->db->transactional(fn()=>(new TransactionImport($this->db,'Europe/Berlin',$viewer,'test-session'))->run($file,$p));
+    }
+
+    private function apply(array $preview, array $selected): array
+    {
+        return ['confirm'=>$preview['confirm'],'selected'=>json_encode($selected),'request'=>$this->db->fetchOne('SELECT gen_random_uuid()')];
+    }
+
+    private function rejected(array $p,int $code=422, array $viewer=self::ADMIN): void
+    {
+        try { $this->load($p,$viewer); self::fail('Expected a rejected request'); }
+        catch (Problem $e) { self::assertSame($code,$e->getCode(),$e->getMessage()); }
+    }
+
+    private function map(array $plan,array $targets): array
+    {
+        $choices=[];
+        foreach ($plan['items'] as $item) {
+            if (isset($targets[$item['name']])) $choices[$item['id']]=['target'=>$targets[$item['name']]];
+        }
+        return ['options'=>json_encode(compact('choices'))];
+    }
+
+    public function testSelectiveAppendAndRetry(): void
+    {
+        $db=$this->db;
+        $archive=new BookArchive($db);
+        $before=$db->fetchOne('SELECT count(*) FROM entries');
+        $generation=$db->fetchOne('SELECT generation FROM books');
+        file_put_contents($this->path,<<<'CSV'
+            -12,35;евро;Продукты;Кошелёк;2024-01-01 12:00;"Сыр; хлеб [Поездка]";;
+            -12.35;EUR;Кафе;Кошелёк;2024-01-01 12:05;Повтор;;
+            -80;EUR;Заначка;Кошелёк;2024-01-01 12:30;;;
+            80;EUR;Кошелёк;Заначка;2024-01-01 12:30;;;
+            200;RUB;Премия;Кошелёк;2024-01-01 13:00:00Z;Бонус;;
+            -10;COIN;Игры;Чужой;2024-01-02 08:00;Лишнее;;
+            -22;EUR;Не покупать;Кошелёк;2024-01-03 20:35;Сниму галочку;;
+            CSV);
+        $plan=$this->load();
+        self::assertCount(6,$plan['rows']);
+        self::assertCount(2,$plan['rows'][2]['lines']);
+        self::assertStringContainsString('В файле',$plan['rows'][1]['duplicate']);
+        $p=$this->map($plan,['Кошелёк'=>'cash','Чужой'=>'@skip','Заначка'=>'@skip'])+['author'=>'u2'];
+        $review=$this->load($p);
+        self::assertTrue($review['rows'][2]['ignored']);
+        self::assertTrue($review['rows'][4]['ignored']);
+        self::assertSame('2024-01-01 14:00:00',$review['rows'][3]['lines'][0]['when']);
+        self::assertSame($before,$db->fetchOne('SELECT count(*) FROM entries'));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM history'));
+        $this->rejected($p+$this->apply($review,[4,3]));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM history'));
+        $save=$p+$this->apply($review,[1,4]);
+        self::assertSame(['applied'=>true,'replayed'=>false,'added'=>2,'created'=>1],$this->load($save));
+        self::assertTrue($this->load($save)['replayed']);
+        $this->rejected(array_replace($save,['selected'=>'[4]']),409);
+        $this->rejected($p+$this->apply($review,[1,4]),409);
+        self::assertSame($before+2,$db->fetchOne('SELECT count(*) FROM entries'));
+        self::assertSame($generation,$db->fetchOne('SELECT generation FROM books'));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM book_copies'));
+        self::assertSame(['Премия'],$db->fetchFirstColumn("SELECT name FROM objects WHERE id LIKE 'x%'"));
+        self::assertFalse($db->fetchOne("SELECT 1 FROM assets WHERE code='COIN'"));
+        self::assertSame(['cash','eur','food',-1235,'u2','{t1}'],$db->fetchNumeric(
+            "SELECT account,asset,ref,minor,author,tags FROM entries WHERE note='Сыр; хлеб [Поездка]'"));
+        self::assertSame(2,$db->fetchOne("SELECT count(*) FROM history WHERE action='create' AND actor_id='me'"));
+        self::assertStringContainsString('В бюджете',$this->load($p)['rows'][0]['duplicate']);
+        file_put_contents($this->path,$archive->export());
+        self::assertGreaterThan(2,count($this->load()['rows']));
+    }
+
+    public function testRulesAndPermissions(): void
+    {
+        $db=$this->db;
+        $db->executeStatement("UPDATE objects SET through='2024-01-01 11:00:00+00' WHERE id='cash'");
+        file_put_contents($this->path,<<<'CSV'
+            Сумма;Валюта;Категория;Счёт;Дата;Комментарий;Куда
+            -4;EUR;Продукты;Наличные;01.01.2024 12:00;До;
+            45;EUR;;Основная карта;2024-01-01T11:00:00Z;Перевод;Наличные
+            -3.001;EUR;Еда;Основная карта;2024-01-01 12:00;Точность;
+            -4;EUR;Продукты;Рублёвая карта;2024-01-01 12:01;Валюта;
+            -4;EUR;Продукты;Наличные;2024-01-01 12:00:01;После;
+            мусор;EUR;Продукты;Наличные;2024-01-01 12:01;Ошибка;
+            CSV);
+        $plan=$this->load([],self::MEMBER);
+        self::assertSame('u2',$plan['author']);
+        foreach ([0,1] as $i) self::assertStringContainsString('период закрыт',mb_strtolower($plan['rows'][$i]['error']));
+        self::assertStringContainsString('точнее',$plan['rows'][2]['error']);
+        self::assertStringContainsString('вне списка',$plan['rows'][3]['error']);
+        self::assertNull($plan['rows'][4]['error']);
+        self::assertNotNull($plan['rows'][5]['error']);
+        self::assertStringContainsString('мусор',$plan['rows'][5]['sample']);
+        $this->rejected(['author'=>'me'],403,self::MEMBER);
+        $this->rejected($this->map($plan,['Наличные'=>'secret']),422,self::MEMBER);
+        $this->rejected($this->map($plan,['Продукты'=>'cash']),422,self::MEMBER);
+        $this->rejected($this->apply($plan,[5,2]),409,self::MEMBER);
+        self::assertSame(0,$db->fetchOne("SELECT count(*) FROM entries WHERE note='После'"));
+        $save=$this->apply($plan,[5]);
+        $this->rejected($save+['sourceZone'=>'UTC'],409,self::MEMBER);
+        $this->rejected($save,409);
+        $this->load($save,self::MEMBER);
+        self::assertSame('u2',$db->fetchOne("SELECT author FROM entries WHERE note='После'"));
+    }
+
+    public function testPartialArchiveAndFullSnapshot(): void
+    {
+        $db=$this->db;
+        $archive=new BookArchive($db);
+        file_put_contents($this->path,$archive->export(true));
+        $zip=new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        self::assertSame(4,$zip->numFiles);
+        self::assertSame('drengi-transactions/1',json_decode($zip->getFromName('manifest.json'),true)['format']);
+        self::assertFalse($zip->locateName('users.jsonl'));
+        self::assertStringNotContainsString('"author"',$zip->getFromName('entries.jsonl'));
+        $zip->close();
+        $plan=$this->load();
+        self::assertSame(0,$plan['openings']);
+        self::assertSame($db->fetchOne("SELECT count(DISTINCT op) FROM entries WHERE kind<>'opening'"),count($plan['rows']));
+        self::assertSame([],array_filter(array_column($plan['rows'],'error')));
+        self::assertSame(count($plan['rows']),count(array_filter(array_column($plan['rows'],'duplicate'))));
+        SnapshotFixture::create($this->path);
+        $plan=$this->load([],self::MEMBER);
+        self::assertCount(2,$plan['rows']);
+        self::assertSame(1,$plan['openings']);
+        self::assertSame([],array_filter(array_column($plan['rows'],'error')));
+        $old=$db->fetchOne('SELECT count(*) FROM entries');
+        $result=$this->load($this->apply($plan,[1,2]),self::MEMBER);
+        self::assertSame(2,$result['added']);
+        self::assertSame($old+3,$db->fetchOne('SELECT count(*) FROM entries'));
+        self::assertSame(3,$db->fetchOne("SELECT count(*) FROM entries WHERE author='u2'"));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM book_sources'));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM book_copies'));
+        self::assertSame(2,$db->fetchOne("SELECT count(*) FROM objects WHERE kind='author'"));
+        self::assertSame(2,$db->fetchOne("SELECT count(*) FROM history WHERE actor_id='u2' AND action='create'"));
+    }
+
+    public function testAnalyticalZipAndBankColumns(): void
+    {
+        $zip=new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('expense.csv',"Категория расходов;Логин;Дата;Комментарий;ID валюты;ID категории;Сумма;ID счёта\nПродукты;user;2024-04-02;Сыр;2;15;3,20;9");
+        $zip->addFromString('income.csv',"Категория доходов;Логин;Дата;Комментарий;ID валюты;ID категории;Сумма;ID счёта\nЗарплата;user;2024-04-02;Доход;2;2;100;9");
+        $zip->addFromString('transfer.csv',"Счёт куда;Счёт откуда;Сумма;Логин;Дата;Комментарий;ID валюты;ID счёта откуда;ID счёта куда\nОсновная карта;Наличные;5;user;2024-04-03;Карта;2;9;10");
+        $zip->addFromString('exchange.csv',"Счёт откуда;Сумма (-);Сумма (+);Код валюты (-);Код валюты (+);ID счёта;Логин;Дата\nНаличные;20;21;EUR;USD;9;user;2024-04-04");
+        $zip->addFromString('account_category.csv',"Наименование счёта;ID счёта;ID родителя\nНаличные;9;-1\nОсновная карта;10;-1");
+        $zip->addFromString('currency.csv',"Код валюты;Курс к рублю;ID валюты\nEUR;1;2");
+        $zip->close();
+        $plan=$this->load();
+        self::assertCount(4,$plan['rows']);
+        self::assertSame([],array_filter(array_column($plan['rows'],'error')));
+        self::assertSame(0,$this->load($this->apply($plan,[1,2,3,4]))['created']);
+        self::assertSame([-320,10000,-500,500,-2000,2100],$this->db->fetchFirstColumn(
+            "SELECT minor FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+        file_put_contents($this->path,mb_convert_encoding("Когда\tГде\tСколько\tЧем\tНазначение\n2025-02-04 12:34\tНаличные\t-12,50\tруб.\tТранспорт","Windows-1251","UTF-8"));
+        $options=json_encode(['columns'=>['header'=>true,'roles'=>['date','account','amount','asset','ref']]]);
+        $plan=$this->load(compact('options'));
+        self::assertNull($plan['rows'][0]['error']);
+        self::assertContains('rub',array_column($plan['items'],'target'));
+        self::assertSame('Транспорт',$plan['items'][2]['name']);
+    }
+
+    public function testWorkbookAndSheetSelection(): void
+    {
+        $zip=new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('xl/workbook.xml','<workbook xmlns:r="urn:test"><sheets>
+            <sheet r:id="s1" name="Итог"/><sheet r:id="s2" name="Выписка"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels','<Relationships>
+            <Relationship Id="s1" Target="worksheets/sheet1.xml"/>
+            <Relationship Id="s2" Target="/xl/worksheets/sheet2.xml"/></Relationships>');
+        $zip->addFromString('xl/sharedStrings.xml','<sst><si><t>Дата</t></si><si><t>Наличные</t></si></sst>');
+        $zip->addFromString('xl/worksheets/sheet1.xml','<worksheet><sheetData/></worksheet>');
+        $zip->addFromString('xl/worksheets/sheet2.xml',<<<'XML'
+            <worksheet><sheetData>
+              <row r="2"><c r="A2" t="inlineStr"><is><t>Отчёт банка</t></is></c></row>
+              <row r="4">
+                <c r="A4" t="s"><v>0</v></c><c r="B4" t="str"><v>Списание</v></c>
+                <c r="C4" t="str"><v>Поступление</v></c><c r="D4" t="str"><v>Валюта</v></c>
+                <c r="E4" t="str"><v>Счёт</v></c><c r="F4" t="str"><v>Категория</v></c>
+              </row>
+              <row r="5">
+                <c r="A5"><v>45292.5</v></c><c r="B5"><f>1+2.5</f><v>3.5</v></c>
+                <c r="D5" t="str"><v>EUR</v></c><c r="E5" t="s"><v>1</v></c>
+                <c r="F5" t="inlineStr"><is><t>Продукты</t></is></c>
+              </row>
+              <row r="7">
+                <c r="A7"><v>45293.25</v></c><c r="C7"><v>42</v></c>
+                <c r="D7" t="str"><v>EUR</v></c><c r="E7" t="s"><v>1</v></c>
+              </row>
+            </sheetData></worksheet>
+            XML);
+        $zip->close();
+        self::assertSame(['Итог','Выписка'],$this->load()['sheets']);
+        $params=['options'=>'{"sheet":1}'];
+        $review=$this->load($params);
+        self::assertSame(['5','7'],array_column($review['rows'],'number'));
+        self::assertStringContainsString('Формулы',implode(' ',$review['warnings']));
+        self::assertSame('2024-01-01 12:00:00',$review['rows'][0]['lines'][0]['when']);
+        self::assertSame('income',$review['rows'][1]['lines'][0]['kind']);
+        $save=$this->apply($review,[1,2]);
+        $this->rejected($save,409);
+        $this->load($params+$save);
+        self::assertSame([-350,4200],$this->db->fetchFirstColumn("SELECT minor FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+    }
+
+    public function testHeaderTransfersMissingAccountsAndTimezones(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            value;currency;object;account;date;comment;user;group
+            30;EUR;Наличные;Основная карта;2025-01-03 15:00;В банке;;
+            -30;EUR;Основная карта;Наличные;2025-01-03 15:00;В банке;;
+            -30;EUR;Основная карта;Наличные;2025-01-03 16:00;Без пары;;
+            -7;EUR;Продукты;Наличные;2025-03-30 02:15;Перевод часов;;
+            CSV);
+        $plan=$this->load();
+        self::assertCount(3,$plan['rows']);
+        self::assertSame(['-30','30'],array_column($plan['rows'][0]['lines'],'minor'));
+        self::assertStringContainsString('вторую строку',$plan['rows'][1]['error']);
+        self::assertStringContainsString('переводе часов',$plan['rows'][2]['error']);
+        self::assertSame('2025-03-30 04:15:00',$this->load(['sourceZone'=>'UTC'])['rows'][2]['lines'][0]['when']);
+        file_put_contents($this->path,<<<'CSV'
+            Дата;Время;Пояс;Сумма;Описание
+            13.05.2025;15:30;Asia/Tokyo;-7,5;Обед
+            13.05.2025;15:30;+09:00;-7,5;Обед
+            13.05.2025;15:35:01;+09:00;-7,5;Обед
+            CSV);
+        $plan=$this->load();
+        self::assertSame(['@choose','@choose','@new'],array_column($plan['items'],'target'));
+        $p=$this->map($plan,['Счёт не указан'=>'cash','Валюта не указана'=>'eur']);
+        $plan=$this->load($p);
+        self::assertSame('2025-05-13 08:30:00',$plan['rows'][0]['lines'][0]['when']);
+        self::assertNotNull($plan['rows'][1]['duplicate']);
+        self::assertNull($plan['rows'][2]['duplicate']);
+    }
+
+    public function testSeparatedIncomeSourcesAndExpenses(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            Операции из банка
+            Дата;Счёт;Валюта;Сумма;Источник;Категория
+            05.01.2026;Наличные;EUR;1000;Работа;
+            05.01.2026;Наличные;EUR;5;;Продукты
+            05.01.2026;Наличные;EUR;5;Работа;Продукты
+            CSV);
+        $plan=$this->load();
+        self::assertSame('income',$plan['rows'][0]['lines'][0]['kind']);
+        self::assertSame('-5',$plan['rows'][1]['lines'][0]['minor']);
+        self::assertNotNull($plan['rows'][2]['error']);
+    }
+
+    public function testRecheckCutoffAfterPreviewAndRollbackWholeSelection(): void
+    {
+        $data="date;amount;currency;account;category\n";
+        for ($i=1;$i<=501;++$i) $data.="2024-11-01 13:00;-$i;EUR;Новый;Продукты\n";
+        $data.="2024-11-01 13:00;-12;EUR;Наличные;Продукты\n";
+        file_put_contents($this->path,$data);
+        $plan=$this->load();
+        self::assertCount(502,$plan['rows']);
+        self::assertSame([],array_filter(array_column($plan['rows'],'error')));
+        $this->db->executeStatement("UPDATE objects SET through='2024-11-01 12:00:00+00' WHERE id='cash'");
+        $this->rejected($this->apply($plan,range(1,502)),409);
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM history'));
+        self::assertFalse($this->db->fetchOne("SELECT 1 FROM objects WHERE name='Новый'"));
+        $next=$this->load();
+        self::assertStringContainsString('Период закрыт',$next['rows'][501]['error']);
+        $answer=$this->load($this->apply($next,range(1,501)));
+        self::assertSame([501,1],[$answer['added'],$answer['created']]);
+        self::assertSame(501,$this->db->fetchOne("SELECT count(*) FROM entries WHERE op LIKE 'n%'"));
+    }
+
+    public function testExtendedFormatAndTamper(): void
+    {
+        $input=<<<'CSV'
+            [currency]
+            1;Евро;1;EUR;t;f;t;f;1
+            [objects]
+            11;-1;4;Карта;;f;f;f;3;;f
+            12;-1;4;Наличные;;f;f;f;4;;f
+            [records]
+            2400;1;-1;12;2005-01-01;;;
+            -135;1;12;11;2026-01-05 11:04:00;;3;
+            135;1;11;12;2026-01-05 11:04:00;;3;
+            CSV;
+        file_put_contents($this->path,$input);
+        $plan=$this->load();
+        self::assertSame(1,$plan['openings']);
+        self::assertCount(1,$plan['rows']);
+        $p=$this->map($plan,['Карта'=>'cash']);
+        self::assertStringContainsString('два разных',$this->load($p)['rows'][0]['error']);
+        $this->rejected($p+$this->apply($plan,[1]),409);
+        file_put_contents($this->path,str_replace('135','136',$input));
+        $this->rejected($this->apply($plan,[1]),409);
+    }
+}

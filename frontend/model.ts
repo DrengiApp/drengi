@@ -1,0 +1,501 @@
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import {localDate} from './dateTime'
+
+export const kinds = {expense:'Расходы',income:'Доходы',transfer:'Переводы',exchange:'Обмены'}
+export type Kind = keyof typeof kinds
+export const singular = {expense:'Расход',income:'Доход',transfer:'Перевод',exchange:'Обмен валют',opening:'Начальный остаток'}
+export const pages = {home:'Ввод операций',report:'Отчёты',journal:'Журнал операций',statement:'Выписка',balances:'Остатки',catalog:'Справочники',history:'История правок'}
+export type Page = keyof typeof pages
+export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'sheet',report:'graph',catalog:'catalog',history:'history'}
+export type ObjKind = 'category'|'account'|'folder'|'source'|'tag'|'author'
+export type Choice = {id:string;name:string;hint?:string;icon?:string;hidden?:boolean;disabled?:boolean}
+export type Item = Choice & {position:number;kind:ObjKind;parent:string|null;debt:boolean;excluded:boolean;preferred:string|null;allowed:string[];through:string|null;assigned_to?:string|null}
+export type Instrument = Choice & {code:string;kind:'fiat'|'native'|'token'|'metal'|'unit';scale:number;series:string|null;archived:boolean;bank:string|null}
+export const methods={market:'Автоматически',bank:'Центральный банк',manual:'Вручную',peg:'Привязка к валюте',none:'Без оценки'}
+export type Rule={day:string;method:keyof typeof methods;anchor:string|null;factor:string|null}
+export function ruleText(rule:Rule) {
+  return rule.method==='peg' && rule.anchor?rule.factor?.replace('.',',')+' '+knownUnit(rule.anchor)?.name:methods[rule.method]
+}
+export type RatePreview={first:string;last:string;added:number;changed:number;same:number;sample:Record<string,string>;conflicts:Record<string,string>}
+export type Asset = Choice & {instrument:string|null;code:string;scale:number;crypto:boolean;main:boolean;auto_rate:boolean;used:boolean}
+export type Quote = {n:string;d:string;source:string;asof:string;observed:string|null}
+export type Quotes = Record<string,Quote|undefined>
+export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;rule?:Rule|null;import?:RatePreview}
+export type Line = {op:string;id:string;when:string;wall:string;moment:string;zone:string;minor:string;
+  asset:string;kind:Kind|'opening';note:string;account:string;ref:string|null;author:string;tags:string[];matched?:boolean;running?:string;converted?:string|null;peer?:string}
+export type Change = {version:number;op:string;action:'create'|'edit'|'void'|'merge'|'assign'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
+export type BulkPlan = {matched:number;operations:number;lines:number;openings:number;links:Record<string,number>;rows:[Line,Line][];token:string}
+type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:string|null;code?:string;scale?:number}
+export type History = {changes:Change[];changeCount:number}
+export type Operation = History & {op:string;version:number;lines:Line[]}
+export type MoneyRow = {asset:string;minor:string}
+export type Balance = MoneyRow & {account:string}
+export type Totals = {asset:string;incoming:string;outgoing:string}
+export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string}
+export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
+export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
+export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
+export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
+type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean}[];setup?:boolean;zones?:string[]}
+export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;total:number;assigned_to:string|null}
+export type Invitation = {id:string;target:string|null;name:string|null;expires:number}
+export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean}
+export type Catalog = {revision:number;ratesVersion:string;
+  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string};
+  book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;imported_through:string|null;movements:number;controls:number};
+  merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;frequent:{account:string;asset:string;ref:string;kind:Kind;n:number}[]}
+
+export const state = shallowRef<Catalog>()
+export const account = shallowRef<User>()
+export const books = shallowRef<Overview['books']>([])
+export const local = location.protocol==='http:' && location.hostname==='127.0.0.1'
+export const setupZones = shallowRef<string[]>()
+export const currencyList=[{id:'eur',name:'€ · EUR'},{id:'usd',name:'$ · USD'},{id:'rub',name:'₽ · RUB'},
+  {id:'btc',name:'₿ · BTC'},{id:'eurmtl',name:'EURMTL'}]
+export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invite')
+if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
+export const unavailable=ref('')
+export const dark=ref(true)
+watch(dark,v=>document.documentElement.dataset.theme=v?'dark':'light',{immediate:true})
+const defaults={defaultAccount:'',masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
+  pickerFolded:[] as string[],
+  balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,
+  totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
+  balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
+type Preferences=typeof defaults
+export const prefs=reactive(structuredClone(defaults))
+const pending:Partial<Preferences>={}
+let savingPrefs:Promise<void>|undefined
+let snapshot=JSON.stringify(prefs)
+function setPrefs(values:Partial<Preferences>){
+  Object.assign(prefs,structuredClone(defaults),values)
+  snapshot=JSON.stringify(prefs)
+}
+// Send only changed fields. Another tab or device can edit other settings concurrently.
+watch(()=>JSON.stringify(prefs),json=>{
+  if(!state.value || json===snapshot)return
+  const old=JSON.parse(snapshot), next=JSON.parse(json)
+  snapshot=json
+  for(const k of Object.keys(next))if(JSON.stringify(old[k])!==JSON.stringify(next[k]))Object.assign(pending,{[k]:next[k]})
+  void savePreferences()
+})
+export function savePreferences(){
+  if(savingPrefs)return savingPrefs
+  if(!Object.keys(pending).length || !state.value)return
+  const context=state.value.viewer.access_id
+  savingPrefs=(async()=>{
+    while(Object.keys(pending).length && context===state.value?.viewer.access_id){
+      const values={...pending}
+      try {
+        await api('preferences',{values})
+        for(const k of Object.keys(values) as (keyof Preferences)[])if(pending[k]===values[k])delete pending[k]
+      } catch(e){
+        if(state.value)networkError.value='Личные настройки не сохранены. '+(e as Error).message
+        break
+      }
+    }
+  })().finally(()=>savingPrefs=undefined)
+  return savingPrefs
+}
+export const hidden=computed({get:()=>prefs.masked,set:(v:boolean)=>{prefs.masked=v}})
+export function toggleFold(keys:string[],id:string){
+  const i=keys.indexOf(id)
+  if(i===-1)keys.push(id)
+  else keys.splice(i,1)
+}
+export const locked = ref(false)
+export const replaced = ref(false)
+export const networkError = ref('')
+export const changes = ref(0)
+export const ratesVersion = ref('')
+export const notice = ref('')
+const requested=new URLSearchParams(location.search).get('book')
+let book=requested||'personal'
+export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:id})
+export const items = computed<Record<string,Item>>(()=>Object.fromEntries((state.value?.objects||[]).map(o=>[o.id,o])))
+// Inherit visibility without changing a child's own archive flag.
+export const archivedBy=computed(()=>{
+  const rows=state.value?.objects||[]
+  const children=Map.groupBy(rows,o=>o.parent)
+  const hidden=new Map(rows.filter(o=>o.hidden).map(o=>[o.id,o]))
+  for(const [id,root] of hidden)for(const child of children.get(id)||[])
+    if(!hidden.has(child.id))hidden.set(child.id,root)
+  return hidden
+})
+export const units = computed<Record<string,Asset>>(()=>Object.fromEntries((state.value?.assets||[]).map(c=>[c.id,c])))
+export function assetKind(a:Asset){
+  const kind=state.value?.instruments.find(i=>i.id===a.instrument)?.kind
+  return kind?{fiat:'Фиат',metal:'Металл',native:'Нативная монета',token:'Токен',unit:'Расчётная единица'}[kind]:
+    a.crypto?'Своя криптовалюта':'Своя валюта'
+}
+export const mainAsset = computed(()=>state.value?.assets.find(a=>a.main)?.id||'')
+const currencyNames=new Intl.DisplayNames('ru',{type:'currency',fallback:'none'})
+function unitTitle(c:Asset) {
+  if(!c.instrument)return ''
+  if(c.code==='BTC')return 'Биткоин'
+  return !c.crypto && /^[A-Z]{3}$/.test(c.code)?currencyNames.of(c.code)||'':''
+}
+export const instruments=computed(()=>(state.value?.instruments||[]).map(i=>{
+  const title=i.kind==='fiat'||i.kind==='metal'?currencyNames.of(i.code):i.name
+  const name=i.kind==='token'?i.name:i.code
+  const hint=[title!==name?title:'',i.archived?'Историческая':'',i.series?'':'Ручная оценка'].filter(Boolean).join(' · ')
+  return {...i,name,hint}
+}))
+export const unitOptions = computed(()=>(state.value?.assets||[]).map(c=>({...c,
+  hint:[c.code!==c.name?c.code:'',unitTitle(c)].filter(Boolean).join(' · ')})))
+export function displayAsset(id:string){
+  if(id&&!units.value[id])for(const o of state.value?.merged||[])if(o.kind==='asset'&&o.id===id)id=o.into
+  return units.value[id]?id:mainAsset.value
+}
+export const quoteSource:Record<string,string>={base:'Евро',peg:'Привязка',fixed:'Фиксированный курс ЕЦБ',
+  CBR:'Банк России',NBU:'Национальный банк Украины',ECB:'Европейский центральный банк',
+  fiat:'Frankfurter',crypto:'Coin Metrics · USD',stellar:'Stellar · MTL/EURMTL',gold:'Золото · 1 г',trade:'Обмен в книге',manual:'Вручную'}
+// Retired names and scales belong in historical snapshots only, never in pickers.
+const retired=computed(()=>new Map(state.value?.merged.map(o=>[(o.kind==='asset'?'a':'o')+o.id,o])))
+export const knownUnit=(id:string)=>units.value[id]||retired.value.get('a'+id)
+const knownItem=(id:string)=>items.value[id]||retired.value.get('o'+id)
+export const label = (id?:string|null) => id ? knownItem(id)?.name || 'Из архива' : ''
+export const icon = (id?:string) => id && state.value?.icons[id] ? 'data:image/png;base64,' + state.value.icons[id] : ''
+export const common = (kind:Kind) => (state.value?.frequent||[]).filter(x=>x.kind===kind)
+export const kindOf = (rows:Line[]) => rows.find(r=>r.kind==='transfer'||r.kind==='exchange')?.kind || rows[0].kind
+export const same = (r:Line) => r.matched!==false
+export const clean = (s:string) => s.toLocaleLowerCase('ru').replaceAll('ё','е').trim()
+export function path(id?:string|null): string {
+  const chain = []
+  for (let o = id && knownItem(id); o && chain.length<32; o=o.parent && knownItem(o.parent)) chain.unshift(o.name)
+  return chain.join(' / ')
+}
+
+export type Go = (page:Page,preset?:Partial<Filters>)=>void
+export const currencies = computed(()=>unitOptions.value.map(c=>({...c,name:c.name===c.code?c.code:c.name+' · '+c.code,hint:unitTitle(c)})))
+export function list(kind:ObjKind, folders=false):Choice[] {
+  return (state.value?.objects||[]).filter(o=>o.kind===kind || (kind==='account'&&folders&&o.kind==='folder'))
+    .map(o=>({...o,hidden:archivedBy.value.has(o.id),hint:[o.excluded?'Скрытые суммы':o.debt?'Долги':'',path(o.parent)].filter(Boolean).join(' / ')}))
+}
+export const excludedFolder={id:':excluded',name:'Скрытые суммы'}
+export function canNest(id:string, item?:Item) {
+  if(id===item?.parent)return true
+  const seen=new Set([item?.id])
+  for(let folder:Item|undefined=items.value[id];folder;folder=folder.parent?items.value[folder.parent]:undefined){
+    if(seen.has(folder.id) || (folder.hidden&&!item?.hidden))return false
+    seen.add(folder.id)
+  }
+  return true
+}
+export const parentKind=(item:Item)=>item.kind==='account'?'folder':item.kind
+export function parentsFor(kind:ObjKind,debt=false,item?:Item,archive=false) {
+  const account=kind==='account'
+  const excluded=!account&&!!item?.excluded
+  const rows=list(account?'folder':kind).filter(row=>{
+    const o=items.value[row.id]
+    return o.id===item?.parent || (o.debt===debt && o.excluded===excluded && (archive||!o.hidden) && canNest(o.id,item))
+  })
+  if(account&&!debt)rows.push(excludedFolder)
+  return rows
+}
+export function placement(value:string) {
+  const excluded=value===excludedFolder.id || !!items.value[value]?.excluded
+  return {parent:value && value!==excludedFolder.id?value:null,excluded}
+}
+export const accounts = computed(()=>list('account'))
+export const groupAccounts = computed(()=>list('account',true))
+export function defaultAccount():string {
+  const rows = accounts.value.filter(x=>!x.hidden)
+  if(rows.some(o=>o.id===prefs.defaultAccount))return prefs.defaultAccount
+  return rows.find(o=>/^нал(ичн| |$)/i.test(o.name)&&!items.value[o.id].debt)?.id || rows[0]?.id || ''
+}
+export function permits(rules:string[], asset:string) {
+  return !rules.length || rules.includes(asset) || rules.includes(units.value[asset]?.crypto?'crypto':'fiat')
+}
+export function allowed(id:string, asset:string) {
+  return permits(items.value[id]?.allowed||[],asset)
+}
+export function preferred(id:string) {
+  const a=items.value[id]
+  if(a?.preferred && allowed(id,a.preferred))return a.preferred
+  if(!a?.allowed.length)return ''
+  const choices=unitOptions.value.filter(c=>allowed(id,c.id))
+  if(choices.length===1)return choices[0].id
+  return allowed(id,mainAsset.value)?'':(choices.find(c=>!c.hidden)||choices[0])?.id||''
+}
+const systemZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone
+const device=ref(systemZone())
+export function refreshDeviceZone(){device.value=systemZone()}
+const favoriteZones = [
+  ['UTC','UTC'],['Europe/Belgrade','Белград'],['Europe/Berlin','Берлин'],['Asia/Jerusalem','Иерусалим'],
+  ['Europe/London','Лондон'],['Europe/Moscow','Москва'],['America/New_York','Нью-Йорк'],
+  ['Europe/Paris','Париж'],['Europe/Podgorica','Подгорица'],['Europe/Sofia','София'],
+  ['Europe/Istanbul','Стамбул'],['Asia/Tbilisi','Тбилиси'],['Asia/Tokyo','Токио'],['Europe/Helsinki','Хельсинки']
+].map(([id,name])=>({id,name,hint:id}))
+const supportedZones=new Set(Intl.supportedValuesOf('timeZone'))
+function supported(id:string){
+  if(supportedZones.has(id))return true
+  // PHP and Intl can use different canonical names for the same zone.
+  try{new Intl.DateTimeFormat('ru',{timeZone:id});supportedZones.add(id);return true}catch{return false}
+}
+export const deviceZone=computed(()=>{
+  const id=device.value, zones=state.value?.zones
+  if(!zones||zones.includes(id))return id
+  // Some browsers still report aliases such as Asia/Calcutta.
+  return zones.find(z=>supported(z)&&new Intl.DateTimeFormat('en',{timeZone:z}).resolvedOptions().timeZone===id)
+})
+export const myZone=computed(()=>state.value?.viewer.timezone||'device')
+export const zone=computed(()=>myZone.value==='device'?deviceZone.value||'UTC':myZone.value)
+export const timezones=computed(()=>[
+  ...favoriteZones,...(state.value?.zones||setupZones.value||[...supportedZones]).filter(id=>!favoriteZones.some(x=>x.id===id)&&supported(id))
+    .map(id=>({id,name:id.replaceAll('_',' '),hint:id.includes('_')?id:undefined}))
+])
+export const zoneName=(id:string)=>timezones.value.find(z=>z.id===id)?.name||id
+export const zoneOptions=computed(()=>[
+  {id:'device',name:'По устройству ('+zoneName(device.value)+')',disabled:!deviceZone.value},
+  ...timezones.value
+])
+export const now=()=>localDate(new Date(),zone.value)
+export const instant=(row:Line)=>new Date(row.moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
+export const historyTime=(row:Line)=>localDate(instant(row),zone.value)
+export function originalTime(row:Line){
+  const d=instant(row)
+  const archive=row.zone==='archive'
+  const local=archive?row.wall:localDate(d,row.zone)
+  const minutes=(Date.parse(local.replace(' ','T')+'Z')-d.valueOf())/60000
+  const pad=(n:number)=>String(n).padStart(2,'0')
+  const offset=(minutes<0?'−':'+')+pad(Math.floor(Math.abs(minutes)/60))+':'+pad(Math.abs(minutes)%60)
+  return [iso(local),local.slice(11),'UTC'+offset,'·',archive?'Архив':row.zone].join(' ')
+}
+export const today = ref(now().slice(0,10))
+export const afterCut=(through:string)=>localDate(new Date(Date.parse(through)+1000),zone.value)
+export function cutLabel(through:string){
+  if(through.length===10)return iso(through) // Historical settings records.
+  const local=localDate(new Date(through),zone.value)
+  return iso(local)+' '+local.slice(11)
+}
+export const day = ref(today.value)
+export const entryKind = ref<Kind>('expense')
+export const asof = ref(today.value)
+export const addDays = (d:string,n:number) => new Date(Date.parse(d+'T00:00:00Z') + n*86400000).toISOString().slice(0,10)
+export const iso = (s:string) => s.slice(0,10).split('-').reverse().join('.')
+export function formatDay(s:string, full=false) {
+  if (!s) return ''
+  const opts:Intl.DateTimeFormatOptions = {day:'numeric',month:full?'long':'short',timeZone:'UTC'}
+  if (s.slice(0,4)!==today.value.slice(0,4)) opts.year='numeric'
+  return new Date(s.slice(0,10)+'T12:00:00Z').toLocaleDateString('ru',opts).replace(/ г\.$|[.]$/,'')
+}
+export const monthStart=(d:string)=>d.slice(0,7)+'-01'
+export const period=()=>({from:monthStart(today.value),to:today.value})
+export const closePeriod=(d:string)=>d.length===10?d:d.length===4?d+'-12-31':
+  new Date(Date.UTC(Number(d.slice(0,4)), Number(d.slice(-2)),0)).toISOString().slice(0,10)
+
+export type Reply = {revision:number}
+export type ImportField = 'asset'|'account'|'source'|'category'|'tag'
+export type ImportChoice = {target:string;name:string;code?:string;scale?:number;crypto?:boolean}
+export type ImportItem = {id:string;kind:ImportField;name:string;path:string;uses:number;code?:string;scale?:number;
+  target:string;into:string;draft:Omit<ImportChoice,'target'>;error:string|null;default:string}
+export type ImportLine = Pick<Line,'account'|'asset'|'ref'|'minor'|'when'|'wall'|'tags'|'note'>&{kind:Kind;scale:number}
+export type ImportRow = {number:string;lines:ImportLine[];error:string|null;ignored:boolean;duplicate:string|null;sample:string}
+export type ImportPreview = {applied:false;confirm:string;format:string;warnings:string[];openings:number;author:string;
+  columns:{header:boolean;roles:string[];sample:string[]}|null;sheets:string[];items:ImportItem[];rows:ImportRow[]}
+export type ImportResult = {applied:true;added:number;created:number;replayed:boolean}
+type Counts = {name:string;operations:number;entries:number;openings:number;accounts:number;assets:number;
+  users:number;icons:number;linkedIcons:number;history:number;from:string|null;to:string|null}
+export type ArchivePreview = {format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
+  authors:{id:string;name:string;total:number;canReplace:boolean;grouped:boolean}[];
+  replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createdBook:string|null}
+const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
+type Answers = {
+  session:Overview; signIn:Overview; credentials:Overview; theme:{ok:boolean}
+  createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
+  people:{people:Person[];invitations:Invitation[]}; invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
+  access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
+  export:Blob; convert:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
+  ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string}
+  myTimezone:{timezone:string}
+  catalog:Catalog; balances:{balances:Balance[];quotes:Quotes}; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
+  rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
+  statement:Statement; journal:Journal; report:{groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string}
+  operation:Operation; history:History; logout:{ok:boolean}
+  removalCheck:{name:string;blocked:string|null}
+  bulkPreview:BulkPlan
+} & Record<'save'|'void'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
+export class Failure extends Error {
+  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
+}
+const sync = new BroadcastChannel('drengi')
+function clearBook(){
+  state.value=undefined;replaced.value=false;networkError.value='';notice.value=''
+  for(const k of Object.keys(pending) as (keyof Preferences)[])delete pending[k]
+  setPrefs({})
+}
+export function lock(){
+  clearBook()
+  account.value=undefined;books.value=[];locked.value=true;unavailable.value='';dark.value=true
+}
+sync.onmessage=({data})=>{
+  if(data==='logout' || (data?.identity && account.value && data.identity!==account.value.id))lock()
+  else if(data?.theme && account.value)dark.value=data.theme==='dark'
+  else if(data?.replaced===book && state.value && data.generation===state.value.book.generation) replaced.value=true
+  else if(state.value && data?.book===book){
+    if(data.action==='catalog') void bootstrap().then(()=>changes.value++)
+    else changes.value++
+  }
+}
+type Answer<K extends keyof Answers> = K extends 'import'|'export'|'convert'|'append' ? Answers[K] : Answers[K]&Reply
+export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
+  if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
+  const catalog=action==='myTimezone'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
+  const write=catalog||action==='save'||action==='void'
+  const identity=account.value?.id
+  const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
+  const global=['session','credentials','signIn','register','setup','theme','createBook','inviteInfo','join','logout'].includes(action)
+  const headers=new Headers({'X-Drengi':'1'})
+  let body:string|FormData
+  if(data instanceof FormData){
+    if(!context || !['import','convert','append'].includes(action)) throw new Failure('Открой бюджет заново.')
+    body=data
+    body.set('book',book)
+    body.set('zone',zone.value)
+    body.set('member',context.member)
+    body.set('access',context.access)
+    body.set('identity',identity!)
+    body.set('generation',context.generation)
+  }else{
+    headers.set('Content-Type','application/json')
+    body=JSON.stringify(global?{...data,identity}:{zone:zone.value,...data,book,identity,...context})
+  }
+  let res:Response
+  for(let attempt=0;;attempt++){
+    try {
+      res=await fetch('/api/'+action,{method:'POST',body,signal,credentials:'same-origin',cache:'no-store',headers,
+        keepalive:action==='preferences'&&typeof body==='string'&&body.length<16000})
+      if (res.status>=500 && !attempt && write) continue
+      break
+    } catch (e) {
+      if (signal?.aborted) throw e
+      if (!attempt && write) continue
+      throw new Failure(write?'Связь прервалась. Повтори без изменений или проверь журнал.':'Нет связи с сервером.')
+    }
+  }
+  const download=action==='export'||action==='convert'
+  const zip=download && res.ok && res.headers.get('Content-Type')?.split(';')[0]==='application/zip'
+  const answer=await (zip?res.blob():res.json()).catch(()=>null)
+  if(identity && identity!==account.value?.id)throw new Failure('Сеанс изменился.')
+  if(res.status===401 && action!=='signIn')lock()
+  if(res.status===403 && answer?.unavailable){
+    clearBook()
+    books.value=books.value.filter(b=>b.book!==book)
+    unavailable.value=answer.error
+  }
+  if(res.status===409 && answer?.replaced===true) replaced.value=true
+  if(!res.ok || !answer || (download&&!zip)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
+  if(action==='import' && answer.applied===true){
+    if(answer.authors.length>1){
+      try { sessionStorage.setItem('drengi:imported',answer.createdBook||book) } catch { /* Storage is optional. */ }
+    }
+    if(answer.createdBook)location.assign(bookUrl(answer.createdBook))
+    else{
+      sync.postMessage({replaced:book,generation:context?.generation})
+      location.reload()
+    }
+  }
+  if(action==='logout'){sync.postMessage('logout');lock()}
+  if(write||['profile','preferences','renameBook','access','assignAuthor'].includes(action)||(action==='append'&&answer.applied))
+    sync.postMessage({identity,book,action:catalog||!write?'catalog':'reload'})
+  return answer
+}
+export function requestKey() {
+  let last='', key=''
+  return (data:object)=>{
+    const json=JSON.stringify([zone.value,data])
+    if (last!==json) { key=crypto.randomUUID(); last=json }
+    return {...data,request:key}
+  }
+}
+export function useSession(info:Overview){
+  setupZones.value=info.setup ? info.zones : undefined
+  if(!info.user){lock();return}
+  account.value=info.user
+  books.value=info.books
+  locked.value=false
+  dark.value=info.user.theme!=='light'
+  sync.postMessage({identity:info.user.id})
+}
+export async function setTheme(value:boolean){
+  const previous=dark.value
+  dark.value=value
+  const theme=value?'dark':'light'
+  try{
+    await api('theme',{theme})
+    if(account.value){
+      account.value={...account.value,theme}
+      sync.postMessage({identity:account.value.id,theme})
+    }
+  }catch(e){dark.value=previous;toast((e as Error).message)}
+}
+// These keys predate accounts. Import them only for the original local profile.
+async function legacySettings(next:Catalog){
+  const viewer=next.viewer
+  if(book!=='personal'||viewer.member!=='me'||!account.value?.launcher)return
+  let raw,old,theme
+  try {
+    raw=JSON.parse(localStorage.getItem('drengi-ui')||'null')
+    old=localStorage.getItem('drengi-zone')
+    theme=localStorage.getItem('drengi-theme')
+  }catch{return}
+  const context={generation:next.book.generation,member:viewer.member,access:viewer.access_id}
+  if(viewer.timezone===null && old && next.zones.includes(old)){
+    await api('myTimezone',{previous:null,timezone:old,...context})
+    viewer.timezone=old
+    localStorage.removeItem('drengi-zone')
+  }
+  if(!account.value.theme && theme==='light')await setTheme(false)
+  if(raw && !Object.keys(viewer.preferences).length){
+    const values:Partial<Preferences>={}
+    for(const [key,v] of Object.entries(defaults)){
+      const value=raw[key]
+      if(Array.isArray(v)?Array.isArray(value)&&value.length<=4000&&value.every(i=>typeof i==='string'&&i.length<=128):
+        typeof v==='boolean'?typeof value==='boolean':key!=='defaultAccount'&&next.assets.some(a=>a.id===value))
+        Object.assign(values,{[key]:value})
+    }
+    if(typeof raw.balanceConvert!=='boolean')values.balanceConvert=!!values.balanceUnit
+    if(Object.keys(values).length){
+      await api('preferences',{values,...context})
+      viewer.preferences=values
+    }
+    localStorage.removeItem('drengi-ui')
+  }
+}
+let reloadId=0
+export async function bootstrap() {
+  const id=++reloadId
+  networkError.value=''
+  try {
+    if(!account.value){
+      useSession(await api('session'))
+      if(!account.value || inviteToken!==null)return
+    }
+    if(inviteToken!==null || !books.value.length || unavailable.value)return
+    if(!state.value){
+      book=requested||books.value[0].book
+      if(!requested && (book!=='personal'||books.value.length>1))
+        history.replaceState(history.state,'',bookUrl(book)+location.hash)
+    }
+    await savePreferences()
+    const sent=snapshot
+    const next=await api('catalog')
+    if(id!==reloadId || !account.value || unavailable.value)return
+    if(state.value && next.book.generation!==state.value.book.generation){
+      replaced.value=true
+      return
+    }
+    if(!state.value)await legacySettings(next)
+    if(id!==reloadId || !account.value || unavailable.value)return
+    if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
+    state.value=next;ratesVersion.value=next.ratesVersion;locked.value=false
+  }
+  catch(e){if(id===reloadId && !locked.value && !unavailable.value)networkError.value=(e as Error).message}
+}
+let timer=0
+export function toast(text:string) {
+  notice.value=text
+  window.clearTimeout(timer)
+  timer=window.setTimeout(()=>notice.value='',4500)
+}

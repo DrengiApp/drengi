@@ -1,0 +1,414 @@
+<script setup lang="ts">
+import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
+import {accounts,allowed,api,archivedBy,bootstrap,changes,common,currencies as assets,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
+  now,prefs,preferred,requestKey,singular,state,today,toast,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
+import {amount,decimal,exchangeRate} from './money'
+import {instants,parseDateTime} from './dateTime'
+import Picker from './Picker.vue'
+import Money from './Money.vue'
+import Icon from './Icon.vue'
+import DateNav from './DateNav.vue'
+
+const props=defineProps<{operation?:Operation;copy?:boolean}>()
+const emit=defineEmits<{saved:[d:string];busy:[value:boolean]}>()
+const origin=props.operation
+const editing=!!origin && !props.copy
+const openedZone=zone.value
+const mode=origin?ref<Kind>(kindOf(origin.lines) as Kind):entryKind
+const date=ref(editing?origin!.lines[0].when.slice(0,10):day.value)
+const chosen=computed({get:()=>origin?date.value:day.value,set:(d:string)=>{if(origin)date.value=d;else day.value=d}})
+const currentTime=()=>now().slice(11,16)
+const clockTime=(stamp:string)=>stamp.slice(11,stamp.slice(17,19)==='00'?16:19)
+const time=ref(editing?clockTime(origin!.lines[0].when):currentTime())
+const fullTime=computed(()=>time.value.length===5?time.value+':00':time.value)
+const dateText=ref<string|null>(null), dateInput=ref<HTMLInputElement>(), dateError=ref('')
+const dateErrorId=useId()
+const dateAction=computed(()=>dateText.value===null?'Ввести дату и время текстом':'Применить дату и время')
+const manualTime=ref(editing)
+const form=ref<HTMLFormElement>()
+const saving=ref(false), error=ref(''), exception=ref(false), offsets=ref<string[]>([])
+const calc=ref(false)
+const foldChoice=ref<number>()
+let request=requestKey()
+const refs=computed(()=>list(mode.value==='income'?'source':'category'))
+const tags=computed(()=>list('tag'))
+
+function part(kind:Kind,old?:Line){
+  const account=old?.account||defaultAccount()
+  const obj=common(kind).find(r=>items.value[r.ref]&&!archivedBy.value.has(r.ref))
+  const asset=old?.asset||preferred(account)||mainAsset.value
+  return {old,account,asset,manual:!!old,n:old?decimal(old.minor,units.value[asset].scale):'',
+    ref:old?.ref||obj?.ref||list(kind==='income'?'source':'category').find(o=>!o.hidden)?.id||'',
+    note:old?.note||'',tags:old?.tags.slice()||[] as string[]}
+}
+type Part=ReturnType<typeof part>
+const destination=(from:string)=>accounts.value.find(o=>!o.hidden && !items.value[o.id].debt && o.id!==from)?.id||''
+function draft(k:Kind,lines:Line[]=[]){
+  const paired=k==='transfer'||k==='exchange'
+  const a=lines.find(o=>o.kind===k&&BigInt(o.minor)<0n)
+  const b=lines.find(o=>o.kind===k&&BigInt(o.minor)>0n)
+  const fee=paired?lines.find(o=>o.kind==='expense'):undefined
+  const base=part(k,paired?a:lines[0])
+  const dest=b?.account||destination(base.account)
+  const other=unitOptions.value.filter(c=>!c.hidden&&c.id!==base.asset&&allowed(base.account,c.id))
+  const second=b?.asset||other.find(c=>c.code==='USD')?.id||other[0]?.id||unitOptions.value.find(c=>c.id!==base.asset)?.id||''
+  const commission=part('expense',fee)
+  if(!fee)commission.account=commission.asset=commission.ref=''
+  return {parts: !paired && lines.length?lines.map(x=>part(k,x)):[base],dest,second,
+    incoming:b,received:b?decimal(b.minor,units.value[b.asset].scale):'',convert:k==='exchange'||!!(b&&a?.asset!==b.asset),
+    hasFee:!!fee,commission,previousFee:undefined as string|null|undefined}
+}
+const drafts=reactive<Record<Kind,ReturnType<typeof draft>>>(Object.fromEntries(
+  (Object.keys(kinds) as Kind[]).map(k=>[k,draft(k,k===mode.value?origin?.lines:[])])) as Record<Kind,ReturnType<typeof draft>>)
+const started=(row:ReturnType<typeof draft>)=>row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
+defineExpose({hasDraft:computed(()=>Object.values(drafts).some(started))})
+watch(()=>prefs.defaultAccount,()=>{
+  if(!origin)for(const k of Object.keys(kinds) as Kind[])if(!started(drafts[k]))drafts[k]=draft(k)
+})
+// The entry page stays mounted while editing the catalog. Keep any started transaction intact.
+watch(archivedBy,(now,old)=>{
+  const replace=(id:string)=>!items.value[id]||now.has(id)&&!old.has(id)
+  for(const k of Object.keys(kinds) as Kind[]){
+    const row=drafts[k], p=row.parts[0]
+    for(const line of row.parts)if(line.tags.some(t=>!items.value[t]))line.tags=line.tags.filter(t=>items.value[t])
+    if(origin||started(row))continue
+    if(!units.value[p.asset]){p.manual=false;pickAccount(p,p.account)}
+    if(replace(p.account)){p.account=defaultAccount();pickAccount(p,p.account)}
+    if((k==='income'||k==='expense')&&replace(p.ref))p.ref=part(k).ref
+    if(k==='transfer'&&(replace(row.dest)||row.dest===p.account))row.dest=destination(p.account)
+    if(row.convert&&!units.value[row.second])row.second=unitOptions.value.find(u=>!u.hidden&&u.id!==p.asset)?.id||''
+  }
+})
+const d=computed(()=>drafts[mode.value])
+const first=computed(()=>d.value.parts[0])
+const paired=computed(()=>mode.value==='transfer'||mode.value==='exchange')
+const fee=computed(()=>{
+  const f=d.value.commission, source=first.value
+  const account=f.account||source.account
+  const asset=f.asset||(account!==source.account&&preferred(account))||source.asset
+  const category=state.value?.book.fee_category||''
+  return {...f,account,asset,ref:f.ref||(archivedBy.value.has(category)?'':category)}
+})
+const split=computed(()=>d.value.parts.length>1)
+const labelSave=computed(()=>editing?'Сохранить изменения':'Создать '+({expense:'расход',income:'доход',transfer:'перевод',exchange:'обмен'}[mode.value]))
+const warning=computed(()=>{
+  const accounts=d.value.parts.map(p=>[p.account,p.asset])
+  if(mode.value==='transfer')accounts.push([d.value.dest,d.value.convert?d.value.second:first.value.asset])
+  if(mode.value==='exchange')accounts.push([first.value.account,d.value.second])
+  if(d.value.hasFee)accounts.push([fee.value.account,fee.value.asset])
+  const blocked=accounts.find(([a],i)=>{
+    const cut=items.value[a]?.through
+    if(!cut||!fullTime.value)return false
+    const old=editing?(d.value.parts[i]?.old||origin!.lines[0]):undefined
+    const when=stamp(old)
+    const times=old&&when===old.when&&foldChoice.value===undefined?[instant(old).valueOf()]:instants(when,zone.value)
+    const ms=times.length===1?times[0]:times[foldChoice.value??-1]
+    return ms<=Date.parse(cut)
+  })
+  if(blocked)
+    return '«'+label(blocked[0])+'» сверено по '+cutLabel(items.value[blocked[0]].through!)+' включительно. Выбери другой счёт или время.'
+  const wrong=accounts.find(([a,u])=>units.value[u]&&!allowed(a,u))
+  return wrong?units.value[wrong[1]]?.code+' вне списка счёта «'+label(wrong[0])+'». Смени валюту или подтверди исключение при записи.':''
+})
+function focus(selector?:string){
+  if(selector||!matchMedia('(pointer: coarse)').matches)
+    nextTick(()=>form.value?.querySelector<HTMLInputElement>(selector||'.amount-input')?.focus({preventScroll:!selector}))
+}
+onMounted(focus)
+function tick(){
+  if(dateText.value===null && !manualTime.value && chosen.value===today.value && !saving.value && !error.value) time.value=currentTime()
+}
+const timer=window.setInterval(tick,15000)
+onBeforeUnmount(()=>window.clearInterval(timer))
+watch(zone,tick)
+function resetMessages(){error.value='';exception.value=false;offsets.value=[]}
+watch([mode,chosen,time,d,zone],resetMessages,{deep:true})
+watch([chosen,time,zone],()=>foldChoice.value=undefined,{flush:'sync'})
+function editDate(){
+  dateText.value=fullTime.value+' '+iso(chosen.value)
+  nextTick(()=>{dateInput.value?.focus();dateInput.value?.select()})
+}
+function closeDate(){
+  dateText.value=null
+  dateError.value=''
+  focus('.date-toggle')
+}
+function applyDate(){
+  if(dateText.value===null)return true
+  try{
+    const {when,fold}=parseDateTime(dateText.value,zone.value)
+    chosen.value=when.slice(0,10)
+    time.value=clockTime(when)
+    manualTime.value=true
+    if(fold!==undefined)foldChoice.value=fold
+    closeDate()
+    return true
+  }catch(e){
+    dateError.value=(e as Error).message
+    dateInput.value?.focus()
+    return false
+  }
+}
+function switchKind(k:Kind){ mode.value=k;calc.value=false;focus() }
+function pickAccount(p:Part,id:string){
+  if(!p.manual)p.asset=preferred(id)||mainAsset.value
+}
+function pickFeeCategory(id:string){
+  const previous=state.value!.book.fee_category
+  d.value.previousFee=id===previous||id===d.value.commission.old?.ref?undefined:previous
+  d.value.commission.ref=id
+}
+function amountKey(e:KeyboardEvent){
+  if(e.key==='='&&!split.value){ e.preventDefault(); calcNow() }
+  if(e.key==='Tab' && !e.shiftKey && !d.value.convert) {
+    const memo=(e.target as HTMLElement).closest('.part')?.querySelector('textarea')
+    if(memo){e.preventDefault();memo.focus()}
+  }
+}
+const tagSearch=ref<InstanceType<typeof Picker>>()
+async function toggleTags(){
+  if(!prefs.tags)return
+  await nextTick()
+  tagSearch.value?.start()
+}
+function addPart(){
+  const p=part(mode.value)
+  p.asset=first.value.asset;p.account=first.value.account
+  d.value.parts.push(p)
+  nextTick(()=>Array.from(form.value!.querySelectorAll<HTMLInputElement>('.amount-input')).at(-1)?.focus())
+}
+function toggleConvert(){
+  if(!d.value.convert)return
+  const target=preferred(d.value.dest)
+  const u=first.value.asset
+  const match=unitOptions.value.find(c=>units.value[u]?.instrument==='iso:EUR'?c.instrument?.startsWith('stellar:EURMTL:'):c.instrument==='iso:EUR')
+  d.value.second=target && target!==u?target:match?.id||unitOptions.value.find(c=>!c.hidden && c.id!==u)?.id||''
+  focus('.received')
+}
+function swap(){
+  const f=first.value, p=d.value
+  ;[p.dest,f.account]=[f.account,p.dest]
+  if(p.convert){
+    ;[p.second,f.asset]=[f.asset,p.second]
+    ;[p.received,f.n]=[f.n,p.received]
+    f.manual=true
+  }
+  if(!p.convert&&!f.manual)f.asset=preferred(f.account)||mainAsset.value
+}
+function calcNow(){
+  try{
+    if(!units.value[first.value.asset])throw Error('Выбери валюту.')
+    const p=first.value,s=units.value[p.asset].scale
+    p.n=decimal(amount(p.n,s),s)
+    calc.value=false; focus()
+  }catch(e){error.value=(e as Error).message}
+}
+const parity=computed(()=>{
+  const f=first.value,p=d.value
+  const pair=[units.value[f.asset]?.instrument,units.value[p.second]?.instrument]
+  if(!p.convert||!pair.includes('iso:EUR')||!pair.some(i=>i?.startsWith('stellar:EURMTL:')))return ''
+  try {
+    const scale=units.value[p.second].scale
+    return decimal(amount(f.n,scale),scale)
+  } catch {return ''}
+})
+const rate=computed(()=>{
+  if(!d.value.convert)return ''
+  const a=units.value[first.value.asset], b=units.value[d.value.second]
+  try{
+    return exchangeRate(amount(first.value.n,a.scale),a,amount(d.value.received,b.scale),b)
+  }catch{return ''}
+})
+const splitTotals=computed(()=>{
+  const r:Record<string,bigint>={}
+  for(const p of d.value.parts)try{r[p.asset]=(r[p.asset]||0n)+amount(p.n,units.value[p.asset].scale)}catch{continue}
+  return r
+})
+const remainder=computed(()=>{
+  if(!editing || origin!.lines.length!==1 || !split.value)return
+  const r=origin!.lines[0]
+  if(d.value.parts.some(p=>p.asset!==r.asset))return
+  const n=(r.kind==='income'?1n:-1n)*BigInt(r.minor)-(splitTotals.value[r.asset]||0n)
+  const blank=d.value.parts.filter(p=>!p.n)
+  return {n,asset:r.asset,blank:n>0n && blank.length===1?blank[0]:undefined}
+})
+function stamp(old?:Line){
+  if(editing && fullTime.value===origin!.lines[0].when.slice(11,19)){
+    const source=(old||origin!.lines[0]).when
+    return chosen.value===origin!.lines[0].when.slice(0,10)?source:chosen.value+' '+source.slice(11)
+  }
+
+  return chosen.value+' '+fullTime.value
+}
+function prepare(){
+  const k=mode.value, o=d.value, base=first.value
+  if(o.parts.some(p=>!units.value[p.asset]) || (o.convert&&!units.value[o.second]) || (o.hasFee&&!units.value[fee.value.asset]))
+    throw Error('Выбери валюту.')
+  const value=(p:Part)=>amount(p.n,units.value[p.asset].scale)
+  const one=(p:Part,kind:Kind,n:bigint,asset=p.asset,account=p.account,old=p.old)=>({
+    id:editing?old?.id:undefined,when:stamp(old),kind,account,asset,minor:String(n),
+    ref:kind==='expense'||kind==='income'?p.ref:null,note:p.note,tags:p.tags})
+  if(!paired.value) return o.parts.map(p=>one(p,k,(k==='income'?1n:-1n)*value(p)))
+  if(k==='transfer' && base.account===o.dest)throw Error('Выбери разные счета.')
+  if(o.convert && base.asset===o.second) throw Error('Выбери две разные валюты.')
+  const a=value(base), b=o.convert?amount(o.received,units.value[o.second].scale):a
+  const rows=[one(base,k,-a),one(base,k,b,o.convert?o.second:base.asset,k==='transfer'?o.dest:base.account,o.incoming)]
+  // A filtered bulk edit can affect just one side. Keep that difference on unrelated edits.
+  if(o.incoming&&base.old){
+    if(base.note===base.old.note)rows[1].note=o.incoming.note
+    if(JSON.stringify(base.tags)===JSON.stringify(base.old.tags))rows[1].tags=o.incoming.tags
+  }
+  if(o.hasFee) {
+    if(!fee.value.ref)throw Error('Выбери категорию комиссии.')
+    rows.push(one(fee.value,'expense',-value(fee.value)))
+  }
+  return rows
+}
+async function submit(once=false,fold?:number){
+  if(saving.value||!applyDate())return
+  resetMessages()
+  try{
+    if(editing && zone.value!==openedZone)
+      throw Error('Часовой пояс изменился. Открой операцию заново, чтобы проверить время.')
+    if(!form.value?.reportValidity())return
+    if(fold!==undefined)foldChoice.value=fold
+    const lines=prepare().map(p=>({...p,fold:foldChoice.value}))
+    const date=chosen.value, title=singular[mode.value]
+    const {hasFee,previousFee}=d.value
+    const remember=hasFee && previousFee!==undefined
+    const payload={op:editing?origin!.op:undefined,version:editing?origin!.version:undefined,lines,once,
+      ...(remember?{previousFee}:{})}
+    saving.value=true;emit('busy',true)
+    await api('save',request(payload))
+    if(remember)await bootstrap()
+    if(!origin) {
+      request=requestKey()
+      const fresh=draft(mode.value)
+      const {account,asset,ref}=first.value
+      if(!archivedBy.value.has(account))Object.assign(fresh.parts[0],{account,asset:preferred(account)||(allowed(account,asset)?asset:mainAsset.value)})
+      if(!archivedBy.value.has(ref))fresh.parts[0].ref=ref
+      fresh.dest=archivedBy.value.has(d.value.dest)||d.value.dest===fresh.parts[0].account?destination(fresh.parts[0].account):d.value.dest
+      fresh.second=d.value.second
+      drafts[mode.value]=fresh
+      manualTime.value=false;foldChoice.value=undefined;time.value=currentTime();calc.value=false;focus()
+    }
+    changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
+    emit('saved',date)
+  } catch(e) {
+    error.value=(e as Error).message
+    if(e instanceof Failure){exception.value=!!e.extras.allowOnce;offsets.value=e.extras.offsets||[]}
+  } finally {saving.value=false;emit('busy',false)}
+}
+function enter(e:KeyboardEvent){
+  if(!e.shiftKey && !e.isComposing && e.keyCode!==229){e.preventDefault();submit()}
+}
+</script>
+
+<template>
+  <section class="composer" :class="{panel:!origin}">
+    <nav v-if="!origin" class="modes" aria-label="Вид операции">
+      <button v-for="(name,k) in kinds" :key="k" type="button" :aria-pressed="mode===k" :disabled="saving" @click="switchKind(k)">
+        <Icon :name="k"/>{{name}}
+      </button>
+    </nav>
+    <form ref="form" autocomplete="off" @submit.prevent="submit()">
+      <fieldset :disabled="saving">
+        <div class="between form-date">
+          <template v-if="dateText===null">
+            <DateNav v-model="chosen"/>
+            <label class="clock" :title="zone"><Icon name="time" :size="16"/><input type="time" v-model="time" :step="time.length>5?1:60" aria-label="Время" required @input="manualTime=true"></label>
+          </template>
+          <input v-else ref="dateInput" v-model="dateText" class="date-text" aria-label="Дата и время операции"
+            :aria-invalid="!!dateError" :aria-describedby="dateError?dateErrorId:undefined" :title="zone"
+            placeholder="ЧЧ:ММ:СС ДД.ММ.ГГГГ" spellcheck="false" enterkeyhint="done" @input="dateError=''"
+            @keydown.enter.stop.prevent="!$event.isComposing && applyDate()" @keydown.esc.stop.prevent="closeDate">
+          <button type="button" class="iconbtn date-toggle" :aria-label="dateAction" :title="dateAction"
+            @click="dateText===null?editDate():applyDate()"><Icon :name="dateText===null?'edit':'check'" :size="16"/></button>
+        </div>
+        <p v-if="dateError" :id="dateErrorId" class="warn" role="alert">{{dateError}}</p>
+        <div v-for="(p,i) of d.parts" :key="i" class="part" :class="{divided:split}">
+          <div v-if="split" class="between micro"><strong>Позиция {{i+1}}</strong><button class="iconbtn" type="button" aria-label="Убрать позицию" @click="d.parts.splice(i,1)"><Icon name="close"/></button></div>
+          <div class="amount-group" :class="{dual:d.convert}">
+            <div class="amount-shell">
+              <span v-if="d.convert" class="caption">{{mode==='exchange'?'Продали':'Списать'}}</span>
+              <div class="flex">
+                <input class="amount-input" v-model="p.n" :aria-label="i?'Сумма позиции '+(i+1):'Сумма'" inputmode="decimal" placeholder="0,00" maxlength="100" required @keydown="amountKey">
+                <button v-if="!split && !d.convert" class="iconbtn" title="Калькулятор" aria-label="Калькулятор" type="button" @click="calc=!calc"><Icon name="cal" :size="19"/></button>
+                <Picker v-model="p.asset" label="Валюта" :options="assets" :preferred="[mainAsset,preferred(p.account)]" @pick="p.manual=true" small/>
+              </div>
+            </div>
+            <template v-if="d.convert">
+              <Icon name="next" class="muted"/>
+              <div class="amount-shell">
+                <span class="caption">{{mode==='exchange'?'Купили':'Зачислить'}}</span>
+                <div class="flex">
+                  <input class="amount-input received" aria-label="Сумма зачисления" v-model="d.received" inputmode="decimal" required placeholder="0,00" maxlength="100">
+                  <Picker v-model="d.second" label="Валюта зачисления" :options="assets" small/>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div class="between" v-if="d.convert && (parity||rate)"><span class="muted micro">{{rate}}</span>
+            <button v-if="parity" type="button" class="link" @click="d.received=parity">Подставить 1:1</button></div>
+          <div v-if="calc && !split && !d.convert" class="calc">
+            <button type="button" class="soft" v-for="key in ['+','-','×','÷']" :key="key" @click="p.n+=key;focus()">{{key}}</button>
+            <button type="button" class="soft" @click="p.n='';focus()">Сбросить</button>
+            <button type="button" class="soft" @click="calcNow">=</button>
+          </div>
+          <textarea v-model="p.note" :aria-label="split?'Название или комментарий':'Комментарий'" autocomplete="off" maxlength="1500" :rows="1"
+            :placeholder="split?'Название или комментарий':'Комментарий'" @keydown.enter="enter" class="memo"></textarea>
+          <div class="pick-row" :class="{betweenAccounts:mode==='transfer'}">
+            <div v-if="!paired" class="field"><span>{{mode==='expense'?'Категория':'Источник'}}</span>
+              <Picker :label="mode==='expense'?'Категория':'Источник'" glyph="catalog" v-model="p.ref" :options="refs" :quick-submit="!split" @confirm="submit()"/>
+            </div>
+            <div class="field"><span>{{mode==='income'?'На счёт':mode==='exchange'?'Счёт обмена':'Со счёта'}}</span>
+              <Picker label="Счёт" v-model="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!split&&!paired" @confirm="submit()"/>
+            </div>
+            <template v-if="mode==='transfer'">
+              <button type="button" class="swap iconbtn" title="Поменять счета местами" aria-label="Поменять счета местами" @click="swap" :disabled="d.convert && d.hasFee && !!d.commission.n"><Icon name="transfer"/></button>
+              <div class="field"><span>На счёт</span>
+                <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts"/>
+              </div>
+            </template>
+          </div>
+          <div v-if="p.tags.length" class="flex wrap tags">
+            <button v-for="t in p.tags" :key="t" type="button" class="chip" @click="p.tags=p.tags.filter(x=>x!==t)">{{label(t)}} <Icon name="close" :size="13"/></button>
+          </div>
+          <Picker v-if="prefs.tags" :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof Picker>}" model-value="" :options="tags.filter(t=>!p.tags.includes(t.id))" label="Добавить тег" placeholder="Указать теги" glyph="tag" @pick="t=>p.tags.push(t)"/>
+        </div>
+        <div class="flex wrap extras">
+          <label class="link muted"><input type="checkbox" v-model="prefs.tags" @change="toggleTags">Теги</label>
+          <button v-if="mode==='expense' || split" type="button" class="link muted" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
+          <label v-if="paired" class="link muted"><input type="checkbox" v-model="d.hasFee" @change="d.hasFee && focus('.fee input')">Комиссия</label>
+          <label v-if="mode==='transfer'" class="link muted"><input type="checkbox" v-model="d.convert" @change="toggleConvert">Другая валюта</label>
+        </div>
+        <div v-if="split" class="totalsRow"><span>Итого</span><Money v-for="(n,c) in splitTotals" :key="c" :n="n" :asset="String(c)"/></div>
+        <div v-if="remainder" class="flex wrap remainder">
+          <template v-if="remainder.n">
+            {{remainder.n>0n?'Осталось распределить':'Сверх прежней суммы'}}
+            <Money :n="remainder.n" :asset="remainder.asset" absolute/>
+            <button v-if="remainder.blank" type="button" class="link"
+              @click="remainder.blank.n=decimal(remainder.n,units[remainder.asset].scale)">Заполнить</button>
+          </template>
+          <span class="mint inline" v-else><Icon name="check" :size="15"/>Сумма совпадает</span>
+        </div>
+        <div v-if="d.hasFee" class="fee">
+          <div class="flex">
+            <input type="text" inputmode="decimal" required v-model="d.commission.n" maxlength="100" placeholder="Сумма комиссии" aria-label="Комиссия">
+            <Picker :model-value="fee.asset" @pick="d.commission.asset=$event" :options="assets" label="Валюта комиссии" small
+              :preferred="[mainAsset,first.asset,d.convert?d.second:'',preferred(fee.account)]"/>
+          </div>
+          <div class="pick-row">
+            <div class="field"><span>Списать комиссию с</span><Picker label="Счёт комиссии" :model-value="fee.account" @pick="d.commission.account=$event" :options="accounts"/></div>
+            <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')"/></div>
+          </div>
+        </div>
+        <div v-if="error||warning" class="warn" role="alert">{{error||warning}}
+          <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>
+          <button v-for="(offset,i) in offsets" :key="offset" class="soft" type="button" @click="submit(false,i)">UTC{{offset}}</button>
+        </div>
+        <button class="primary create" type="submit"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
+      </fieldset>
+    </form>
+  </section>
+</template>

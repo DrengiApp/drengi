@@ -1,0 +1,360 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+final class Editor
+{
+    private Reports $read;
+
+    public function __construct(private Connection $db, private string $zone, private string $member='me',
+                                private string $actor='Вы · Дреньги', private string $session='')
+    {
+        $this->read = new Reports($db, $zone);
+    }
+
+    /** Called inside Database::inBook's write transaction. No partial transfer or receipt. */
+    public function run(string $action, array $data): array
+    {
+        $token = $data['request'] ?? '';
+        Problem::check(is_string($token) && preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $token) === 1,
+            'Нет ключа запроса.');
+        $fingerprint = hash('sha256', $action.json_encode($data, JSON_THROW_ON_ERROR));
+        $cached = $this->db->fetchAssociative('SELECT op,version,fingerprint FROM history WHERE request=?', [$token]);
+        if ($cached) {
+            Problem::check(hash_equals($cached['fingerprint'], $fingerprint), 'Запрос уже выполнен с другими данными.', 409);
+            return ['op'=>$cached['op'],'version'=>$cached['version'],'replayed'=>true];
+        }
+        $op = $data['op'] ?? '';
+        $reason = self::text($data['reason']??'', 500);
+        $objectSettings = $action==='settings' && isset($data['object']);
+        if ($action==='move' || $action==='remove' || $objectSettings) {
+            $revision = $data['revision'] ?? null;
+            Problem::check(is_int($revision) && $revision >= 0 && $revision <= $this->read->version() &&
+                !$this->db->fetchOne("SELECT 1 FROM history WHERE version>? AND action IN ('move','add','settings','asset','remove','merge')",[$revision]),
+                'Справочник изменился. Обнови его и повтори действие.',409);
+        }
+        if ($action === 'bulk') {
+            [$action,$before,$result,$reason] = (new BulkEdit($this->db,$this->zone,$this->session,$this->member))->apply($data,$this->actor);
+            $op = 'bulk-'.bin2hex(random_bytes(12));
+        } elseif ($action === 'add') {
+            [$op,$result] = $this->add($data);
+            $before = null;
+        } elseif ($action === 'asset') {
+            [$op,$before,$result] = $this->asset($data);
+        } elseif ($action === 'remove') {
+            ['name'=>$name,'blocked'=>$blocked] = CatalogTree::removal($this->db,$data);
+            if ($blocked) throw new Problem($blocked);
+            $kind = $data['kind'];
+            $id = $data['id'];
+            CatalogTree::deleteItem($this->db,$kind,$id);
+            $op = $kind.'-'.$id;
+            $before = compact('kind','name');
+            $result = null;
+        } elseif ($objectSettings) {
+            [$op,$before,$result] = CatalogTree::edit($this->db,$data,self::text($data['name']??'',64));
+        } elseif ($action === 'settings' && array_key_exists('feeCategory',$data)) {
+            $op = 'book-fee-category';
+            $current = $this->db->fetchOne('SELECT fee_category FROM books');
+            Problem::check(($data['previous']??null)===$current, 'Категория комиссии уже изменена. Обнови страницу.',409);
+            $next = $data['feeCategory'];
+            $categories = $this->db->fetchAllKeyValue("SELECT id,name FROM objects WHERE kind='category'");
+            Problem::check($next===null || (is_string($next) && isset($categories[$next])), 'Выбери категорию расхода.');
+            Problem::check($next!==$current, 'Категория комиссии не изменилась.');
+            $before = ['id'=>$current,'name'=>$current===null?'Не выбрана':$categories[$current]];
+            $result = ['id'=>$next,'name'=>$next===null?'Не выбрана':$categories[$next]];
+            $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')",[$next]);
+        } elseif ($action === 'settings') {
+            [$op,$before,$result] = $this->settings($data,$reason);
+        } elseif ($action === 'move') {
+            $id = $data['id']??null;
+            $anchor = $data['anchor']??null;
+            $after = $data['after']??false;
+            Problem::check(is_string($id) && ($anchor===null || is_string($anchor)) && is_bool($after)
+                && array_key_exists('parent',$data) && !isset($data['excluded']));
+            if (($data['kind']??null)==='asset') {
+                Problem::check($data['parent']===null, 'Валюты нельзя вкладывать друг в друга.');
+                [$op,$before,$result] = CatalogTree::moveAsset($this->db,$id,$anchor,$after);
+            } else {
+                Problem::check(!isset($data['kind']) && ($data['parent']===null || is_string($data['parent'])));
+                [$op,$before,$result] = CatalogTree::move($this->db,$id,$data['parent'],$anchor,$after);
+            }
+        } elseif ($action === 'icon') {
+            if (isset($data['revision'])) {
+                Problem::check($this->read->version()===$data['revision'], 'Данные изменились. Открой настройки заново.',409);
+            }
+            [$op,$before,$result] = Icons::edit($this->db,$data);
+        } else {
+            Problem::check(in_array($action, ['save','void'], true));
+            $before = $op ? $this->read->lines($op) : [];
+            if ($op) {
+                Problem::check($before && $this->read->version($op) === ($data['version']??null),
+                    'Операцию уже изменили. Открой её заново. Черновик сохранён в форме.', 409);
+                Problem::check($before[0]['kind'] !== 'opening', 'Начальный остаток из выгрузки доступен только для чтения.');
+            } else {
+                $op = 'n'.bin2hex(random_bytes(12));
+            }
+            if ($action === 'void') {
+                Problem::check($before && $reason !== '', 'Напиши причину отмены.');
+                $after = [];
+            } else {
+                $after = $this->validate($data, $before);
+                $action = $before ? 'edit' : 'create';
+            }
+            (new PostingRules($this->db,$this->zone))->check($before, $after, ($data['once']??false) === true);
+            if (array_key_exists('previousFee',$data)) {
+                Problem::check(isset($after[2]) && in_array($after[0]['kind'],['transfer','exchange'],true)
+                    && ($data['previousFee']===null || is_string($data['previousFee'])), 'Проверь комиссию.');
+                // A stale form can record its own fee, but must not override a newer book preference.
+                $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')
+                    AND fee_category IS NOT DISTINCT FROM CAST(? AS text)",[$after[2]['ref'],$data['previousFee']]);
+            }
+            if ($before) {
+                $this->db->executeStatement('DELETE FROM entries WHERE op=?', [$op]);
+            }
+            foreach ($after as $row) {
+                $this->db->executeStatement(<<<'SQL'
+                    INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+                    VALUES(current_setting('drengi.book'),:op,:original,:wall,:moment,:zone,:kind,:account,:ref,
+                        :asset,:minor,:note,ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))),:author)
+                    SQL, ['op'=>$op]+$row);
+            }
+            $result = $after ? $this->read->lines($op) : null;
+        }
+        $version = $this->db->fetchOne(<<<'SQL'
+            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint)
+            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?) RETURNING version
+            SQL, [$op,$action,$this->actor,$this->member,$reason, $before ? json_encode($before,JSON_THROW_ON_ERROR) : null,
+            $result ? json_encode($result,JSON_THROW_ON_ERROR) : null,$token,$fingerprint]);
+        return ['op'=>$op,'version'=>$version,'replayed'=>false];
+    }
+
+    private static function text(mixed $text, int $max): string
+    {
+        Problem::check(is_string($text) && mb_strlen($text)<=$max && !str_contains($text, "\0"), 'Проверь длину текста.');
+        return trim($text);
+    }
+
+    private function validate(array $data, array $before): array
+    {
+        $items = $data['lines'] ?? [];
+        Problem::check(is_array($items) && array_is_list($items) && count($items)>=1 && count($items)<=150, 'Нужны позиции операции.');
+        $existing = array_column($before,null,'id');
+        $refs = $this->db->fetchAllKeyValue('SELECT id,kind FROM objects');
+        $assets = $this->db->fetchFirstColumn('SELECT id FROM assets');
+        $out = [];
+        foreach ($items as $item) {
+            $old = null;
+            if (!empty($item['id'])) {
+                $old = $existing[$item['id']] ?? null;
+                Problem::check((bool)$old, 'Строка операции изменилась.',409);
+                unset($existing[$item['id']]);
+            }
+            $kind = $item['kind'] ?? '';
+            $account = $item['account'] ?? '';
+            $ref = $item['ref'] ?? null;
+            $asset = $item['asset'] ?? '';
+            $minor = $item['minor'] ?? '';
+            $tags = $item['tags'] ?? [];
+            Problem::check(($refs[$account]??null)==='account' && in_array($asset,$assets,true), 'Проверь счёт и валюту.');
+            Problem::check(is_string($minor) && preg_match('/^-?[1-9]\d{0,18}$/D',$minor) === 1
+                && bccomp(ltrim($minor,'-'),(string)PHP_INT_MAX,0)<=0, 'Проверь сумму. Нулевые и слишком большие значения не принимаются.');
+            Problem::check(is_array($tags) && array_is_list($tags) && count($tags)<=50);
+            foreach ($tags as $id) {
+                Problem::check(($refs[$id]??null)==='tag','Неизвестный тег.');
+            }
+            Problem::check(match ($kind) {
+                'expense' => ($refs[$ref]??null)==='category' && $minor<0,
+                'income' => ($refs[$ref]??null)==='source' && $minor>0,
+                'transfer','exchange' => $ref===null,
+                default => false,
+            }, 'Проверь тип, знак суммы и категорию.');
+            [$wall,$moment,$zone] = Clock::at($item['when']??'', $this->zone, $old ?? $before[0] ?? null, $item['fold']??null);
+            $note = self::text($item['note']??'', 1500);
+            $out[] = compact('wall','moment','zone','kind','account','ref','asset','minor','note') + [
+                'tags'=>json_encode(array_values(array_unique($tags)), JSON_THROW_ON_ERROR),
+                'author'=>$old['author']??$this->member,'original'=>$old['original']??null,
+            ];
+        }
+        $kind = $out[0]['kind'];
+        if ($before) {
+            $oldKind = current(array_intersect(['transfer','exchange','expense','income'],array_column($before,'kind')));
+            Problem::check($kind===$oldKind, 'Нельзя изменить вид операции.');
+        }
+        PostingRules::operation($out);
+        if (!in_array($kind,['transfer','exchange'],true)) {
+            Problem::check(count(array_unique(array_map(fn($item)=>substr($item['when'],0,10),$items)))===1
+                || ($before && count(array_unique(array_map(fn($r)=>substr($r['wall'],0,10),$out)))===1),
+                'В одной группе должны быть записи за один день.');
+        }
+        return $out;
+    }
+
+    private function settings(array $data, string $reason): array
+    {
+        $id = $data['account'] ?? '';
+        $before = $this->db->fetchAssociative("SELECT id,name,parent,excluded,hidden,icon,preferred,array_to_json(allowed) allowed,through
+            FROM objects WHERE id=? AND kind='account'", [$id]);
+        Problem::check((bool)$before, 'Счёт не найден.');
+        Problem::check($this->read->version() === ($data['revision']??null), 'Данные изменились. Заново открой сверку.',409);
+        $before['allowed'] = json_decode($before['allowed']);
+        if ($before['through']) $before['through']=Clock::utc($before['through']);
+        if (isset($data['previous'])) {
+            foreach (['allowed','preferred','through','parent','excluded','hidden','icon'] as $k) {
+                if (!array_key_exists($k,$data) && !array_key_exists($k,$data['previous'])) continue;
+                Problem::check(array_key_exists($k,$data['previous']) && $before[$k] === $data['previous'][$k],
+                    'Настройки изменились. Обнови справочник и заново открой сверку.',409);
+            }
+        }
+        // An omitted setting stays unchanged. An explicit null clears it.
+        ['parent'=>$parent,'excluded'=>$excluded,'hidden'=>$hidden,'icon'=>$icon,'preferred'=>$preferred,'through'=>$through,'allowed'=>$allowed]=$data+$before;
+        Problem::check(is_bool($excluded) && is_bool($hidden));
+        Icons::check($this->db,$icon);
+        $assets = $this->db->fetchAllKeyValue('SELECT id,crypto FROM assets');
+        Problem::check(is_array($allowed) && array_is_list($allowed) && array_all($allowed,
+            static fn($v) => is_string($v) && (isset($assets[$v]) || in_array($v,['fiat','crypto'],true))),
+            'Неизвестное ограничение валют.');
+        if ($preferred !== null) {
+            Problem::check(is_string($preferred) && isset($assets[$preferred]) && (!$allowed || in_array($preferred,$allowed,true)
+                || in_array($assets[$preferred]?'crypto':'fiat',$allowed,true)), 'Валюта по умолчанию должна быть разрешена.');
+        }
+        if ($through !== null && $through !== $before['through']) {
+            Problem::check(Clock::cutoff($through)->getTimestamp() <= time(), 'Нельзя закрыть будущие операции.');
+        }
+        Problem::check(!$before['through'] || $through >= $before['through'] || $reason !== '', 'Укажи причину открытия периода.');
+        if ($parent!==$before['parent'] || $excluded!==$before['excluded']) {
+            CatalogTree::move($this->db,$id,$parent,excluded:$excluded);
+        }
+        $this->db->executeStatement('UPDATE objects SET hidden=?,icon=?,preferred=?,through=?,
+             allowed=ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))) WHERE id=?',
+            [(int)$hidden,$icon,$preferred,$through,json_encode($allowed, JSON_THROW_ON_ERROR),$id]);
+        return ['account-'.$id,$before,compact('parent','excluded','hidden','icon','preferred','allowed','through') + $before];
+    }
+
+    private function asset(array $data): array
+    {
+        $id = $data['asset']??'';
+        $db = $this->db;
+        $before = $db->fetchAssociative('SELECT name,code,scale,crypto,hidden,main,auto_rate FROM assets WHERE id=?', [$id]);
+        Problem::check((bool)$before,'Валюта не найдена.');
+        Problem::check($this->read->version()===($data['revision']??null),'Данные изменились. Открой валюту заново.',409);
+        if (isset($data['previous'])) {
+            foreach ($before as $key=>$value) {
+                Problem::check(($data['previous'][$key]??null)===$value,'Валюта изменилась. Открой её заново.',409);
+            }
+        }
+        $instrument=$db->fetchOne('SELECT instrument FROM assets WHERE id=?',[$id]);
+        $euro=$instrument==='iso:EUR';
+        $name = self::text($data['name']??'',64);
+        $code = strtoupper(self::text($data['code']??'',18));
+        $scale = $data['scale']??null;
+        Problem::check($name!=='' && preg_match('/^[A-Z0-9._-]{1,18}$/D',$code) && is_int($scale) && $scale>=0 && $scale<=18,
+            'Проверь название, код и число знаков.');
+        Problem::check(!$instrument || ($code===$before['code'] && ($data['crypto']??null)===$before['crypto']),
+            'Код и тип валюты из каталога закреплены.');
+        if ($code!==$before['code'] || $scale!==$before['scale']) {
+            Problem::check(!$db->fetchOne('SELECT '.Reports::ASSET_USED.' FROM assets WHERE id=?',[$id]),
+                'Для валюты с историей код и точность фиксированы.');
+        }
+        Problem::check(!$db->fetchOne('SELECT 1 FROM assets WHERE id<>? AND lower(name)=lower(?) AND code=?',[$id,$name,$code]),
+            'Такая валюта уже есть.');
+        $after = compact('name','code','scale');
+        foreach (['crypto','hidden','main','auto_rate'] as $field) {
+            Problem::check(is_bool($data[$field]??null));
+            $after[$field]=$data[$field];
+        }
+        Problem::check(!$before['main'] || $after['main'], 'Сначала выбери другую основную валюту.');
+        Problem::check(!$after['main'] || !$after['hidden'], 'Основную валюту нельзя скрыть.');
+        Problem::check(!$euro || $after['auto_rate'], 'Евро — опорная единица курсов.');
+        if ($after['crypto'] !== $before['crypto']) {
+            Problem::check(!$db->fetchOne('SELECT 1 FROM objects WHERE preferred=? AND cardinality(allowed)>0
+                AND NOT (?=ANY(allowed) OR ?=ANY(allowed))',[$id,$id,$after['crypto']?'crypto':'fiat']),
+                'Сначала измени ограничения счетов, где эта валюта выбрана по умолчанию.');
+        }
+        if ($after['main'] && !$before['main']) {
+            $before['base']=$db->fetchOne('SELECT name FROM assets WHERE main');
+            $after['base']=$name;
+            $db->executeStatement('UPDATE assets SET main=false WHERE main');
+        }
+        $db->executeStatement('UPDATE assets SET name=?,code=?,scale=?,crypto=?,hidden=?,main=?,auto_rate=? WHERE id=?',
+            [$name,$code,$scale,(int)$after['crypto'],(int)$after['hidden'],(int)$after['main'],(int)$after['auto_rate'],$id]);
+        if (array_key_exists('price',$data)) {
+            Problem::check(!$euro && $before['code']===$code, 'Проверь код валюты перед заданием курса.');
+            $date=Clock::day($data['day']??'')->format('Y-m-d');
+            $before['day']=$after['day']=$date;
+            $before['price']=$db->fetchOne('SELECT trim_scale(eur)::text FROM manual_rates WHERE asset=? AND day=?',[$id,$date])?:null;
+            $price=$data['price'];
+            if ($price===null) {
+                Problem::check($before['price']!==null,'Ручного курса на этот день нет.');
+                $db->executeStatement('DELETE FROM manual_rates WHERE asset=? AND day=?',[$id,$date]);
+            } else {
+                RateRules::price($price);
+                $db->executeStatement("INSERT INTO manual_rates VALUES(current_setting('drengi.book'),?,?,?)
+                    ON CONFLICT (book,asset,day) DO UPDATE SET eur=excluded.eur",[$id,$date,$price]);
+            }
+            $after['price']=$price;
+        }
+        if (isset($data['rule']) || isset($data['csv'])) {
+            Problem::check(!$euro && $before['code']===$code && $after['auto_rate']===$before['auto_rate'],
+                'Проверь режим оценки валюты.');
+            $rules=new RateRules($db);
+            if (isset($data['rule'])) $rules->set($id,$data['rule'],$before,$after);
+            if (isset($data['csv'])) {
+                Problem::check(!array_key_exists('price',$data),'Сохрани ручную цену отдельно от импорта.');
+                $rules->import($id,$data['csv'],($data['replace']??false)===true,$before,$after);
+            }
+        }
+        return ['asset-'.$id,$before,$after];
+    }
+
+    private function add(array $data): array
+    {
+        $id = 'x'.bin2hex(random_bytes(10));
+        $name = self::text($data['name']??'',64);
+        $kind = $data['kind']??'';
+        Problem::check($name !== '', 'Введи название.');
+        if ($kind === 'asset') {
+            $scale = $data['scale']??null;
+            $code = strtoupper(self::text($data['code']??'',18));
+            $crypto = !empty($data['crypto']);
+            Problem::check(preg_match('/^[A-Z0-9._-]{1,18}$/D',$code)===1 && is_int($scale) && $scale>=0 && $scale<=18,
+                 'Проверь код и число знаков после запятой.');
+            Problem::check(!$this->db->fetchOne('SELECT 1 FROM assets WHERE lower(name)=lower(?) AND lower(code)=lower(?)',[$name,$code]),
+                'Такая валюта уже есть.');
+            $instrument=$data['instrument']??null;
+            if ($instrument!==null) {
+                $item=$this->db->fetchAssociative('SELECT code,kind,series FROM instruments WHERE id=?',[$instrument]);
+                Problem::check($item && $code===$item['code'] && $crypto===in_array($item['kind'],['native','token'],true),
+                    'Проверь выбранный инструмент и его код.');
+            }
+            $auto=isset($item['series']);
+            $this->db->executeStatement("INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,instrument,auto_rate)
+                VALUES(current_setting('drengi.book'),?,?,?,?,?,false,(SELECT coalesce(max(position),0)+1 FROM assets),?,?)",
+                [$id,$name,$code,$scale,(int)$crypto,$instrument,(int)$auto]);
+            $result = compact('name','kind','scale','code','crypto','instrument');
+        } else {
+            Problem::check(in_array($kind,['account','folder','category','source','tag'],true));
+            $parent = $data['parent']??null;
+            $inAccounts = in_array($kind,['account','folder'],true);
+            $debt = $inAccounts && !empty($data['debt']);
+            $excluded = $data['excluded']??false;
+            Problem::check(is_bool($excluded) && (!$excluded || ($kind==='account' && !$debt && $parent===null)),
+                'В скрытые суммы можно добавить только обычный счёт.');
+            $icon = $inAccounts ? ($data['icon']??null) : null;
+            Icons::check($this->db,$icon);
+            if ($parent!==null) {
+                $p = $this->db->fetchAssociative('SELECT kind,debt,hidden,excluded FROM objects WHERE id=?', [$parent]);
+                Problem::check($p && $p['kind']===($kind==='account'?'folder':$kind) && $p['debt']===$debt
+                    && !$p['hidden'] && !$p['excluded'], 'Проверь родительскую группу.');
+            }
+            CatalogTree::available($this->db,$kind,$name,$parent,$debt,$excluded);
+            $this->db->executeStatement("INSERT INTO objects(book,id,name,kind,parent,debt,excluded,icon,position)
+                VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,(SELECT coalesce(max(position),0)+1 FROM objects))",
+                [$id,$name,$kind,$parent,(int)$debt,(int)$excluded,$icon]);
+            $result = compact('name','kind','parent','debt','excluded','icon');
+        }
+        return [$id,$result];
+    }
+}

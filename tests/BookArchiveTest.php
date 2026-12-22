@@ -1,0 +1,375 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{BookArchive, BookData, Database, Editor, Problem, SnapshotFixture};
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+
+require_once __DIR__.'/SnapshotFixture.php';
+
+final class BookArchiveTest extends TestCase
+{
+    private Connection $db;
+    private BookArchive $archive;
+    private string $path;
+
+    protected function setUp(): void
+    {
+        $this->db = Database::open();
+        self::assertSame('drengi_test',$this->db->fetchOne('SELECT current_database()'));
+        $this->db->beginTransaction();
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
+        $this->path = tempnam(sys_get_temp_dir(),'fixture-');
+        $this->archive = new BookArchive($this->db);
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->path)) unlink($this->path);
+        if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
+    }
+
+    private function load(?string $confirm=null, bool $undo=false, bool $convert=false, ?string $sourceZone=null): array|string
+    {
+        $p = $undo?['undo'=>'1']:[];
+        if ($sourceZone!==null) $p['sourceZone']=$sourceZone;
+        if ($confirm!==null) $p['confirm']=$confirm;
+        $file = $undo?null:new UploadedFile($this->path,'books.zip',test:true);
+        $out = $this->archive->import($file,$p,'synthetic',$convert);
+        // Normally ON COMMIT DROP does this at the end of each HTTP request.
+        $this->db->executeStatement('DROP TABLE pg_temp.archive_users');
+        foreach (BookData::COLUMNS as $table=>$fields) $this->db->executeStatement("DROP TABLE pg_temp.$table");
+        return $out;
+    }
+
+    private function snapshot(): array
+    {
+        $result = [];
+        foreach (BookData::COLUMNS as $table=>$cols) {
+            $order = match ($table) {
+                'history'=>'version', 'manual_rates','rate_rules'=>'asset,day', 'book_sources'=>'section,key', default=>'id',
+            };
+            $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table ORDER BY $order");
+        }
+        $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
+        $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,imported_through,controls,movements FROM books');
+        return $result;
+    }
+
+    public function testRoundTripAndUndo(): void
+    {
+        $db = $this->db;
+        $db->executeStatement("UPDATE book_members SET timezone='device'");
+        $db->executeStatement("UPDATE objects SET through='2020-01-01T12:03:04Z' WHERE id='cash'");
+        $db->executeStatement("UPDATE books SET fee_category='fee'");
+        $db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub','2024-10-01',0.011123456789012345)");
+        $db->executeStatement("INSERT INTO rate_rules VALUES ('personal','rub','2024-10-01','peg','eur',0.012345678901234567)");
+        (new Editor($db,'Europe/Berlin'))->run('save',['request'=>'dca9e3eb-554e-4c97-8075-e52b6685a217','lines'=>[
+            ['when'=>'2024-12-20 11:00:00','account'=>'cash','ref'=>'food','kind'=>'expense','asset'=>'rub',
+             'minor'=>'-9007199254740993','tags'=>['t1'],'note'=>'Большая сумма'],
+        ]]);
+        $previous = $this->snapshot();
+        self::assertSame('me',$previous['history'][0]['actor_id']);
+        $generation = $db->fetchOne('SELECT generation FROM books');
+        $native = $this->archive->export();
+        SnapshotFixture::create($this->path);
+        $review = $this->load();
+        self::assertFalse($review['applied']);
+        self::assertSame(2,$review['after']['operations']);
+        self::assertSame(1,$review['after']['openings']);
+        self::assertSame($previous,$this->snapshot());
+        self::assertFalse($db->fetchOne('SELECT 1 FROM book_copies'));
+        self::assertTrue($this->load($review['confirm'])['applied']);
+        self::assertNotSame($generation,$db->fetchOne('SELECT generation FROM books'));
+        self::assertSame(4,$db->fetchOne('SELECT controls FROM books'));
+        self::assertSame('srcu7',$db->fetchOne("SELECT author FROM entries WHERE op='p102'"));
+        self::assertSame('{t8}',$db->fetchOne("SELECT tags FROM entries WHERE op='p102'"));
+        self::assertSame(6875,(int)$db->fetchOne("SELECT sum(minor) FROM entries WHERE account='10'"));
+        self::assertSame('me',$db->fetchOne("SELECT member FROM book_members"));
+        self::assertSame('device',$db->fetchOne('SELECT timezone FROM book_members'));
+        self::assertNull($db->fetchOne("SELECT timezone FROM archive_users WHERE id='me'"));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM history'));
+        $snapshot = $this->snapshot();
+        $undo = $this->load(null,true);
+        $this->load($undo['confirm'],true);
+        self::assertSame($previous,$this->snapshot());
+        $db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        self::assertSame('u2',$db->fetchOne("SELECT member FROM book_members"));
+        $db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        $redo = $this->load(null,true);
+        $this->load($redo['confirm'],true);
+        self::assertSame($snapshot,$this->snapshot());
+        file_put_contents($this->path,$native);
+        $this->load($this->load()['confirm']);
+        self::assertSame($previous,$this->snapshot());
+        $db->fetchOne("SELECT set_config('drengi.book','other',true),set_config('drengi.member','u2',true)");
+        self::assertSame('Чужая книга',$db->fetchOne("SELECT name FROM objects WHERE id='secret'"));
+        self::assertFalse($db->fetchOne("SELECT 1 FROM book_copies"));
+        $db->fetchOne("SELECT set_config('drengi.book','personal',true)");
+        self::assertSame('u2',$db->fetchOne('SELECT member FROM book_members'));
+        self::assertFalse($db->fetchOne('SELECT 1 FROM archive_users'));
+        self::assertFalse($db->fetchOne('SELECT 1 FROM book_copies'));
+    }
+
+    private function contents(string $bytes): array
+    {
+        file_put_contents($this->path,$bytes);
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $out = [];
+        for ($i=0;$i<$zip->numFiles;++$i) $out[$zip->getNameIndex($i)] = $zip->getFromIndex($i);
+        $zip->close();
+        return $out;
+    }
+
+    public function testOldArchiveConvertsInclusiveDateInOriginalZoneOnly(): void
+    {
+        $this->db->executeStatement("UPDATE book_members SET timezone='Asia/Tokyo'");
+        $files=$this->contents($this->archive->export());
+        $meta=json_decode($files['manifest.json'],true);
+        $meta['format']='drengi-book/2';
+        $meta['settings']['timezone']='Europe/Helsinki';
+        $zip=new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        foreach (['objects','users'] as $table) {
+            $bytes='';
+            foreach (explode("\n",trim($files[$table.'.jsonl'])) as $line) {
+                $row=json_decode($line,true);
+                if ($table==='users') $row['timezone']=$row['member']?'book':null;
+                if ($row['id']==='bank') $row['through']='2024-03-31';
+                $bytes.=json_encode($row)."\n";
+            }
+            $zip->addFromString($table.'.jsonl',$bytes);
+            $meta['files'][$table]['sha256']=hash('sha256',$bytes);
+        }
+        $zip->addFromString('manifest.json',json_encode($meta));
+        $zip->close();
+        $this->load($this->load()['confirm']);
+        self::assertSame('Asia/Tokyo',$this->db->fetchOne('SELECT timezone FROM book_members'));
+        $files=$this->contents($this->archive->export());
+        self::assertStringContainsString('"through":"2024-03-31T20:59:59Z"',$files['objects.jsonl']);
+        self::assertStringNotContainsString('"timezone"',$files['manifest.json'].$files['users.jsonl']);
+    }
+
+    public function testImportZoneOnlyAppliesToNaiveTimestamps(): void
+    {
+        SnapshotFixture::create($this->path);
+        $this->archive=new BookArchive($this->db,'Europe/Helsinki');
+        $preview=$this->load();
+        try {
+            $this->load($preview['confirm'],sourceZone:'UTC');
+            self::fail('Изменился пояс после проверки файла.');
+        } catch (Problem $e) {
+            self::assertSame(409,$e->getCode());
+        }
+        $this->load($preview['confirm']);
+        self::assertTrue($this->db->fetchOne("SELECT moment='2000-12-31 22:00:00Z' FROM entries WHERE kind='opening'"));
+        self::assertTrue($this->db->fetchOne("SELECT moment=to_timestamp(1704193200) FROM entries WHERE op='p102'"));
+        $preview=$this->load(sourceZone:'Europe/Berlin');
+        $this->load($preview['confirm'],sourceZone:'Europe/Berlin');
+        self::assertTrue($this->db->fetchOne("SELECT moment='2000-12-31 23:00:00Z' FROM entries WHERE kind='opening'"));
+        self::assertTrue($this->db->fetchOne("SELECT moment=to_timestamp(1704193200) FROM entries WHERE op='p102'"));
+    }
+
+    public function testConversionAndTwoFullRestores(): void
+    {
+        // Compare in a clean book. A real second participant is intentionally retained across imports.
+        $account = new Drengi\Accounts($this->db,'');
+        $account->start($this->db->fetchOne('SELECT id FROM app_users WHERE launcher'));
+        $created = (new Drengi\Budgets($this->db))->create([
+            'name'=>'Проверка','profile'=>'Вы · Дреньги',
+        ]);
+        $this->db->fetchOne("SELECT set_config('drengi.book',?,true),set_config('drengi.member','me',true)",[$created['book']]);
+        $previous = $this->snapshot();
+        SnapshotFixture::create($this->path);
+        $preview = $this->load();
+        self::assertTrue($preview['canConvert']);
+        $files = $this->contents($this->load(convert:true));
+        self::assertSame($previous,$this->snapshot());
+        self::assertFalse($this->db->fetchOne('SELECT 1 FROM book_copies'));
+        $meta = json_decode($files['manifest.json'],true,flags:JSON_THROW_ON_ERROR);
+        self::assertSame('drengi-book/3',$meta['format']);
+        self::assertArrayNotHasKey('timezone',$meta['settings']);
+        self::assertStringNotContainsString('"timezone"',$files['users.jsonl']);
+        self::assertArrayNotHasKey('origin',$meta);
+        self::assertSame(12,$meta['files']['source']['rows']);
+        self::assertStringNotContainsString('permissionsView',$files['source.jsonl']);
+        self::assertStringNotContainsString('Другой участник',$files['users.jsonl']);
+        self::assertStringNotContainsString('author@example.test',$files['users.jsonl']);
+        self::assertStringStartsWith("\x89PNG",$files['icons/41.png']);
+        self::assertStringStartsWith("\x89PNG",$files['icons/42.png']);
+        for ($i=0;$i<2;++$i) {
+            $native = $this->load();
+            self::assertFalse($native['canConvert']);
+            self::assertSame($preview['after'],$native['after']);
+            self::assertSame(3,$native['after']['users']);
+            self::assertSame(2,$native['after']['icons']);
+            self::assertSame(1,$native['after']['linkedIcons']);
+            self::assertSame(2,$native['after']['history']);
+            self::assertTrue($this->load($native['confirm'])['applied']);
+            self::assertSame(['me'],$this->db->fetchFirstColumn('SELECT id FROM archive_users WHERE member'));
+            self::assertSame('Из импорта 1',$this->db->fetchOne("SELECT name FROM entries JOIN objects ON author=objects.id WHERE op='p102'"));
+            self::assertSame('Из импорта 2',$this->db->fetchOne("SELECT name FROM objects WHERE id='srcm1'"));
+            $saved = $this->contents($this->archive->export());
+            $manifest = json_decode($saved['manifest.json'],true,flags:JSON_THROW_ON_ERROR);
+            self::assertSame($this->db->fetchOne('SELECT archive_id FROM books'),$manifest['origin']);
+            unset($manifest['origin']);
+            self::assertSame($meta,$manifest);
+            self::assertSame($files,array_replace($saved,['manifest.json'=>$files['manifest.json']]));
+        }
+        $zip = new ZipArchive();
+        $zip->open($this->path);
+        $zip->addFromString('icons/42.png',$files['icons/41.png']);
+        $zip->close();
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('контрольная сумма PNG');
+        $this->load();
+    }
+
+    public function testOlderArchiveKeepsForeignAuthorsSeparateInHistory(): void
+    {
+        $db = $this->db;
+        (new Editor($db,'Europe/Berlin'))->run('save',['request'=>'a138ec37-5e62-463a-b3ec-396369bb0565','lines'=>[
+            ['when'=>'2024-12-20 11:00:00','account'=>'cash','ref'=>'food','kind'=>'expense','asset'=>'rub',
+             'minor'=>'-150','tags'=>[],'note'=>'me'],
+        ]]);
+        $files = $this->contents($this->archive->export());
+        $manifest = json_decode($files['manifest.json'],true,flags:JSON_THROW_ON_ERROR);
+        unset($manifest['origin']);
+        $rows = str_replace(',"assigned_to":null','',$files['objects.jsonl']);
+        self::assertStringNotContainsString('assigned_to',$rows);
+        $manifest['files']['objects']['sha256'] = hash('sha256',$rows);
+        $zip = new ZipArchive();
+        $zip->open($this->path);
+        $zip->addFromString('objects.jsonl',$rows);
+        $zip->addFromString('manifest.json',json_encode($manifest,JSON_THROW_ON_ERROR));
+        $zip->close();
+        $preview = $this->load();
+        self::assertTrue(array_column($preview['authors'],null,'id')['me']['canReplace']);
+        $this->load($preview['confirm']);
+        $ghost = $db->fetchOne("SELECT author FROM entries WHERE note='me'");
+        self::assertNotSame('me',$ghost);
+        self::assertSame([$ghost,$ghost,'me'],$db->fetchNumeric("SELECT actor_id,result->0->>'author',result->0->>'note'
+            FROM history WHERE action='create'"));
+        self::assertSame(0,$db->fetchOne("SELECT count(*) FROM entries WHERE author='me'"));
+    }
+
+    public function testConversionRejectsAnActualConfirmation(): void
+    {
+        SnapshotFixture::create($this->path);
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('При конвертации нельзя менять бюджет.');
+        $this->load($this->load()['confirm'],convert:true);
+    }
+
+    public function testTimezonePreferenceChangeInvalidatesPreview(): void
+    {
+        SnapshotFixture::create($this->path);
+        $confirm = $this->load()['confirm'];
+        $this->db->executeStatement("UPDATE book_members SET timezone='Europe/Helsinki'");
+        $this->expectException(Problem::class);
+        $this->expectExceptionCode(409);
+        $this->load($confirm);
+    }
+
+    public function testNativeBudgetAfterRemovingLastUnusedAccount(): void
+    {
+        $db = $this->db;
+        $db->executeStatement('DELETE FROM entries');
+        $editor = new Editor($db,'Europe/Berlin');
+        $revision = 0;
+        foreach ($db->fetchFirstColumn("SELECT id FROM objects WHERE kind='account'") as $id) {
+            $request = $db->fetchOne('SELECT gen_random_uuid()::text');
+            $revision = $editor->run('remove',compact('request','id','revision')+['kind'=>'account'])['version'];
+        }
+        $before = $this->snapshot();
+        file_put_contents($this->path,$this->archive->export());
+        $review = $this->load();
+        self::assertSame(0,$review['after']['accounts']);
+        $this->load($review['confirm']);
+        self::assertSame($before,$this->snapshot());
+    }
+
+    public function testOrdinaryZipRepeatedImportPreservesMultiplicity(): void
+    {
+        $zip = new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('backup.txt',<<<'CSV'
+            [currency]
+            1;Евро;1;EUR;t;f;t;f;1
+            [objects]
+            11;-1;4;Карта;;f;f;f;1;;f
+            12;-1;4;Наличные;;f;f;f;2;;f
+            13;-1;3;Еда;;f;f;f;1;;f
+            [records]
+            400;1;-1;11;2001-01-01 00:00:00;;;
+            -100;1;12;11;2024-01-01 11:00:00;;7;
+            100;1;11;12;2024-01-01 11:00:00;;7;
+            -25;1;13;11;2024-01-02 12:00:00;Чай [День];7;
+            -25;1;13;11;2024-01-02 12:00:00;Чай [День];7;
+            CSV);
+        $zip->close();
+        $converted = $this->load(convert:true);
+        for ($i=0;$i<2;$i++) {
+            if ($i===1) file_put_contents($this->path,$converted);
+            $preview = $this->load();
+            self::assertSame($i===0,$preview['canConvert']);
+            self::assertSame(3,$preview['after']['operations']);
+            $this->load($preview['confirm']);
+            self::assertSame(5,$this->db->fetchOne('SELECT count(*) FROM entries'));
+            self::assertSame(250,(int)$this->db->fetchOne("SELECT sum(minor) FROM entries WHERE account='11'"));
+        }
+    }
+
+    public function testEditsAfterPreviewInvalidateConfirmation(): void
+    {
+        SnapshotFixture::create($this->path);
+        $preview = $this->load();
+        $this->db->executeStatement("INSERT INTO history(book,op,action,actor,reason,request,fingerprint)
+            VALUES ('personal','new','add','User','',gen_random_uuid(),'')");
+        $this->expectException(Problem::class);
+        $this->expectExceptionCode(409);
+        $this->load($preview['confirm']);
+    }
+
+    public function testInvalidArchiveCannotReplaceBook(): void
+    {
+        SnapshotFixture::create($this->path);
+        $preview = $this->load();
+        $before = $this->snapshot();
+        $zip = new ZipArchive();
+        $zip->open($this->path);
+        $zip->addFromString('sample/data/jsonl/pairs.jsonl','{}'."\n");
+        $zip->close();
+        foreach ([$preview['confirm'],null] as $confirm) {
+            $this->db->beginTransaction();
+            try {
+                $this->load($confirm);
+                self::fail('Accepted corrupt file');
+            } catch (Problem $e) {
+                self::assertSame($confirm?409:422,$e->getCode());
+            } finally {
+                $this->db->rollBack();
+            }
+        }
+        self::assertSame($before,$this->snapshot());
+    }
+
+    public function testValidChecksumsCannotOverrideBalanceMismatch(): void
+    {
+        SnapshotFixture::create($this->path);
+        $zip = new ZipArchive();
+        $zip->open($this->path);
+        $file = 'sample/data/jsonl/balances.jsonl';
+        $balances = $zip->getFromName($file);
+        $wrong = str_replace('6875','6876',$balances);
+        $zip->addFromString($file,$wrong);
+        $zip->addFromString('sample/SHA256SUMS',str_replace(hash('sha256',$balances),hash('sha256',$wrong),
+            $zip->getFromName('sample/SHA256SUMS')));
+        $zip->close();
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('Не сошлись контрольные остатки');
+        $this->load();
+    }
+}

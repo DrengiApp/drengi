@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import {computed,nextTick,ref,watch} from 'vue'
+import {today,day,entryKind,formatDay,kinds,pages,period,mainAsset,prefs,unitOptions,zone,type Filters as Query,type Go} from './model'
+import Picker from './Picker.vue'
+import RateMode from './RateMode.vue'
+import {useData} from './useData'
+import {hasFilters,useFilters} from './useFilters'
+import Icon from './Icon.vue'
+import Money from './Money.vue'
+import Pager from './Pager.vue'
+import Notice from './Notice.vue'
+import JournalRows from './JournalRows.vue'
+import Filters from './Filters.vue'
+import BulkActions from './BulkActions.vue'
+
+const p=defineProps<{daily?:boolean;initial?:Partial<Query>;go:Go;reset?:number}>()
+const emit=defineEmits<{open:[id:string]}>()
+const filter=ref<Query>({...period(),...p.initial})
+const offset=ref(0), top=ref<HTMLElement>()
+const filtered=computed(()=>hasFilters(filter.value))
+const follow=computed(()=>p.daily&&prefs.dailyFollowForm&&!filter.value.kind?entryKind.value:undefined)
+const kind=computed(()=>filter.value.kind||follow.value)
+const titles={
+  all:{full:pages.journal,short:'Журнал'},
+  expense:{full:'Журнал расходов',short:kinds.expense},
+  income:{full:'Журнал доходов',short:kinds.income},
+  transfer:{full:'Журнал переводов',short:kinds.transfer},
+  exchange:{full:'Журнал обменов',short:kinds.exchange}
+}
+const title=computed(()=>titles[follow.value||'all'])
+const current=computed({get:()=>filter.value.mode==='current',set:(v:boolean)=>filter.value.mode=v?'current':'historical'})
+const clean=useFilters(filter)
+function reset(){
+  const {from,to,target,mode}=filter.value
+  filter.value={from,to,target,mode}
+}
+watch(()=>p.reset,reset)
+watch([day,filter,kind,zone],()=>offset.value=0,{deep:true})
+const {data,error,loading}=useData('journal',()=>clean.value.value?{
+  ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),offset:offset.value}:null,90)
+const previous=computed(()=>p.daily && !filtered.value && day.value===today.value && data.value?.total===0 ? data.value.earlier : null)
+const recent=useData('journal',()=>previous.value?{from:previous.value,to:previous.value}:null)
+const totals=computed(()=>{
+  const rows:{label:string;asset:string;minor:string|null}[]=[]
+  const target=filter.value.target
+  for(const t of data.value?.totals||[]){
+    const part=(label:string,minor:string)=>{if(BigInt(minor))rows.push({label,asset:t.asset,minor})}
+    if(t.kind==='expense'||t.kind==='income'){
+      const label=t.kind==='expense'?'Расход':'Доход'
+      if(!target)part(label,t.minor)
+      else {
+        const row=rows.find(r=>r.label===label)
+        if(!row)rows.push({label,asset:target,minor:t.converted??null})
+        else row.minor=row.minor==null||t.converted==null?null:String(BigInt(row.minor)+BigInt(t.converted))
+      }
+    }
+    else {
+      part(t.kind==='transfer'?'Переведено':'Продано',t.outgoing)
+      if(t.kind!=='transfer'||t.incoming!==t.outgoing)part(t.kind==='transfer'?'Получено':'Куплено',t.incoming)
+    }
+  }
+  const order=['Расход','Доход','Переведено','Получено','Продано','Куплено']
+  return rows.sort((a,b)=>Number(b.asset===mainAsset.value)-Number(a.asset===mainAsset.value)||order.indexOf(a.label)-order.indexOf(b.label))
+})
+function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({block:'start'}))}
+</script>
+<template>
+  <section class="panel journal" ref="top" :aria-busy="loading">
+    <Filters v-model="filter" :daily="daily">
+      <template #title>
+        <h2 :aria-label="title.full"><span class="full-title">{{title.full}}</span><span class="short-title">{{title.short}}</span></h2>
+        <span v-if="daily" class="muted micro">{{formatDay(day)}}</span>
+        <span class="count" v-if="data?.total">{{data.total.toLocaleString('ru')}}</span>
+      </template>
+      <template #actions>
+        <template v-if="!daily">
+          <button class="link muted journal-sort" @click="filter.asc=!filter.asc"><Icon name="history" :size="16"/>{{filter.asc?'Сначала старые':'Сначала новые'}}</button>
+          <BulkActions :filter="clean.value" :disabled="loading||!data?.total" @done="offset=0"/>
+        </template>
+      </template>
+      <Picker :model-value="filter.target||''" @pick="filter.target=$event" :options="unitOptions" small empty="Без пересчёта" label="Валюта итога журнала"/>
+      <RateMode v-if="filter.target" v-model="current"/>
+    </Filters>
+    <button v-if="filter.exactRef" @click="filter.exactRef=false" class="chip">Только сама статья<Icon name="close" :size="13"/></button>
+    <button v-if="filtered" @click="reset" class="chip">Сбросить фильтры<Icon name="close" :size="13"/></button>
+    <Notice :loading="loading" :empty="!previous && !data?.total" :error="clean.error||error"/>
+    <template v-if="!clean.error && data">
+      <template v-if="previous">
+        <div class="last-day between"><span>Сегодня пока пусто</span>
+          <button class="link" @click="day=previous">За {{formatDay(previous,true)}}<Icon name="next" :size="14"/></button>
+        </div>
+        <Notice :error="recent.error.value"/>
+        <JournalRows v-if="recent.data.value" :rows="recent.data.value.ops.slice(0,6)" @open="emit('open',$event)"/>
+      </template>
+      <template v-else>
+        <div v-if="totals.length" class="totalsRow journal-totals" :class="{below:daily}">
+          <span v-for="t in (prefs.journalTotals?totals:totals.slice(0,4))" :key="t.label+t.asset" class="inline">{{t.label}}
+            <Money v-if="t.minor!=null" :n="t.minor" :asset="t.asset" absolute/><small v-else class="incomplete">Нет курса</small>
+          </span>
+          <button v-if="totals.length>4" class="link" @click="prefs.journalTotals=!prefs.journalTotals">{{prefs.journalTotals?'Свернуть':'Ещё '+(totals.length-4)}}</button>
+        </div>
+        <JournalRows :rows="data.ops" :target="filter.target" :dated="!daily" @open="emit('open',$event)"/>
+        <div class="between" v-if="daily&&!data.total">
+          <button v-if="data.earlier" class="link" @click="day=data.earlier">← {{formatDay(data.earlier)}}</button>
+          <button v-if="data.later" class="link" @click="day=data.later">{{formatDay(data.later)}} →</button>
+        </div>
+        <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
+      </template>
+    </template>
+    <button v-if="daily" class="more-link" @click="go('journal',{...filter,from:day.slice(0,7)+'-01',to:day})">Открыть журнал<Icon name="next" :size="15"/></button>
+  </section>
+</template>
