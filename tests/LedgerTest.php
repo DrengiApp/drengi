@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts, Budgets, BulkEdit, Clock, Database, Editor, Problem, Rates, Reports};
+use Drengi\{Accounts, Api, Budgets, BulkEdit, Clock, Database, Editor, Problem, Rates, Reports};
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
 
 final class LedgerTest extends TestCase
 {
@@ -51,12 +52,44 @@ final class LedgerTest extends TestCase
 
     public function testLoginLimitIsSharedAcrossDevicesAndLoginCase(): void
     {
-        $accounts = new Accounts($this->db,'');
-        for ($i=0; $i<10; $i++) $accounts->limit('test',['login'=>'TestMember']);
-        $accounts->limit('test',['login'=>'SomeoneElse']);
+        $accounts = new Accounts($this->db,'','192.0.2.1');
+        for ($i=0; $i<10; $i++) $accounts->limit(['login'=>'TestMember']);
+        $accounts->limit(['login'=>'SomeoneElse']);
         $this->expectException(Problem::class);
         $this->expectExceptionCode(429);
-        $accounts->limit('second',['login'=>'testmember']);
+        (new Accounts($this->db,'','192.0.2.2'))->limit(['login'=>'testmember']);
+    }
+
+    public function testConcurrentPasswordWorkAcrossConnections(): void
+    {
+        // Keep registration transactions open so the test does not depend on Argon2 timing.
+        $pending = [];
+        $hold = static function (string $ip) use (&$pending): void {
+            $pending[] = $db = Database::open();
+            $db->beginTransaction();
+            (new Accounts($db,'',$ip))->credentials(['login'=>'pending'.count($pending),'password'=>bin2hex(random_bytes(16))],null);
+        };
+        $signIn = static function (string $ip): int {
+            $origin = 'http://127.0.0.1:'.(getenv('DRENGI_PORT') ?: '43187');
+            $request = Request::create($origin.'/api/signIn','POST',server:[
+                'REMOTE_ADDR'=>$ip,'HTTP_ORIGIN'=>$origin,'HTTP_X_DRENGI'=>'1','CONTENT_TYPE'=>'application/json',
+            ],content:'{"login":"missing-user","password":"incorrect"}');
+            return (new Api())->call($request,'signIn')->getStatusCode();
+        };
+        try {
+            $hold('192.0.2.1');
+            $hold('192.0.2.1');
+            self::assertSame(429,$signIn('192.0.2.1'));
+            self::assertSame(401,$signIn('192.0.2.2'));
+            $hold('192.0.2.2');
+            $hold('192.0.2.2');
+            self::assertSame(429,$signIn('192.0.2.3'));
+            array_pop($pending)->rollBack();
+            self::assertSame(401,$signIn('192.0.2.2'));
+            self::assertSame(401,$signIn('192.0.2.3'));
+        } finally {
+            foreach ($pending as $db) $db->rollBack();
+        }
     }
 
     public function testExpiredInvitationCannotBeOpened(): void

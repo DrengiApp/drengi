@@ -10,9 +10,11 @@ use Symfony\Component\HttpFoundation\{Cookie,Response};
 final class Accounts
 {
     private ?string $cookieValue = null;
+    private readonly string $ipBucket;
 
-    public function __construct(private Connection $db, private string $digest)
+    public function __construct(private Connection $db, private string $digest, string $ip='local')
     {
+        $this->ipBucket = hash('sha256','ip:'.$ip);
         // A fresh non-persistent connection per HTTP request.
         $this->db->fetchOne("SELECT set_config('drengi.session',?,false)",[$digest]);
     }
@@ -71,16 +73,28 @@ final class Accounts
     }
 
     // Reserve an attempt before password verification, outside any transaction rolled back on failure.
-    public function limit(string $ip, ?array $credentials): void
+    public function limit(?array $credentials): void
     {
         $this->db->executeStatement('DELETE FROM login_limits WHERE until_at<=now()');
-        $limits = ['ip:'.$ip=>60];
+        $limits = [$this->ipBucket=>60];
         // Trying to register a name must not lock that person's existing account.
-        if ($credentials) $limits['login:'.self::login($credentials)] = 10;
+        if ($credentials) $limits[hash('sha256','login:'.self::login($credentials))] = 10;
         foreach ($limits as $key=>$max) {
             $n = $this->db->fetchOne("INSERT INTO login_limits VALUES (?,1,now()+interval '10 minutes')
-                ON CONFLICT(bucket) DO UPDATE SET attempts=login_limits.attempts+1 RETURNING attempts",[hash('sha256',$key)]);
+                ON CONFLICT(bucket) DO UPDATE SET attempts=login_limits.attempts+1 RETURNING attempts",[$key]);
             Problem::check($n<=$max,'Слишком много попыток. Повтори через 10 минут.',429);
+        }
+    }
+
+    private function reservePasswordCheck(): void
+    {
+        if (!$this->db->isTransactionActive()) throw new \LogicException('Password checks require a transaction.');
+        // Take one slot per scope without waiting. Commit or rollback releases both, even on a failed login.
+        foreach ([$this->ipBucket=>[1,2], 'password'=>[3,4,5,6]] as $bucket=>$slots) {
+            foreach ($slots as $slot) {
+                if ($this->db->fetchOne('SELECT pg_try_advisory_xact_lock(?,hashtext(?))',[$slot,$bucket])) continue 2;
+            }
+            throw new Problem('Сейчас много запросов на проверку пароля. Повтори через несколько секунд.',429);
         }
     }
 
@@ -90,6 +104,7 @@ final class Accounts
         Problem::check(!$current || $current['login']===$login,
             'В браузере открыт другой аккаунт. Сначала выйди из него или открой приватное окно.',409);
         $password = self::passwordInput($p['password']??'');
+        $this->reservePasswordCheck();
         $user = $this->db->fetchAssociative('SELECT id,password_hash FROM app_users WHERE login=? FOR SHARE',[$login]);
         if (!$user) password_hash($password,PASSWORD_ARGON2ID);
         Problem::check($user && password_verify($password,$user['password_hash']),'Неверный логин или пароль.',401);
@@ -113,6 +128,7 @@ final class Accounts
         $password = self::passwordInput($p['password']??'');
         Problem::check(mb_strlen($password)>=15 && trim($password)!=='' && !preg_match('/[\x00\r\n]/',$password),
             'Введи хотя бы 15 символов. Пароль не может состоять из одних пробелов.');
+        $this->reservePasswordCheck();
         if ($user) {
             $hash = $this->db->fetchOne('SELECT password_hash FROM app_users WHERE id=? FOR UPDATE',[$user['id']]);
             Problem::check($hash===null && $user['launcher'] || is_string($hash)

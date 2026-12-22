@@ -65,7 +65,10 @@ final class Api
             $key = $this->digest($request);
             $p = $upload ? $request->request->all() : json_decode($request->getContent(),true,32,JSON_THROW_ON_ERROR);
             Problem::check(is_array($p));
-            $accounts = new Accounts($db,$key);
+            // The host proxy overwrites X-Real-IP. Never trust client-supplied forwarding chains.
+            $ip = ($server && filter_var($request->headers->get('x-real-ip'),FILTER_VALIDATE_IP))
+                ? $request->headers->get('x-real-ip') : ($request->getClientIp()??'local');
+            $accounts = new Accounts($db,$key,$ip);
             $budgets = new Budgets($db);
             if ($action==='inviteInfo') return new JsonResponse($budgets->preview($p));
             $user = $accounts->current($p,in_array($action,['session','signIn','register','setup'],true));
@@ -81,15 +84,12 @@ final class Api
                 $out = (new Installation($db))->finish($p,$accounts,$budgets);
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            // The host proxy overwrites X-Real-IP. Never trust client-supplied forwarding chains.
-            $ip = ($server && filter_var($request->headers->get('x-real-ip'),FILTER_VALIDATE_IP))
-                ? $request->headers->get('x-real-ip') : ($request->getClientIp()??'local');
             if ($action==='signIn' || $action==='register') {
                 if ($user && $action==='register') {
                     $budgets->preview($p); // A different tab may have already used this link.
                     throw new Problem('В этом браузере уже выполнен вход. Выбери «Уже есть аккаунт».',409);
                 }
-                $accounts->limit($ip,$action==='signIn' ? $p : null);
+                $accounts->limit($action==='signIn' ? $p : null);
                 if ($action==='signIn') {
                     $db->transactional(fn()=>$accounts->signIn($p,$user));
                     $out = $accounts->overview();
@@ -102,7 +102,7 @@ final class Api
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
             if ($action==='credentials') {
-                if ($user['login']!==null) $accounts->limit($ip,$user);
+                if ($user['login']!==null) $accounts->limit($user);
                 $db->transactional(fn()=>$accounts->credentials($p,$user));
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }
