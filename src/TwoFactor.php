@@ -72,13 +72,13 @@ final class TwoFactor
         $raw = strtoupper(preg_replace('/[\s-]+/u','',$code));
         $digest = hash_hmac('sha256',$raw,self::key($id,'recovery'));
         Problem::check(strlen($raw)===24 && $db->executeStatement('UPDATE app_users
-            SET otp_recovery=array_remove(otp_recovery,?) WHERE id=? AND ?=ANY(otp_recovery)',[$digest,$id,$digest])===1,
+            SET otp_recovery=array_remove(otp_recovery,?),otp_failures=0 WHERE id=? AND ?=ANY(otp_recovery)',[$digest,$id,$digest])===1,
             'Резервный код не подходит или уже использован.');
     }
 
     public static function reset(Connection $db, string $id): void
     {
-        $db->executeStatement("UPDATE app_users SET otp_secret=NULL,otp_step=NULL,otp_recovery='{}' WHERE id=?",[$id]);
+        $db->executeStatement("UPDATE app_users SET otp_secret=NULL,otp_step=NULL,otp_recovery='{}',otp_failures=0 WHERE id=?",[$id]);
         $db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$id]);
     }
 }

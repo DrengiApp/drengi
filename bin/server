@@ -1,10 +1,10 @@
 # Sourced by bin/drengi after selecting a separate Compose project.
 fail() { echo "$*" >&2; exit 1; }
-usage='bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | backup | update'
+usage='bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | update'
 action=${1:-}
 case "$action" in
   install) [[ $# -ge 2 && $# -le 3 ]] || fail "$usage" ;;
-  reset-2fa) [[ $# == 2 ]] || fail "$usage" ;;
+  reset-2fa|reset-password) [[ $# == 2 ]] || fail "$usage" ;;
   start|stop|check|code|backup|update) [[ $# == 1 ]] || fail "$usage" ;;
   *) fail "$usage" ;;
 esac
@@ -63,7 +63,7 @@ if [[ ! -f $config ]]; then
 fi
 
 [[ $action != stop ]] || { compose --profile prices stop; exit; }
-if [[ -e $config.updating && ( $action == start || $action == install || $action == reset-2fa ) ]]; then
+if [[ -e $config.updating && ( $action == start || $action == install || $action == reset-2fa || $action == reset-password ) ]]; then
   fail 'Обновление не завершено. Устрани причину ошибки и повтори bin/drengi server update.'
 fi
 docker volume inspect "$ledger" >/dev/null 2>&1 ||
@@ -84,10 +84,11 @@ if [[ $action == code ]]; then
   admin php bin/console server code
   exit
 fi
-admin php bin/console server check
+admin php bin/console server check </dev/null
 case "$action" in
   install|start) start ;;
   reset-2fa) admin php bin/console reset-2fa -- "$2" ;;
+  reset-password) reset_password "$2" ;;
   check)
     compose --profile prices ps
     command -v curl >/dev/null || fail 'Для проверки HTTPS нужен curl.'

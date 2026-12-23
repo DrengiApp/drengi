@@ -37,7 +37,7 @@ export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;in
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
-export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean}
+export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
 export type TelegramBot = {id:string;username:string;name:string}
@@ -379,8 +379,8 @@ sync.onmessage=({data})=>{
   if(data==='logout' || (data?.identity && account.value && data.identity!==account.value.id))lock()
   else if(data?.theme && account.value)dark.value=data.theme==='dark'
   else if(account.value && data?.identity===account.value.id && typeof data.otp==='boolean' &&
-    (account.value.otp!==data.otp || account.value.recoveryLeft!==data.recoveryLeft))
-    account.value={...account.value,otp:data.otp,recoveryLeft:data.recoveryLeft}
+    (account.value.otp!==data.otp || account.value.recoveryLeft!==data.recoveryLeft || account.value.passwordReset!==data.passwordReset))
+    account.value={...account.value,otp:data.otp,recoveryLeft:data.recoveryLeft,passwordReset:data.passwordReset}
   else if(data?.replaced===book && state.value && data.generation===state.value.book.generation) replaced.value=true
   else if(state.value && data?.book===book){
     if(data.action==='deleted')closeBook({deleted:state.value.book.name})
@@ -433,6 +433,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const answer=await (binary?res.blob():res.json()).catch(()=>null)
   if(identity && identity!==account.value?.id)throw new Failure('Сеанс изменился.')
   if(res.status===401 && action!=='signIn')lock()
+  if(answer?.step==='passwordReset' && account.value)account.value={...account.value,passwordReset:true}
   if(res.status===403 && answer?.unavailable && !unavailable.value)closeBook({error:answer.error})
   if(res.status===409 && answer?.replaced===true) replaced.value=true
   if(!res.ok || !answer || (download&&!binary)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
@@ -470,7 +471,7 @@ export function useSession(info:Overview){
   books.value=info.books
   locked.value=false
   dark.value=info.user.theme!=='light'
-  sync.postMessage({identity:info.user.id,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft})
+  sync.postMessage({identity:info.user.id,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft,passwordReset:info.user.passwordReset})
 }
 export async function setTheme(value:boolean){
   const previous=dark.value

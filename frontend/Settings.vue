@@ -69,6 +69,7 @@ async function save(){
     <template v-if="screen==='menu'">
       <section class="settings-group">
         <h3>Мой аккаунт</h3>
+        <small v-if="account?.passwordReset" class="warn" role="alert">Пароль сброшен. Кто-то 30 раз подряд ввёл верный пароль и неверный код. Этот сеанс остаётся открытым. За новым паролем обратись к администратору установки.</small>
         <button :autofocus="last==='account'" @click="screen='account'">
           <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><Icon name="next" :size="16"/>
         </button>
@@ -176,6 +177,7 @@ async function save(){
 .settings-group button:is(:hover,:focus-visible) {background:var(--soft)}
 .settings-group span {flex:1}
 .settings-group small {display:block;font-weight:400}
+.settings-group>.warn {margin-bottom:8px}
 .settings-group span small {margin-top:3px}
 .settings-group button>small {max-width:42%;text-align:right}
 .settings-group svg {color:var(--muted)}

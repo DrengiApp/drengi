@@ -9,6 +9,9 @@ use Symfony\Component\HttpFoundation\{Cookie,Response};
 
 final class Accounts
 {
+    // Not a password hash. NULL is reserved for accounts without a login, including the local launcher.
+    private const DISABLED_PASSWORD = '!';
+    private const RESET_MESSAGE = 'Пароль сброшен после 30 неверных кодов подряд. Обратись за новым паролем к администратору установки.';
     private ?string $cookieValue = null;
     private readonly string $ipBucket;
 
@@ -22,8 +25,9 @@ final class Accounts
     public function current(array $p, bool $optional=false): ?array
     {
         $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme,u.otp_secret IS NOT NULL AS otp,
-            cardinality(u.otp_recovery) AS "recoveryLeft" FROM app_users u
-            JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',[$this->digest]);
+            cardinality(u.otp_recovery) AS "recoveryLeft", u.password_hash IS NOT DISTINCT FROM ? AS "passwordReset"
+            FROM app_users u JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',
+            [self::DISABLED_PASSWORD,$this->digest]);
         if (!$user && $optional) return null;
         Problem::check((bool)$user,'Войди в свой аккаунт.',401);
         Problem::check(!array_key_exists('identity',$p) || $user['id']===$p['identity'],
@@ -71,11 +75,31 @@ final class Accounts
         return $login;
     }
 
-    private static function passwordInput(mixed $s): string
+    private static function passwordInput(#[\SensitiveParameter] mixed $s): string
     {
-        Problem::check(is_string($s),'Введи пароль.');
+        Problem::check(is_string($s) && mb_check_encoding($s,'UTF-8'),'Введи пароль.');
         Problem::check(mb_strlen($s)<=256,'Пароль слишком длинный. Максимум 256 символов.');
         return $s;
+    }
+
+    private static function newPassword(#[\SensitiveParameter] mixed $input): string
+    {
+        $password = self::passwordInput($input);
+        Problem::check(mb_strlen($password)>=15 && trim($password)!=='' && !preg_match('/[\x00\r\n]/',$password),
+            'Введи хотя бы 15 символов. Пароль не может состоять из одних пробелов.');
+        return $password;
+    }
+
+    // Console only. Do not change sessions, second factors or the IP rate limit.
+    public static function resetPassword(Connection $db, string $login, #[\SensitiveParameter] string $password): void
+    {
+        $login = self::login(['login'=>$login]);
+        $hash = password_hash(self::newPassword($password),PASSWORD_ARGON2ID);
+        $db->transactional(static function () use ($db,$login,$hash) {
+            Problem::check($db->executeStatement('UPDATE app_users SET password_hash=?,otp_failures=0
+                WHERE login=? AND NOT service',[$hash,$login])===1,'Аккаунт с таким логином не найден.');
+            $db->executeStatement('DELETE FROM login_limits WHERE bucket=?',[hash('sha256','login:'.$login)]);
+        });
     }
 
     // Reserve an attempt before password verification, outside any transaction rolled back on failure.
@@ -104,6 +128,25 @@ final class Accounts
         }
     }
 
+    public function withPasswordVerification(callable $action): mixed
+    {
+        $out = $this->db->transactional(function () use ($action) {
+            try {
+                return $action();
+            } catch (OtpFailure $failure) {
+                // Still holding the same account lock as password_verify. Report the rejection only after commit.
+                $count = $this->db->fetchOne('UPDATE app_users SET otp_failures=(otp_failures+1)%30
+                    WHERE id=? RETURNING otp_failures',[$failure->userId]);
+                if ($count!==0) return $failure->reason;
+                $this->db->executeStatement('UPDATE app_users SET password_hash=? WHERE id=?',
+                    [self::DISABLED_PASSWORD,$failure->userId]);
+                return new Problem(self::RESET_MESSAGE,422,['step'=>'passwordReset']);
+            }
+        });
+        if ($out instanceof Problem) throw $out;
+        return $out;
+    }
+
     public function signIn(array $p, ?array $current): void
     {
         $login = self::login($p);
@@ -112,8 +155,9 @@ final class Accounts
         $password = self::passwordInput($p['password']??'');
         $this->reservePasswordCheck();
         $user = $this->db->fetchAssociative('SELECT id,login,password_hash,otp_secret,otp_step FROM app_users WHERE login=? FOR UPDATE',[$login]);
-        if (!$user) password_hash($password,PASSWORD_ARGON2ID);
-        Problem::check($user && password_verify($password,$user['password_hash']),'Неверный логин или пароль.',401);
+        $active = $user && $user['password_hash']!==self::DISABLED_PASSWORD;
+        if (!$active) password_hash($password,PASSWORD_ARGON2ID);
+        Problem::check($active && password_verify($password,$user['password_hash']),'Неверный логин или пароль.',401);
         $factor = $this->finishVerification($user,$p,true);
         if (!$current || $factor!==null) $this->start($user['id'],$factor);
     }
@@ -122,14 +166,20 @@ final class Accounts
     {
         $factor = null;
         if ($row['otp_secret']!==null) {
-            if (!isset($p['otp'])) throw new Problem('Введи одноразовый код из приложения.',422,['step'=>'otp']);
-            if ($allowRecovery && is_string($p['otp']) && strlen($p['otp'])>6) {
-                TwoFactor::useRecovery($this->db,$row['id'],$p['otp']);
-                $factor = 'recovery';
-            } else {
-                $step = TwoFactor::step($row['id'],$row['otp_secret'],$p['otp'],$row['otp_step']);
-                $this->db->executeStatement('UPDATE app_users SET otp_step=? WHERE id=?',[$step,$row['id']]);
-                $factor = 'app';
+            $code = $p['otp']??'';
+            if (!is_string($code) || trim($code)==='') throw new Problem('Введи одноразовый код из приложения.',422,['step'=>'otp']);
+            try {
+                if ($allowRecovery && strlen($code)>6) {
+                    TwoFactor::useRecovery($this->db,$row['id'],$code);
+                    $factor = 'recovery';
+                } else {
+                    $step = TwoFactor::step($row['id'],$row['otp_secret'],$code,$row['otp_step']);
+                    $this->db->executeStatement('UPDATE app_users SET otp_step=?,otp_failures=0 WHERE id=?',[$step,$row['id']]);
+                    $factor = 'app';
+                }
+            } catch (Problem $e) {
+                if ($e->getCode()!==422) throw $e;
+                throw new OtpFailure($row['id'],$e);
             }
         }
         if ($row['login']!==null) {
@@ -151,6 +201,7 @@ final class Accounts
     {
         $this->reservePasswordCheck();
         $row = $this->lockedAccount($p);
+        if ($row['password_hash']===self::DISABLED_PASSWORD) throw new Problem(self::RESET_MESSAGE,403,['step'=>'passwordReset']);
         Problem::check($row['password_hash']===null && $row['launcher'] || $row['password_hash']!==null
             && password_verify(self::passwordInput($p['currentPassword']??''),$row['password_hash']),'Неверный текущий пароль.',403);
         $row['factor'] = $this->finishVerification($row,$p,$allowRecovery);
@@ -222,9 +273,7 @@ final class Accounts
         // Validate new names here so a previously registered account can still sign in.
         Problem::check(preg_match('/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,63}$/uD',$login)===1,
             'Начни логин с буквы или цифры. Допустимы буквы, цифры, точка, дефис и подчёркивание.');
-        $password = self::passwordInput($p['password']??'');
-        Problem::check(mb_strlen($password)>=15 && trim($password)!=='' && !preg_match('/[\x00\r\n]/',$password),
-            'Введи хотя бы 15 символов. Пароль не может состоять из одних пробелов.');
+        $password = self::newPassword($p['password']??'');
         if ($user) $this->confirm($p,allowRecovery:true);
         else $this->reservePasswordCheck();
         $next = password_hash($password,PASSWORD_ARGON2ID);

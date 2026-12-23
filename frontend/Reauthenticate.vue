@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {account,api,useSession} from './model'
+import {account,api,Failure,useSession} from './model'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -16,7 +16,10 @@ async function submit(){
       appOnly:props.appOnly,passwordOnly:props.passwordOnly}))
     password.value=''
     emit('verified')
-  }catch(e){error.value=(e as Error).message}
+  }catch(e){
+    if(e instanceof Failure && e.extras.step==='passwordReset')password.value=''
+    error.value=(e as Error).message
+  }
   finally{otp.value='';busy.value=false}
 }
 </script>

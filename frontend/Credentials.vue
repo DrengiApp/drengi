@@ -44,7 +44,13 @@ async function submit(){
     otp.value=''
     if(p.mode==='signIn' && e instanceof Failure && e.extras.step==='otp'){
       challenge.value=true;visible.value=false
-    }else error.value=(e as Error).message
+    }else{
+      if(e instanceof Failure && e.extras.step==='passwordReset'){
+        challenge.value=visible.value=false
+        password.value=previous.value=''
+      }
+      error.value=(e as Error).message
+    }
   }
   finally{busy.value=false;emit('busy',false)}
 }

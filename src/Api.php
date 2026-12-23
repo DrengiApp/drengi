@@ -159,7 +159,7 @@ final class Api
                 }
                 $accounts->limit($action==='signIn' ? $p : null);
                 if ($action==='signIn') {
-                    $db->transactional(fn()=>$accounts->signIn($p,$user));
+                    $accounts->withPasswordVerification(fn()=>$accounts->signIn($p,$user));
                     $out = $accounts->overview();
                 } else {
                     $out = $budgets->join($p,$accounts,true);
@@ -173,7 +173,7 @@ final class Api
             if ($otp || $action==='reauthenticate') {
                 Problem::check($user['login']!==null,'Сначала задай логин и пароль в настройках аккаунта.',403);
                 if (in_array($action,['otpSetup','otpEnable','reauthenticate'],true)) $accounts->limit($user);
-                $out = $db->transactional(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
+                $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             if (in_array($action,['installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
@@ -181,7 +181,7 @@ final class Api
             }
             if ($action==='credentials') {
                 if ($user['login']!==null) $accounts->limit($user);
-                $db->transactional(fn()=>$accounts->credentials($p,$user));
+                $accounts->withPasswordVerification(fn()=>$accounts->credentials($p,$user));
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }
             if ($action==='theme') {

@@ -22,6 +22,18 @@ $factory = DependencyFactory::fromConnection($config, new ExistingConnection($db
 $app = new Application('Drengi', trim(file_get_contents(dirname(__DIR__).'/VERSION')));
 $app->addCommand(new MigrateCommand($factory));
 $app->addCommand(new Drengi\RateCommand($db));
+$app->addCommand((new Command('reset-password'))->addArgument('login',InputArgument::REQUIRED)
+    ->setDescription('Задать новый пароль аккаунта, сохранив одноразовые коды и открытые сеансы.')
+    ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
+        Drengi\Problem::check(!stream_isatty(STDIN),'Для скрытого ввода пароля используй bin/drengi.');
+        $password = fgets(STDIN);
+        $repeat = fgets(STDIN);
+        Drengi\Problem::check($password!==false && $repeat!==false
+            && hash_equals(rtrim($password,"\r\n"),rtrim($repeat,"\r\n")),'Введи новый пароль дважды без расхождений.');
+        Drengi\Accounts::resetPassword($db,$input->getArgument('login'),rtrim($password,"\r\n"));
+        $output->writeln('Пароль изменён. Одноразовые коды и открытые сеансы сохранены.');
+        return Command::SUCCESS;
+    }));
 $app->addCommand((new Command('reset-2fa'))->addArgument('login',InputArgument::REQUIRED)
     ->setDescription('Отключить одноразовые коды аккаунта и завершить все его сеансы.')
     ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
