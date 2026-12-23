@@ -6,8 +6,9 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 
-const p=defineProps<{person:Person}>()
-const canIssue=computed(()=>p.person.id===state.value!.viewer.member||(p.person.service&&state.value!.viewer.admin))
+const p=defineProps<{person?:Person}>()
+const person=computed(()=>p.person??{id:state.value!.viewer.member,name:state.value!.viewer.name,service:false})
+const canIssue=computed(()=>person.value.id===state.value!.viewer.member||(person.value.service&&state.value!.viewer.admin))
 const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref('')
 const titles={issue:'Новый API-ключ',ready:'Ключ создан',revoke:'Отозвать ключ?'}
 const screen=ref<keyof typeof titles>()
@@ -36,7 +37,7 @@ function show(next?:keyof typeof titles){
 async function refresh(){
   busy.value=true
   error.value=''
-  try{directory.value=await api('apiKeys',{owner:p.person.id})}
+  try{directory.value=await api('apiKeys',{owner:person.value.id})}
   catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
@@ -56,7 +57,7 @@ async function create(){
   if(busy.value||!canIssue.value)return
   busy.value=true;error.value=''
   try{
-    const result=await api('createApiKey',{owner:p.person.id,name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value})
+    const result=await api('createApiKey',{owner:person.value.id,name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value})
     show('ready')
     secret.value=result.token
   }catch(e){error.value=(e as Error).message}
@@ -77,7 +78,8 @@ async function revoke(){
 <template>
   <section class="people-list" aria-label="API-ключи">
     <div class="between wrap">
-      <h3 class="inline"><Icon name="key"/>API-ключи</h3>
+      <h3 v-if="p.person" class="inline"><Icon name="key"/>API-ключи</h3>
+      <small v-else>{{person.name}} · {{state?.book.name}}</small>
       <button v-if="canIssue&&directory" class="link" :disabled="busy" @click="issue"><Icon name="add"/>Создать ключ</button>
     </div>
     <template v-if="directory">

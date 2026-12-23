@@ -470,6 +470,7 @@ async function test(browser) {
   assert.equal(await feeAmount.inputValue(),'0,21')
   await click('Закрыть')
   await click('Настройки')
+  await click('Комиссии')
   const bookFee='dialog .picker[aria-label^="Категория комиссии по умолчанию"]'
   assert.equal(await ui(bookFee).innerText(),'Комиссия')
   await pick(bookFee,'Для дома')
@@ -703,6 +704,7 @@ async function test(browser) {
   assert.equal(await pg.locator('.utilities .picker').count(),0)
   const setZone=async word=>{
     await click('Настройки')
+    await click('Предпочтения')
     const done=pg.waitForResponse(r=>r.url()===base+'api/myTimezone')
     await pick('dialog .picker[aria-label^="Мой пояс в этом бюджете"]',word)
     assert.equal((await done).status(),200)
@@ -799,6 +801,7 @@ async function test(browser) {
   await click('Убрать сводку за месяц')
   await pg.reload()
   await click('Настройки')
+  await click('Предпочтения')
   assert.equal(await ui('.month-teaser').count(),0)
   await field('Сводка за месяц в боковом меню').check()
   await click('Закрыть')
@@ -945,6 +948,7 @@ async function test(browser) {
   assert.equal(await tagPicker.innerText(),'Указать теги')
   assert.ok(await field('Теги').isChecked())
   await click('Настройки')
+  await click('Комиссии')
   assert.equal(await ui(bookFee).innerText(),'Для дома')
   await ui(bookFee).click()
   await pg.getByRole('treeitem',{name:'Не выбрана'}).click()

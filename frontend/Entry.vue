@@ -303,7 +303,7 @@ async function submit(once=false,fold?:number){
     const lines=prepare().map(p=>({...p,fold:foldChoice.value}))
     const date=chosen.value, title=singular[mode.value]
     const {hasFee,previousFee}=d.value
-    const remember=hasFee && previousFee!==undefined
+    const remember=state.value!.viewer.admin && hasFee && previousFee!==undefined
     const payload={op:editing?origin!.op:undefined,version:editing?origin!.version:undefined,lines,once,
       ...(remember?{previousFee}:{})}
     saving.value=true;emit('busy',true)

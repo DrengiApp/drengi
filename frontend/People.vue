@@ -9,7 +9,7 @@ import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 
-const p=defineProps<{go:Go;self?:boolean}>()
+const p=defineProps<{go:Go;self?:boolean;back?:()=>void}>()
 const emit=defineEmits<{close:[]}>()
 const viewer=computed(()=>state.value!.viewer)
 const people=ref<Person[]>([]), pending=ref<Pending[]>([])
@@ -118,7 +118,7 @@ function entries(person:Person){
 }
 </script>
 <template>
-  <Modal v-if="!self||!selected" :title="self?'Мой профиль':'Участники и приглашения'" :busy="busy" @close="emit('close')">
+  <Modal v-if="!self||!selected" :back="back" :title="self?'Мой профиль':viewer.admin?'Участники и приглашения':'Участники'" :busy="busy" @close="emit('close')">
     <div class="between">
       <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
       <button class="link" @click="refresh" :disabled="busy">Обновить</button>
@@ -165,7 +165,7 @@ function entries(person:Person){
       <button type="submit" class="primary" :disabled="busy">Создать аккаунт</button>
     </form>
   </Modal>
-  <Modal v-if="selected" :key="selected.id" :title="mine?'Мой профиль':selected.name" :busy="busy" @close="close">
+  <Modal v-if="selected" :back="self?back:undefined" :key="selected.id" :title="mine?'Мой профиль':selected.name" :busy="busy" @close="close">
     <small>{{state?.book.name}} · {{status(selected)}}</small>
     <template v-if="assignment!==undefined && viewer.admin">
       <h3 ref="assignmentTitle" tabindex="-1">{{assignment?'Привязать профиль?':'Отвязать профиль?'}}</h3>
@@ -239,7 +239,7 @@ function entries(person:Person){
         </template>
       </template>
       <template v-if="selected.active">
-        <ApiKeys v-if="editable" :person="selected"/>
+        <ApiKeys v-if="editable&&!self" :person="selected"/>
         <button v-if="viewer.admin&&!onlyAdmin&&!selected.service" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
           {{selected.admin?'Снять права администратора':'Сделать администратором'}}
         </button>

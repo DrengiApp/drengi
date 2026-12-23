@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import {nextTick,ref,watch} from 'vue'
-import {account,accounts,api,asof,books,bootstrap,changes,dark,day,hidden,icon,inviteToken,iso,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,unitOptions,zone,
-  items,list,local,replaced,requestKey,setupZones,type Page,type Go,type Filters} from './model'
+import {account,api,asof,books,bootstrap,changes,dark,day,hidden,inviteToken,iso,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
+  local,replaced,setupZones,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
 import Setup from './Setup.vue'
 import Books from './Books.vue'
 import People from './People.vue'
-import Archive from './Archive.vue'
-import MemberZone from './MemberZone.vue'
-import Picker from './Picker.vue'
+import Settings from './Settings.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Entry from './Entry.vue'
@@ -25,25 +23,13 @@ import Month from './Month.vue'
 const path=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
 const installation=local?'Локально':location.host
 const page=ref<Page>(path())
-const settings=ref(false), archive=ref(false), settingBusy=ref(false), feeError=ref('')
+const settings=ref(false)
 const reload=()=>location.reload()
-let settingRequest=requestKey()
-async function chooseFee(id:string){
-  const previous=state.value!.book.fee_category, feeCategory=id||null
-  if(settingBusy.value||feeCategory===previous)return
-  settingBusy.value=true;feeError.value=''
-  try{
-    await api('settings',settingRequest({feeCategory,previous}))
-    settingRequest=requestKey()
-    await bootstrap();changes.value++
-  }catch(e){feeError.value=(e as Error).message}
-  finally{settingBusy.value=false}
-}
 const menu=ref(false), logout=ref(false), problem=ref(''), saving=ref(false)
 let visits=0
 const op=ref(''), reset=ref(0), revision=ref(0)
 const initial=ref<Partial<Filters>>({})
-const directory=ref(false), people=ref<'self'|'all'>(), entry=ref<InstanceType<typeof Entry>>()
+const directory=ref(false), people=ref(false), entry=ref<InstanceType<typeof Entry>>()
 const importedPeople=ref(false)
 const dock:Page[]=['home','balances','report','journal','statement']
 const short={home:'Ввод',journal:'Журнал',balances:'Остатки',report:'Отчёты',statement:'Выписка',history:'Правки',catalog:'Справочники'}
@@ -60,8 +46,8 @@ watch(state,(v,previous)=>{
     return
   }
   importedPeople.value=false
-  settings.value=archive.value=directory.value=menu.value=logout.value=false
-  people.value=undefined;op.value=''
+  settings.value=directory.value=menu.value=logout.value=false
+  people.value=false;op.value=''
 })
 function refreshDay(){
   refreshDeviceZone()
@@ -152,7 +138,7 @@ bootstrap()
       <strong>Импорт завершён</strong>
       <span>В файле несколько профилей. Их можно связать с участниками бюджета или пригласить людей по ссылке.</span>
       <div class="flex wrap">
-        <button class="primary" @click="importedPeople=false;people='all'">Участники и приглашения</button>
+        <button class="primary" @click="importedPeople=false;people=true">Участники и приглашения</button>
         <button class="soft" @click="importedPeople=false">Позже</button>
       </div>
     </aside>
@@ -197,56 +183,14 @@ bootstrap()
     </Modal>
     <OperationDialog v-if="op" :op="op" @close="op=''" @saved="saved"/>
     <Modal v-if="directory" title="Мои бюджеты" @close="directory=false">
-      <Books :draft="entry?.hasDraft" @close="directory=false" @people="directory=false;people='all'"/>
+      <Books :draft="entry?.hasDraft" @close="directory=false"/>
     </Modal>
-    <People v-if="people" :go="go" :self="people==='self'" @close="people=undefined"/>
-    <Modal v-if="settings" title="Настройки" :busy="settingBusy" @close="settings=false;feeError=''">
-      <button class="between identity" :disabled="settingBusy" @click="settings=false;people='self'">
-        <img class="avatar" v-if="items[state.viewer.member]?.icon" :src="icon(items[state.viewer.member]?.icon)" alt="">
-        <Icon v-else name="person" :size="21"/>
-        <span><strong>{{state.viewer.name}}</strong><small>Мой профиль · {{state.book.name}}</small></span><Icon name="next" :size="15"/>
-      </button>
-      <div class="flex wrap">
-        <button class="link" :disabled="settingBusy" @click="settings=false;directory=true"><Icon name="wallet"/>Бюджеты и аккаунт</button>
-        <button class="link" :disabled="settingBusy" @click="settings=false;people='all'"><Icon name="people"/>Участники и приглашения</button>
-      </div>
-      <h3>Мои настройки в этом бюджете</h3>
-      <MemberZone v-model:busy="settingBusy"/>
-      <div class="field">
-        <span>Счёт по умолчанию</span>
-        <Picker v-model="prefs.defaultAccount" :options="accounts.filter(a=>!a.hidden)" label="Счёт по умолчанию" empty="Автоматически"/>
-      </div>
-      <div class="field">
-        <span>Валюта отчётов</span>
-        <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
-      </div>
-      <h3>Интерфейс</h3>
-      <label class="inline"><input type="checkbox" v-model="prefs.month" @change="prefs.monthFolded=false">Сводка за месяц в боковом меню</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.masked">Скрывать суммы</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.tags">Теги в форме ввода</label>
-      <h3>Остатки</h3>
-      <label class="inline"><input type="checkbox" v-model="prefs.debts">Учитывать долги</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
-      <h3>Общие настройки бюджета</h3>
-      <div class="field">
-        <span>Категория комиссии по умолчанию</span>
-        <Picker :model-value="state.book.fee_category||''" :options="list('category')" label="Категория комиссии по умолчанию"
-          empty="Не выбрана" :disabled="settingBusy" @pick="chooseFee"/>
-        <p v-if="feeError" class="warn" role="alert">{{feeError}}</p>
-      </div>
-      <button class="soft" :disabled="settingBusy" @click="settings=false;go('history')"><Icon name="history"/>История правок<Icon name="next" :size="14"/></button>
-      <button class="soft" :disabled="settingBusy" @click="settings=false;archive=true">
-        <Icon name="transfer"/>{{state.viewer.admin?'Импорт и экспорт':'Добавить операции'}}<Icon name="next" :size="14"/>
-      </button>
-    </Modal>
-    <Archive v-if="archive" @close="archive=false"/>
+    <People v-if="people" :go="go" @close="people=false"/>
     <Modal v-if="logout" title="Закрыть доступ?" @close="logout=false">
       <p>Сеанс завершится во всех вкладках этого браузера. Для повторного входа {{local&&!account?.login?'открой личный файл Drengi.html.':'используй логин и пароль.'}}</p>
       <p class="warn" v-if="problem">{{problem}}</p>
       <div class="flex wrap"><button class="soft" @click="logout=false">Остаться</button><button class="primary" @click="exit">Закрыть доступ</button></div>
     </Modal>
-    <div class="toast" role="status" v-if="notice"><Icon name="check"/>{{notice}}</div>
   </template>
   <main v-else class="gate">
     <section class="panel">
@@ -264,12 +208,19 @@ bootstrap()
       <Setup v-else-if="setupZones"/>
       <Access v-else-if="locked||account && inviteToken!==null"/>
       <template v-else-if="account && (unavailable||!books.length)">
-        <h1>Мои бюджеты</h1>
+        <div class="between">
+          <h1>Мои бюджеты</h1>
+          <button class="iconbtn" aria-label="Настройки" title="Настройки" @click="settings=true"><Icon name="settings"/></button>
+        </div>
         <p v-if="unavailable" class="warn" role="alert">{{unavailable}}</p>
         <Books/>
+        <button class="link" @click="exit">Выйти из аккаунта</button>
+        <p v-if="problem" class="warn" role="alert">{{problem}}</p>
       </template>
       <template v-else-if="networkError"><p class="warn">{{networkError}}</p><button class="primary" @click="bootstrap">Повторить</button></template>
       <p class="muted" role="status" v-else>Открываю Дреньги…</p>
     </section>
   </main>
+  <div class="toast" role="status" v-if="notice && !locked && !settings"><Icon name="check"/>{{notice}}</div>
+  <Settings v-if="settings && account && !locked && !replaced" :go="go" @close="settings=false"/>
 </template>

@@ -204,9 +204,11 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','renameBook','export','import','convert'],true)) {
+        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','renameBook','export','import','convert'],true)
+            || ($action==='settings' && array_key_exists('feeCategory',$p))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
+        if ($action==='save' && !$viewer['admin']) unset($p['previousFee']);
         $personal = $viewer['timezone'];
         $zone = $p['zone'] ?? (!$personal || $personal==='device' ? 'UTC' : $personal);
         if (in_array($action,['import','export','convert','append'],true)) {

@@ -143,7 +143,7 @@ async function main(){
     const expected='owner|light|Автор|Europe/Berlin|t|USD|Кошелёк'
     assert.equal(sql(verify),expected)
     await click('Настройки')
-    await page.getByRole('button',{name:/Мой профиль ·/}).click()
+    await click('API-ключи')
     await page.getByText('Адреса API',{exact:true}).click()
     const endpoint=origin+'/api/v1/budgets/family-home'
     await page.getByText(endpoint,{exact:true}).waitFor()

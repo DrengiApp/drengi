@@ -8,7 +8,7 @@ import Notice from './Notice.vue'
 import ImportMapping from './ImportMapping.vue'
 import TransactionReview from './TransactionReview.vue'
 
-const props=defineProps<{initial?:File;initialZone:string}>()
+const props=defineProps<{initial?:File;initialZone:string;toSettings:()=>void}>()
 defineEmits<{close:[];back:[]}>()
 const id=useId(),request=requestKey()
 const viewer=computed(()=>state.value!.viewer)
@@ -130,7 +130,7 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
 </script>
 
 <template>
-  <Modal title="Добавить операции" class="tx-import" :class="{reviewing:!!plan&&!hidden}" :busy="!!pending" @close="$emit('close')">
+  <Modal title="Добавить операции" class="tx-import" :back="!viewer.admin&&!plan&&!result?toSettings:undefined" :class="{reviewing:!!plan&&!hidden}" :busy="!!pending" @close="$emit('close')">
     <div v-if="result" class="stack done">
       <h3 ref="title" tabindex="-1" class="mint">Добавлено операций · {{result.added.toLocaleString('ru')}}</h3>
       <p>{{state?.book.name}} · Новых записей в справочниках {{result.created.toLocaleString('ru')}}</p>

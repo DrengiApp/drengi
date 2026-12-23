@@ -8,6 +8,7 @@ import Notice from './Notice.vue'
 import TransactionImport from './TransactionImport.vue'
 import BookLogin from './BookLogin.vue'
 
+defineProps<{toSettings:()=>void}>()
 defineEmits<{close:[]}>()
 const id=useId()
 const sourceZone=ref(zone.value), external=ref(false)
@@ -117,8 +118,8 @@ async function transfer(file:File|null,review?:ArchivePreview){
 
 <template>
   <TransactionImport v-if="append||!state?.viewer.admin" :initial="preview?.file||operationsFile" :initial-zone="sourceZone"
-    @close="$emit('close')" @back="append=false;operationsFile=undefined"/>
-  <Modal v-else title="Импорт и экспорт" :wide="!!preview" :busy="!!pending" @close="$emit('close')">
+    @close="$emit('close')" @back="append=false;operationsFile=undefined" :to-settings="toSettings"/>
+  <Modal v-else title="Импорт и экспорт" :back="!preview?toSettings:undefined" :wide="!!preview" :busy="!!pending" @close="$emit('close')">
     <div class="archive stack">
       <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
       <form v-show="!preview" class="stack" action="/api/import" method="post" enctype="multipart/form-data"
