@@ -348,7 +348,7 @@ type Answers = {
   telegramComplete:{ok:true;book?:string;backup?:{login:string;password:string}}
   installationStats:InstallationStats&{remainingMs:number}
   telegramSettings:TelegramConfig&{remainingMs:number}; telegramCheck:{bot:TelegramBot}; telegramSave:TelegramConfig; telegramRemove:TelegramConfig
-  otpSetup:{qr:string;secret:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
+  otpSetup:{qr:string;secret:string;uri:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
   deleteBook:BookDeletion|{deleted:true}

@@ -3,9 +3,7 @@ declare(strict_types=1);
 
 namespace Drengi;
 
-use BaconQrCode\Renderer\Image\SvgImageBackEnd;
-use BaconQrCode\Renderer\ImageRenderer;
-use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Renderer\GDLibRenderer;
 use BaconQrCode\Writer;
 use Doctrine\DBAL\Connection;
 use OTPHP\TOTP;
@@ -20,17 +18,17 @@ final class TwoFactor
     public static function setup(Connection $db, string $digest, array $user): array
     {
         $otp = TOTP::generate(secretSize:20);
-        $otp->setIssuer('Drengi');
         $host = parse_url(getenv('DRENGI_ORIGIN') ?: '',PHP_URL_HOST);
-        $otp->setLabel($user['login'].($host ? '@'.$host : ''));
-        $writer = new Writer(new ImageRenderer(new RendererStyle(320),new SvgImageBackEnd()));
-        $qr = $writer->writeString($otp->getProvisioningUri());
+        $otp->setIssuer($host ?: 'Drengi');
+        $otp->setLabel($user['login']);
+        $uri = $otp->getProvisioningUri();
+        $qr = (new Writer(new GDLibRenderer(480)))->writeString($uri);
         $secret = $otp->getSecret();
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $box = base64_encode($nonce.sodium_crypto_secretbox($secret,$nonce,self::key($user['id'])));
         $db->executeStatement("UPDATE sessions SET otp_draft=?,otp_until=clock_timestamp()+interval '10 minutes'
             WHERE digest=?",[$box,$digest]);
-        return ['qr'=>'data:image/svg+xml;base64,'.base64_encode($qr),'secret'=>$secret];
+        return ['qr'=>'data:image/png;base64,'.base64_encode($qr),'secret'=>$secret,'uri'=>$uri];
     }
 
     // The caller holds the account row lock until the accepted step is saved.

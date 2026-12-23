@@ -10,7 +10,23 @@ import RecoveryCodes from './RecoveryCodes.vue'
 const props=defineProps<{person?:Person}>()
 const emit=defineEmits<{done:[];cancel:[];credentials:[]}>()
 const busy=defineModel<boolean>('busy',{required:true})
-const draft=ref<{qr:string;secret:string}>()
+const draft=ref<Awaited<ReturnType<typeof api<'otpSetup'>>>>()
+const apple=/Macintosh|iPhone|iPad|iPod/.test(navigator.userAgent)
+const manual=ref<HTMLDetailsElement>(),key=ref<HTMLElement>(),copyMessage=ref('')
+async function copyKey(){
+  const setup=draft.value
+  if(!setup)return
+  try{
+    await navigator.clipboard.writeText(setup.secret)
+    if(draft.value===setup)copyMessage.value='Ключ скопирован'
+  }catch{
+    if(draft.value!==setup || !manual.value || !key.value)return
+    manual.value.open=true
+    key.value.focus()
+    window.getSelection()?.selectAllChildren(key.value)
+    copyMessage.value='Скопируй выделенный ключ вручную.'
+  }
+}
 const password=ref(''),otp=ref(''),error=ref('')
 const action=ref<'disable'|'regenerate'>()
 const reauth=ref<{appOnly:boolean}>()
@@ -42,6 +58,7 @@ async function submit(){
       useSession(await api('otpDisable'))
       disabled.value=true
     }else{
+      copyMessage.value=''
       draft.value=await api('otpSetup',{currentPassword:password.value})
     }
     password.value=''
@@ -93,13 +110,18 @@ async function submit(){
   <form v-else id="auth-two-factor" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
     <input v-if="!account.otp" type="hidden" name="username" autocomplete="username" :value="account.login">
     <template v-if="draft">
-      <p>Отсканируй QR-код в приложении для одноразовых кодов и введи шесть цифр.</p>
+      <p>Отсканируй QR-код или добавь ключ в приложение на этом устройстве.</p>
       <img class="qr" :src="draft.qr" alt="QR-код для настройки одноразовых кодов" width="240" height="240">
-      <details class="manual">
-        <summary>Ввести ключ вручную</summary>
-        <code>{{draft.secret}}</code>
-        <small>Выбери код по времени (TOTP), 6 цифр, 30 секунд, SHA-1.</small>
-      </details>
+      <div class="stack setup-key">
+        <a v-if="apple" class="soft" :href="'apple-'+draft.uri" rel="noreferrer">Добавить в «Пароли» Apple</a>
+        <button type="button" class="soft" @click="copyKey"><Icon name="copy"/>Скопировать ключ</button>
+        <small v-if="copyMessage" role="status" class="mint">{{copyMessage}}</small>
+        <details ref="manual" class="manual">
+          <summary>Ввести ключ вручную</summary>
+          <code ref="key" tabindex="0" translate="no">{{draft.secret}}</code>
+          <small>Выбери код по времени (TOTP), 6 цифр, 30 секунд, SHA-1.</small>
+        </details>
+      </div>
       <small>На подключение есть 10 минут. Никому не передавай QR-код и ключ.</small>
     </template>
     <template v-else>
@@ -144,6 +166,8 @@ async function submit(){
 
 <style scoped>
 .qr {align-self:center;width:min(240px,100%);height:auto;border-radius:12px}
+.setup-key {gap:8px}
+.setup-key .soft {min-height:44px;text-align:center}
 .manual summary {color:var(--mint-text);font-size:.94rem}
 .manual code {margin:10px 0 6px;user-select:all}
 .recovery {padding:14px;background:var(--layer);border-radius:12px;gap:10px}

@@ -308,6 +308,13 @@ async function main(){
     console.log('OK HTTPS discovery, bundled OpenAPI, Bearer writes and DST without cookies or redirects')
     await post('/api/setup',{code:valid},410)
     reject('code')
+    // Exercise Apple markup without handing a real secret to the OS or touching the host clipboard.
+    await page.evaluate(()=>{
+      Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',configurable:true})
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+        if(text!==document.querySelector('details.manual code').textContent)throw Error('Incorrect setup key')
+      }},configurable:true})
+    })
     await click('Настройки')
     await click('Одноразовые коды')
     const provision=async()=>{
@@ -315,12 +322,28 @@ async function main(){
       await click('Показать QR-код')
       assert.ok(await page.locator('img.qr').evaluate(async img=>{
         await img.decode()
-        return img.width>=220 && img.height===img.width
+        return img.src.startsWith('data:image/png;base64,') && img.naturalWidth>=440 && img.width>=220 && img.height===img.width
       }),'QR must be large enough to scan')
       await page.getByText('Ввести ключ вручную').click()
       return page.locator('details.manual code').innerText()
     }
     const expiredKey=await provision()
+    assert.ok(await page.locator('a[href^="apple-otpauth:"]').evaluate((a,login)=>{
+      const url=new URL(a.href)
+      return url.host==='totp' && decodeURIComponent(url.pathname)==='/'+location.hostname+':'+login &&
+        url.searchParams.get('issuer')===location.hostname &&
+        url.searchParams.get('secret')===document.querySelector('details.manual code').textContent
+    },credentials.login))
+    await click('Скопировать ключ')
+    await page.getByText('Ключ скопирован',{exact:true}).waitFor()
+    await page.evaluate(()=>{
+      navigator.clipboard.writeText=async()=>{throw new DOMException('Denied','NotAllowedError')}
+      document.querySelector('details.manual').open=false
+    })
+    await click('Скопировать ключ')
+    await page.getByText('Скопируй выделенный ключ вручную.').waitFor()
+    assert.ok(await page.evaluate(()=>getSelection().toString()===document.querySelector('details.manual code').textContent))
+    await page.evaluate(()=>{delete navigator.userAgent;delete navigator.clipboard})
     assert.equal(sql('SELECT otp_secret IS NULL FROM app_users'),'t')
     sql("UPDATE sessions SET otp_until=now()-interval '1 minute'")
     await input('otp',totp(expiredKey))
@@ -349,7 +372,8 @@ async function main(){
     assert.equal(download.suggestedFilename(),'Drengi-recovery-codes.txt')
     assert.ok(fs.readFileSync(await download.path(),'utf8').trim()===original.join('\n'))
     await download.delete()
-    assert.equal(await page.locator('img.qr,details.manual').count(),0)
+    assert.equal(await page.locator('img.qr,details.manual,a[href^="apple-otpauth:"]').count(),0)
+    assert.ok(!await page.evaluate(key=>JSON.stringify([localStorage,sessionStorage,location.href]).includes(key),secret))
     assert.equal(sql('SELECT otp_draft IS NULL AND otp_until IS NULL FROM sessions'),'t')
     assert.ok(!sql('SELECT otp_secret FROM app_users').includes(secret))
     await page.keyboard.press('Escape')
