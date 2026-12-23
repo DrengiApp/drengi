@@ -21,6 +21,9 @@ async function mobileEntry(browser,storageState,startUrl){
   assert.equal(await current.innerText(),'Журнал')
   await phone.goto(startUrl)
   await current.filter({hasText:'Ввод'}).waitFor()
+  await phone.locator('.dock button').nth(1).tap()
+  await current.filter({hasText:'Остатки'}).waitFor()
+  await phone.locator('.dock').getByText('Ввод').tap()
   const amount=phone.getByLabel('Сумма',{exact:true}).first()
   await amount.tap()
   await amount.fill('12,50')
@@ -1056,7 +1059,7 @@ async function test(browser) {
     await pg.setViewportSize({width,height:840})
     assert.equal(await pg.evaluate(()=>document.documentElement.scrollWidth),width)
   }
-  assert.deepEqual((await pg.locator('.dock button').allTextContents()).slice(1,4),['Отчёты','Журнал','Выписка'])
+  assert.deepEqual(await pg.locator('.dock button').allTextContents(),['Ввод','Остатки','Отчёты','Журнал','Выписка','Ещё'])
   assert.ok(await pg.locator('.dock button').evaluateAll(rows=>rows.every(b=>b.clientWidth>=44&&b.scrollWidth<=b.clientWidth)))
   await pg.locator('.dock').getByText('Ещё').click()
   assert.deepEqual((await pg.locator('.all-pages button').allTextContents()).slice(1,4),sections)

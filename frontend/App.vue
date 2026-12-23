@@ -45,7 +45,7 @@ const op=ref(''), reset=ref(0), revision=ref(0)
 const initial=ref<Partial<Filters>>({})
 const directory=ref(false), people=ref<'self'|'all'>(), entry=ref<InstanceType<typeof Entry>>()
 const importedPeople=ref(false)
-const dock:Page[]=['home','report','journal','statement','balances']
+const dock:Page[]=['home','balances','report','journal','statement']
 const short={home:'Ввод',journal:'Журнал',balances:'Остатки',report:'Отчёты',statement:'Выписка',history:'Правки',catalog:'Справочники'}
 const menuPages=Object.entries(pages).filter(([k])=>k!=='history') as [Page,string][]
 const desktopPages=menuPages.filter(([k])=>k!=='balances')
