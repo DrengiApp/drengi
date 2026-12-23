@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {api,bookUrl,Failure,pages} from './model'
+import {api,bookUrl,Failure,pages,passwordRules} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -155,7 +155,8 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
       </div>
       <p v-else>{{invite?.returning_member?'Войди в прежний аккаунт этого участника.':'Регистрация доступна по приглашению. Если у тебя уже есть аккаунт, подключи к нему Telegram.'}}</p>
     </template>
-    <form class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+    <form :id="'auth-telegram-'+choice" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+      <input v-if="flow.login" type="hidden" name="username" autocomplete="username" :value="flow.login">
       <label v-if="invite && !invite.assigned" class="field">Имя в этом бюджете
         <input v-model="profile" name="profile" autocomplete="nickname" required maxlength="80">
       </label>
@@ -173,6 +174,7 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <small v-if="newPassword">Минимум 15 символов. Можно использовать фразу с пробелами.</small>
         <div class="password-field">
           <input id="telegram-password" v-model="password" :type="visible?'text':'password'" required name="password"
+            :passwordrules="newPassword?passwordRules:undefined"
             :autocomplete="newPassword?'new-password':'current-password'" :minlength="newPassword?15:undefined"
             :spellcheck="false" autocorrect="off" autocapitalize="none" :aria-invalid="tooLong||undefined">
           <button type="button" class="iconbtn" :aria-label="visible?'Скрыть пароль':'Показать пароль'" :aria-pressed="visible" @click="visible=!visible">

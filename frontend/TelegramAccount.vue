@@ -29,7 +29,7 @@ async function submit(){
     <p>Сначала задай логин и пароль для своего аккаунта.</p>
     <button class="primary" @click="emit('credentials')">Задать логин и пароль</button>
   </template>
-  <form v-else class="stack" method="post" @submit.prevent="submit">
+  <form v-else id="auth-telegram-account" class="stack" method="post" @submit.prevent="submit">
     <template v-if="account.telegram">
       <p>После отключения останется вход по логину <strong>{{account.login}}</strong> и паролю. Остальные сеансы завершатся.</p>
       <input type="hidden" name="username" autocomplete="username" :value="account.login">

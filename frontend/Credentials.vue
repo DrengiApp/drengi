@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,bookUrl,Failure,inviteToken,useSession,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,inviteToken,passwordRules,useSession,type InviteInfo} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -56,13 +56,16 @@ async function submit(){
 }
 </script>
 <template>
-  <form class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+  <form :id="'auth-'+mode" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
     <slot/>
     <div v-if="signup && !invite?.assigned" class="field">
       <label for="join-name">Имя в этом бюджете</label>
       <input id="join-name" name="profile" v-model="profile" autocomplete="nickname" required maxlength="80">
     </div>
-    <p v-if="challenge">Введи код для входа в аккаунт <strong>{{login}}</strong>.</p>
+    <template v-if="challenge">
+      <input type="hidden" name="username" autocomplete="username" :value="login">
+      <p>Введи код для входа в аккаунт <strong>{{login}}</strong>.</p>
+    </template>
     <div v-else class="field">
       <label for="username">Логин</label>
       <small v-if="newPassword" id="login-help">Начни с буквы или цифры. Дальше можно добавить точку, дефис и подчёркивание.</small>
@@ -81,6 +84,7 @@ async function submit(){
       <small v-if="newPassword" id="pass-help">Минимум 15 символов. Можно использовать фразу с пробелами.</small>
       <div class="password-field">
         <input :id="field" :name="field" v-model="password" :type="visible?'text':'password'" required :autocomplete="field"
+          :passwordrules="newPassword?passwordRules:undefined"
           :minlength="newPassword?15:undefined" :pattern="newPassword?'(?=.*\\S).{15,}':undefined"
           :aria-invalid="longPassword||undefined" :aria-describedby="longPassword?'pass-error':newPassword?'pass-help':undefined"
           :spellcheck="false" autocorrect="off" autocapitalize="none" :enterkeyhint="mode==='setup'?'next':'done'">

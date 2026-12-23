@@ -90,7 +90,8 @@ async function submit(){
     </section>
     <button class="link negative" @click="action='disable'">Отключить двухфакторную защиту</button>
   </template>
-  <form v-else class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+  <form v-else id="auth-two-factor" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+    <input v-if="!account.otp" type="hidden" name="username" autocomplete="username" :value="account.login">
     <template v-if="draft">
       <p>Отсканируй QR-код в приложении для одноразовых кодов и введи шесть цифр.</p>
       <img class="qr" :src="draft.qr" alt="QR-код для настройки одноразовых кодов" width="240" height="240">
@@ -122,7 +123,6 @@ async function submit(){
       </template>
       <small v-if="!person && account.launcher && action!=='regenerate'">{{account.otp?'После отключения файл Drengi.html снова откроет аккаунт без пароля.':'После подключения файл Drengi.html будет открывать форму входа.'}}</small>
       <template v-if="!account.otp">
-        <input type="hidden" name="username" autocomplete="username" :value="account.login">
         <label class="field">Текущий пароль
           <input v-model="password" type="password" name="current-password" autocomplete="current-password" required>
         </label>

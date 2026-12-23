@@ -18,6 +18,7 @@ function paste(event:ClipboardEvent){
     event.preventDefault()
     backup.value=true
     code.value=value
+    nextTick(()=>field.value?.focus())
   }else if(!backup.value && /^\d{6}$/.test(value)){
     event.preventDefault()
     code.value=value
@@ -28,7 +29,10 @@ function paste(event:ClipboardEvent){
 <template>
   <div class="field">
     <label class="field">{{backup?'Резервный код':'Одноразовый код'}}
-      <input ref="field" v-model="code" name="otp" type="text" :inputmode="backup?'text':'numeric'" autocomplete="one-time-code"
+      <input :key="String(backup)" ref="field" v-model="code" :name="backup?'recovery-code':'otp'" type="text"
+        :inputmode="backup?'text':'numeric'" :autocomplete="backup?'off':'one-time-code'"
+        :data-1p-ignore="backup||undefined" :data-bwignore="backup||undefined" :data-lpignore="backup||undefined"
+        :data-protonpass-ignore="backup||undefined" :data-form-type="backup?'other':undefined"
         required :pattern="backup?undefined:'[0-9]{6}'" :maxlength="backup?64:6" :minlength="backup?24:6"
         :placeholder="backup?'Код из сохранённого списка':'6 цифр из приложения'" enterkeyhint="done"
         autocorrect="off" autocapitalize="characters" :spellcheck="false" @paste="paste">

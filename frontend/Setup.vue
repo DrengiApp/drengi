@@ -57,7 +57,8 @@ async function save(){
       <div class="field">
         <label for="setup-code">Код установки</label>
         <small id="code-help">Вставь 16 знаков из консоли сервера. Код действует 15 минут.</small>
-        <input id="setup-code" ref="codeInput" v-model="code" type="text" name="code" autocomplete="one-time-code"
+        <input id="setup-code" ref="codeInput" v-model="code" type="text" name="code" autocomplete="off"
+          data-1p-ignore data-bwignore="true" data-lpignore="true" data-protonpass-ignore="true" data-form-type="other"
           required pattern="(?:[\s\-]*[a-fA-F0-9]){16}[\s\-]*" title="16 знаков от 0 до 9 и от A до F"
           :aria-invalid="badCode||undefined" aria-describedby="code-help" enterkeyhint="next"
           :spellcheck="false" autocorrect="off" autocapitalize="none" @input="badCode=false;error=''">

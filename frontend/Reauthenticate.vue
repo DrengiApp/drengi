@@ -26,7 +26,7 @@ async function submit(){
 
 <template>
   <Modal title="Обновление авторизации" :busy="busy" @close="emit('cancel')">
-    <form class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+    <form id="auth-reauthenticate" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
       <p class="note"><slot/></p>
       <small>Подтверждение действует 10 минут в этом сеансе.</small>
       <input type="hidden" name="username" autocomplete="username" :value="account?.login">

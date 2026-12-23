@@ -138,9 +138,8 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .gate .field code {margin-top:6px;color:var(--ink);user-select:all}
 .local-info .inline {overflow-wrap:anywhere}
 .gate,.book-menu,.identity,.modal-inner>h3,.modal-inner>p,.modal-inner .mint {overflow-wrap:anywhere}
-.password-field {position:relative}
-.password-field input:not([type=checkbox]) {padding-right:48px}
-.password-field button {position:absolute;right:4px;top:50%;transform:translateY(-50%)}
+.password-field {display:flex;align-items:center;gap:4px}
+.password-field .iconbtn {width:42px;height:42px}
 .credentials input:user-invalid {border-color:var(--red)}
 .credentials .primary,.gate .primary,.book-menu .primary,.auth-tabs button {min-height:44px;text-align:center}
 .auth-tabs {align-items:stretch}

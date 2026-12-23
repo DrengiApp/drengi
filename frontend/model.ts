@@ -63,6 +63,7 @@ export const state = shallowRef<Catalog>()
 export const account = shallowRef<User>()
 export const books = shallowRef<Overview['books']>([])
 export const local = location.protocol==='http:' && location.hostname==='127.0.0.1'
+export const passwordRules='minlength: 15; maxlength: 256;'
 export const setupZones = shallowRef<string[]>()
 export const currencyList=[{id:'eur',name:'€',keywords:'EUR'},{id:'usd',name:'$',keywords:'USD'},{id:'rub',name:'₽',keywords:'RUB'},
   {id:'btc',name:'₿',keywords:'BTC'},{id:'eurmtl',name:'EURMTL'}]
