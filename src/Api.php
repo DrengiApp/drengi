@@ -54,8 +54,10 @@ final class Api
             if ($resource==='openapi') {
                 return JsonResponse::fromJsonString(file_get_contents(dirname(__DIR__).'/contracts/openapi.json'));
             }
-            $result = Database::inBook(Database::open(),$budget,function (Connection $db) use ($request,$resource,$id,$write) {
-                $identity = (new ApiKeys($db))->authenticate($request->headers->get('Authorization',''));
+            $db = Database::open();
+            $keys = new ApiKeys($db);
+            $result = Database::inBook($db,$budget,function (Connection $db) use ($request,$resource,$id,$write,$keys) {
+                $identity = $keys->authenticate($request->headers->get('Authorization',''));
                 $api = new ApiV1($db,$this->origin(),$identity);
                 return $write===null ? $api->read($resource,$id,$request->query->all()) : $api->write($resource,$id,$request);
             },$write!==null);
@@ -78,6 +80,8 @@ final class Api
         } catch (\Throwable $e) {
             error_log('Drengi API: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
             return self::json(['error'=>['code'=>'internal_error','message'=>'Не удалось получить данные.']],500);
+        } finally {
+            if (isset($keys)) $keys->recordUse();
         }
     }
 

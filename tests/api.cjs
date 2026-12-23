@@ -267,6 +267,10 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   const pair=[{...leg,accountId:'cash',minor:'-1000'},{...leg,accountId:'card',minor:'1000'}]
   const payment={lines:[...pair,{...line,categoryId:'fee',amount:'-0.40'}]}
   await send(revise,create,payment,403)
+  // The key authenticated even though the write transaction rolled back.
+  const {keys}=await browser('apiKeys',{})
+  assert.ok(keys.find(k=>k.id===revise.id).lastUsed)
+  assert.equal(keys.find(k=>k.id===undo.id).lastUsed,null)
   await send(editor,create,{lines:pair.slice(0,1)},422)
   const sent=await send(editor,create,payment,201)
   const move=await read(revise,sent.links.transaction)

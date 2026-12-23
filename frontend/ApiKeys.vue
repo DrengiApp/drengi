@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,useId} from 'vue'
-import {api,state,type ApiKey,type KeyDirectory,type Person} from './model'
+import {api,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
 import ApiConnection from './ApiConnection.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -10,6 +10,7 @@ const p=defineProps<{person?:Person}>()
 const person=computed(()=>p.person??{id:state.value!.viewer.member,name:state.value!.viewer.name,service:false})
 const canIssue=computed(()=>person.value.id===state.value!.viewer.member||(person.value.service&&state.value!.viewer.admin))
 const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref('')
+const timestamp=(seconds:number)=>new Date(seconds*1000).toLocaleString('ru',{timeZone:zone.value})
 const titles={issue:'Новый API-ключ',ready:'Ключ создан',revoke:'Отозвать ключ?'}
 const screen=ref<keyof typeof titles>()
 const id=useId(),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
@@ -36,7 +37,7 @@ function show(next?:keyof typeof titles){
 }
 async function refresh(){
   busy.value=true
-  error.value=''
+  error.value=message.value=''
   try{directory.value=await api('apiKeys',{owner:person.value.id})}
   catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
@@ -76,11 +77,14 @@ async function revoke(){
 }
 </script>
 <template>
-  <section class="people-list" aria-label="API-ключи">
+  <section class="people-list" aria-label="API-ключи" :aria-busy="busy">
     <div class="between wrap">
       <h3 v-if="p.person" class="inline"><Icon name="key"/>API-ключи</h3>
       <small v-else>{{person.name}} · {{state?.book.name}}</small>
-      <button v-if="canIssue&&directory" class="link" :disabled="busy" @click="issue"><Icon name="add"/>Создать ключ</button>
+      <div class="inline">
+        <button class="iconbtn" aria-label="Обновить ключи" title="Обновить ключи" :disabled="busy" @click="refresh"><Icon name="exchange"/></button>
+        <button v-if="canIssue&&directory" class="link" :disabled="busy" @click="issue"><Icon name="add"/>Создать ключ</button>
+      </div>
     </div>
     <template v-if="directory">
       <small v-if="!directory.keys.length">Нет действующих ключей</small>
@@ -88,10 +92,16 @@ async function revoke(){
         <span>
           <span class="inline wrap">
             <strong :id="id+key.id">{{key.name}}</strong>
-            <small>от {{new Date(key.created*1000).toLocaleDateString('ru')}}</small>
+            <small>от {{new Date(key.created*1000).toLocaleDateString('ru',{timeZone:zone})}}</small>
           </span>
           <small>{{scopes[key.scope]}}</small>
           <small>{{summary(key.writes,key.catalogWrites)}}</small>
+          <small v-if="key.lastUsed!==null" class="usage">
+            {{key.trackedSince===null?'Последнее использование':'Последняя известная запись'}}
+            <time :datetime="new Date(key.lastUsed*1000).toISOString()" :title="zone">{{timestamp(key.lastUsed)}}</time>
+          </small>
+          <small v-else-if="key.trackedSince!==null" :title="zone">Не использовался с {{timestamp(key.trackedSince)}}</small>
+          <small v-else>Ни разу не использовался</small>
         </span>
         <button class="link negative" :aria-describedby="id+key.id" :disabled="busy"
           @click="selected=key;show('revoke')">Отозвать</button>
@@ -103,10 +113,7 @@ async function revoke(){
     </template>
     <small v-else-if="busy" role="status">Загружаю ключи…</small>
     <small class="mint" role="status">{{message}}</small>
-    <template v-if="!screen&&error">
-      <Notice :error="error"/>
-      <button class="link" :disabled="busy" @click="refresh">Обновить ключи</button>
-    </template>
+    <Notice v-if="!screen" :error="error"/>
   </section>
   <Modal v-if="screen&&directory" :key="screen" :title="titles[screen]" :busy="busy" @close="back">
     <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
@@ -168,6 +175,7 @@ async function revoke(){
 <style scoped>
 .people-list {border-top:1px solid var(--rule);padding-top:10px}
 .identity .inline {row-gap:0}
+.usage {display:flex;flex-wrap:wrap;column-gap:5px}
 .people-list strong {overflow-wrap:anywhere}
 [role=status]:empty {position:absolute}
 .people-list .link {min-height:40px}

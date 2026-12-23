@@ -40,7 +40,8 @@ export type Filters = {from:string;to:string;after?:string;account?:string;ref?:
 export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
 type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null}
-export type ApiKey = {id:string;member:string;name:string;created:number;scope:'identity'|'catalog'|'balances'|'ledger'
+export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
+  scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;keys:ApiKey[]}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number}

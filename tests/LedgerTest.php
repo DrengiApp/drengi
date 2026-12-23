@@ -54,6 +54,8 @@ final class LedgerTest extends TestCase
     {
         $db = $this->db;
         $insert = "INSERT INTO api_keys(book,member,name,digest) VALUES ('personal','u2','Отчёт','fixture')";
+        self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','last_used_at','UPDATE')"));
+        self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','tracked_since','UPDATE')"));
         $db->fetchOne("SELECT set_config('drengi.member','u2',true)");
         $db->executeStatement($insert);
         $db->fetchOne("SELECT set_config('drengi.member','me',true)");

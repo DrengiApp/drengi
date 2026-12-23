@@ -5,15 +5,20 @@ namespace Drengi;
 
 use Doctrine\DBAL\Connection;
 
-final readonly class ApiKeys
+final class ApiKeys
 {
-    public function __construct(private Connection $db) {}
+    private ?string $usedDigest = null;
+
+    public function __construct(private readonly Connection $db) {}
 
     public function listing(string $owner, array $viewer): array
     {
         Problem::check($owner===$viewer['member'] || $viewer['admin'],'Нет доступа к ключам этого участника.',403);
         $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,array_to_json(writes) AS writes,
-            array_to_json(catalog_writes) AS "catalogWrites",extract(epoch FROM created_at)::bigint AS created
+            array_to_json(catalog_writes) AS "catalogWrites",floor(extract(epoch FROM created_at))::bigint AS created,
+            floor(extract(epoch FROM last_used_at))::bigint AS "lastUsed",
+            CASE WHEN created_at<tracked_since AND (last_used_at IS NULL OR last_used_at<tracked_since)
+                THEN floor(extract(epoch FROM tracked_since))::bigint END AS "trackedSince"
             FROM api_keys WHERE member=? ORDER BY created_at DESC,id',[$owner]);
         foreach ($keys as &$key) {
             $key['writes'] = json_decode($key['writes']);
@@ -66,9 +71,11 @@ final readonly class ApiKeys
     /** Inside Database::inBook, with an empty book only for discovery. Never use a browser session. */
     public function authenticate(string $authorization): array
     {
+        $this->usedDigest = null;
         $error = 'Укажи действующий API-ключ для этого бюджета.';
         Problem::check(preg_match('/^(?i:Bearer) +(drg_[a-f0-9]{64})$/D',$authorization,$match)===1,$error,401);
-        $this->db->fetchOne("SELECT set_config('drengi.api_key',?,true)",[hash('sha256',$match[1])]);
+        $digest = hash('sha256',$match[1]);
+        $this->db->fetchOne("SELECT set_config('drengi.api_key',?,true)",[$digest]);
         $identity = $this->db->fetchAssociative('SELECT * FROM api_identity');
         Problem::check((bool)$identity,$error,401);
         $identity['writes'] = json_decode($identity['writes']);
@@ -77,6 +84,19 @@ final readonly class ApiKeys
             [$identity['book'],$identity['member']]);
         $identity['login'] = $this->db->fetchOne("SELECT CASE WHEN slot>0 THEN address END FROM book_addresses
             WHERE book=current_setting('drengi.book') ORDER BY slot DESC LIMIT 1");
+        $this->usedDigest = $digest;
         return $identity;
+    }
+
+    /** After the request transaction, including read-only requests and rolled back actions. */
+    public function recordUse(): void
+    {
+        if ($this->usedDigest===null) return;
+        try {
+            $this->db->executeStatement('SELECT record_api_key_use(?)',[$this->usedDigest]);
+        } catch (\Throwable $e) {
+            // A tracking failure must not turn a committed operation into an API error.
+            error_log('Drengi API key usage: '.$e::class);
+        }
     }
 }
