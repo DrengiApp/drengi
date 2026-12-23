@@ -128,7 +128,7 @@ watch([mode,chosen,time,d,zone],resetMessages,{deep:true})
 watch([chosen,time,zone],()=>foldChoice.value=undefined,{flush:'sync'})
 function editDate(){
   dateText.value=fullTime.value+' '+iso(chosen.value)
-  nextTick(()=>{dateInput.value?.focus();dateInput.value?.select()})
+  nextTick(()=>dateInput.value?.focus())
 }
 function closeDate(){
   dateText.value=null

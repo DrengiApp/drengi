@@ -7,6 +7,7 @@ assert.equal(DRENGI_DATABASE,'drengi_test')
 assert.equal(DRENGI_PORT,'43188')
 const base='http://127.0.0.1:43188/'
 const file=pathToFileURL(DRENGI_HOME+'/Drengi.html').href
+const hasCaret=el=>el===document.activeElement&&el.selectionStart===el.selectionEnd
 
 async function mobileEntry(browser,storageState,startUrl){
   const viewport={width:384,height:760}
@@ -61,6 +62,9 @@ async function mobileEntry(browser,storageState,startUrl){
   assert.equal(await amount.inputValue(),'12,50')
   assert.equal(await phone.getByLabel('Дата операции',{exact:true}).inputValue(),'2026-12-22')
   assert.equal(await phone.getByLabel('Время',{exact:true}).inputValue(),'23:59')
+  await phone.getByRole('button',{name:'Ввести дату и время текстом'}).tap()
+  assert.ok(await phone.getByLabel('Дата и время операции').evaluate(hasCaret))
+  await phone.getByRole('button',{name:'Применить дату и время'}).tap()
   const pending=Promise.withResolvers()
   await phone.route(base+'api/save',async route=>{
     await pending.promise
@@ -490,7 +494,7 @@ async function test(browser) {
   const pencil='Ввести дату и время текстом'
   await click(pencil)
   assert.equal(await textDate.inputValue(),'00:30:00 01.03.2020')
-  assert.ok(await textDate.evaluate(el=>el===document.activeElement&&el.selectionStart===0&&el.selectionEnd===el.value.length))
+  assert.ok(await textDate.evaluate(hasCaret))
   await textDate.fill('31.02.2020 00:30:37')
   await textDate.press('Enter')
   assert.equal(await textDate.getAttribute('aria-invalid'),'true')
@@ -506,6 +510,7 @@ async function test(browser) {
   const dialogPencil=pg.locator('dialog').getByRole('button',{name:pencil})
   await dialogPencil.click()
   assert.equal(await textDate.inputValue(),'00:30:37 01.03.2020')
+  assert.ok(await textDate.evaluate(hasCaret))
   await textDate.fill('12:30:01 02.03.2020')
   await textDate.press('Escape')
   await dialogPencil.click()
