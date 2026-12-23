@@ -48,27 +48,51 @@ final readonly class TelegramSettings
         return json_decode($json,true,16,JSON_THROW_ON_ERROR);
     }
 
+    private function seal(#[\SensitiveParameter] array $config): string
+    {
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        return base64_encode($nonce.sodium_crypto_secretbox(json_encode($config,JSON_THROW_ON_ERROR),$nonce,$this->key));
+    }
+
+    public function client(string $origin, ?\Closure $transport=null): array
+    {
+        $row = $this->db->fetchAssociative('SELECT version,login_box FROM login_options');
+        Problem::check(isset($row['login_box']),'Вход через Telegram недоступен.',403);
+        $config = $this->read($row['login_box']);
+        $args = [$config['id'],$config['secret'],$origin.'/auth/telegram'];
+        if ($transport!==null) $args[] = $transport;
+        return [new TelegramOidc(...$args),$row['version']];
+    }
+
     private function write(string $version, #[\SensitiveParameter] ?array $config): string
     {
-        $box = null;
-        if ($config!==null) {
-            $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-            $box = base64_encode($nonce.sodium_crypto_secretbox(json_encode($config,JSON_THROW_ON_ERROR),$nonce,$this->key));
-        }
+        $box = $config===null ? null : $this->seal($config);
+        $client = !isset($config['clientSecret']) ? null :
+            $this->seal(['id'=>$config['bot']['id'],'secret'=>$config['clientSecret']]);
         // Check the version and the session policy again after a potentially slow getMe.
-        $next = $this->db->fetchOne('UPDATE installation_telegram SET box=?,version=gen_random_uuid()
-            WHERE version=? RETURNING version',[$box,$version]);
+        $next = $this->db->fetchOne("UPDATE installation_telegram SET box=?,login_box=?,version=gen_random_uuid(),
+            registration=CASE WHEN ?::text IS NULL AND registration='telegram' THEN 'invite' ELSE registration END
+            WHERE version=? RETURNING version",[$box,$client,$client,$version]);
         Problem::check(is_string($next),self::CHANGED,409);
         return $next;
     }
 
     public function handle(string $action, #[\SensitiveParameter] array $p): array
     {
-        $row = $this->db->fetchAssociative('SELECT version,box FROM installation_telegram');
+        $row = $this->db->fetchAssociative('SELECT version,box,registration,login_box IS NOT NULL AS enabled FROM installation_telegram');
         Problem::check((bool)$row,'Подтверди доступ к управлению установкой.',403);
         $version = $row['version'];
         $config = $row['box']===null ? null : $this->read($row['box']);
         if ($action!=='telegramSettings') Problem::check(($p['version']??null)===$version,self::CHANGED,409);
+        if ($action==='registrationSave') {
+            $mode = $p['registration']??null;
+            Problem::check(in_array($mode,['invite','telegram','open'],true),'Выбери режим регистрации.');
+            Problem::check($mode!=='telegram' || $row['enabled'],'Сначала настрой вход через Telegram.');
+            $version = $this->db->fetchOne('UPDATE installation_telegram SET registration=?,version=gen_random_uuid()
+                WHERE version=? RETURNING version',[$mode,$version]);
+            Problem::check(is_string($version),self::CHANGED,409);
+            $row['registration'] = $mode;
+        }
         if ($action==='telegramCheck') {
             return ['bot'=>$this->verify($p['token']??$config['token']??null)];
         }
@@ -92,6 +116,10 @@ final readonly class TelegramSettings
             $config = compact('token','bot','chat')+['clientSecret'=>$secret];
             $version = $this->write($version,$config);
         }
-        return ['version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
+        if ($action==='telegramRemove' || $action==='telegramSave') {
+            $row['enabled'] = isset($config['clientSecret']);
+            if (!$row['enabled'] && $row['registration']==='telegram') $row['registration']='invite';
+        }
+        return ['registration'=>$row['registration'],'enabled'=>$row['enabled'],'version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
     }
 }

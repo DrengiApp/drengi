@@ -1,0 +1,141 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+final readonly class TelegramLogin
+{
+    private const EXPIRED = 'Попытка входа устарела. Начни заново в том же браузере.';
+    private const CONFLICT = 'В этом браузере сменился аккаунт. Начни заново.';
+
+    public function __construct(private Connection $db, private Accounts $accounts, private Budgets $budgets,
+        private TelegramOidc $client, private string $version) {}
+
+    public function begin(array $p, #[\SensitiveParameter] string $verifier): array
+    {
+        $intent = $p['intent']??null;
+        $user = $this->accounts->current($p,true);
+        Problem::check(in_array($intent,['login','link','recover'],true));
+        Problem::check(($intent==='link')===(bool)$user,self::CONFLICT,409);
+        if ($user) {
+            Problem::check(isset($p['identity']) && $user['login']!==null && !$user['telegram'],
+                'Для подключения Telegram нужны логин и пароль и свободная привязка.',409);
+        }
+        $this->accounts->limit(null);
+        $invitation = null;
+        if (isset($p['token'])) {
+            Problem::check($intent==='login');
+            $this->budgets->preview($p);
+            $invitation = hash('sha256',$p['token']);
+        }
+        $state = bin2hex(random_bytes(32));
+        $this->db->executeStatement('DELETE FROM telegram_attempts WHERE expires<=now()');
+        $this->db->executeStatement("INSERT INTO telegram_attempts(digest,version,intent,session_digest,invitation)
+            VALUES(?,?,?,CASE WHEN ?='link' THEN current_setting('drengi.session') END,?)",
+            [hash('sha256',$state.$verifier),$this->version,$intent,$intent,$invitation]);
+        return ['url'=>$this->client->url($state,$verifier)];
+    }
+
+    private function attempt(array $p, #[\SensitiveParameter] string $verifier, bool $lock=false): array
+    {
+        $state = $p['state']??null;
+        Problem::check(is_string($state) && preg_match('/^[a-f0-9]{64}$/D',$state) && strlen($verifier)===64,self::EXPIRED,410);
+        $row = $this->db->fetchAssociative("SELECT a.*,o.registration FROM telegram_attempts a
+            JOIN login_options o USING(version) WHERE a.digest=? AND a.version=? AND a.expires>clock_timestamp()
+            AND (a.session_digest IS NULL OR a.session_digest=current_setting('drengi.session'))".
+            ($lock?' FOR UPDATE OF a':''),[hash('sha256',$state.$verifier),$this->version]);
+        Problem::check((bool)$row,self::EXPIRED,410);
+        $user = $this->accounts->current($p,true);
+        Problem::check(($row['intent']==='link')===(bool)$user,self::CONFLICT,409);
+        return $row;
+    }
+
+    public function exchange(#[\SensitiveParameter] array $p, #[\SensitiveParameter] string $verifier): array
+    {
+        $row = $this->attempt($p,$verifier);
+        Problem::check($row['subject']===null,self::EXPIRED,410);
+        $this->accounts->limit(null);
+        Problem::check(is_string($p['code']??null),'Telegram не подтвердил вход.',403);
+        $identity = $this->client->exchange($p['code'],$verifier);
+        // The issuer is fixed and verified by TelegramOidc. Only sub identifies a person.
+        $subject = $identity['sub'];
+        $user = $this->db->fetchAssociative('SELECT auth_version,otp_secret IS NOT NULL AS otp,launcher,
+            EXISTS(SELECT FROM server_setup WHERE owner_id=u.id) AS owner FROM app_users u WHERE telegram_sub=?',[$subject]);
+        $step = $row['intent'];
+        if ($step==='link') Problem::check(!$user,'Этот Telegram уже подключён к аккаунту.',409);
+        if ($step==='recover') Problem::check($user && $user['otp'] && !$user['owner'] && !$user['launcher'],
+            'Восстановление недоступно. Нужны привязанный Telegram и приложение с кодами. Владельцу доступна только консоль.',403);
+        if ($step==='login' && !$user) $step='choose';
+        $invite = $row['invitation']===null ? null : $this->budgets->preview([],$row['invitation']);
+        $canCreate = $invite ? !$invite['returning_member'] : $row['registration']!=='invite';
+        Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?
+            WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
+            [$subject,$user['auth_version']??null,$row['digest']])===1,self::EXPIRED,410);
+        $local = $step==='link' ? $this->accounts->current($p) : null;
+        return compact('step','invite','canCreate')+['name'=>$identity['name'],'login'=>$local['login']??null,
+            'otp'=>$local['otp']??$user['otp']??false];
+    }
+
+    public function complete(#[\SensitiveParameter] array $p, #[\SensitiveParameter] string $verifier): array
+    {
+        $row = $this->attempt($p,$verifier);
+        Problem::check($row['subject']!==null,self::EXPIRED,410);
+        $choice = $p['choice']??null;
+        Problem::check(match($row['intent']) {
+            'login'=>in_array($choice,['login','register','connect'],true),
+            'recover','link'=>$choice===$row['intent'],
+        });
+        Problem::check(($row['auth_version']!==null)===in_array($choice,['login','recover'],true),
+            'Выбери доступный способ входа.',409);
+        $credentials = match($choice) {
+            'link'=>$this->accounts->current($p),
+            'connect'=>$p,
+            'register'=>null,
+            default=>$this->db->fetchAssociative('SELECT login FROM app_users WHERE telegram_sub=?',[$row['subject']]) ?: null,
+        };
+        $this->accounts->limit($credentials);
+        return $this->accounts->withPasswordVerification(function () use ($p,$choice,$verifier) {
+            $row = $this->attempt($p,$verifier,true);
+            $subject = $row['subject'];
+            $digest = $row['invitation'];
+            $out = [];
+            if ($choice==='register') {
+                Problem::check($digest!==null || $row['registration']!=='invite','Нужно приглашение в бюджет.',403);
+                $data = ['login'=>'user-'.bin2hex(random_bytes(6)),'password'=>bin2hex(random_bytes(16))];
+                if (isset($p['login']) || isset($p['password'])) {
+                    $data = ['login'=>$p['login']??null,'password'=>$p['password']??null];
+                } else {
+                    $out['backup'] = $data;
+                }
+                if ($digest!==null) {
+                    $out += $this->budgets->join($data+['profile'=>$p['profile']??null],$this->accounts,true,$digest);
+                } else {
+                    $this->accounts->credentials($data,null);
+                }
+                $this->accounts->setTelegram($subject,null);
+            } elseif ($choice==='link') {
+                $user = $this->accounts->current($p);
+                $this->accounts->setTelegram($subject,['identity'=>$user['id']]+$p);
+            } else {
+                if ($choice==='connect') {
+                    $this->accounts->signIn($p,null,allowRecovery:false);
+                    $this->accounts->setTelegram($subject,null);
+                } else {
+                    $this->accounts->telegramSignIn($subject,$row['auth_version'],$p,$choice==='recover');
+                }
+                if ($digest!==null) {
+                    $book = $this->budgets->preview([],$digest)['book'];
+                    if (!$this->db->fetchOne('SELECT 1 FROM my_books WHERE book=?',[$book])) {
+                        $this->budgets->join(['identity'=>$this->accounts->current([])['id'],'profile'=>$p['profile']??null],
+                            $this->accounts,false,$digest);
+                    }
+                    $out['book'] = $book;
+                }
+            }
+            $this->db->executeStatement('DELETE FROM telegram_attempts WHERE digest=?',[$row['digest']]);
+            return $out+['ok'=>true];
+        });
+    }
+}

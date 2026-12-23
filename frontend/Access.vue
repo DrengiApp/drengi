@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,inviteToken,local,useSession,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,findBook,inviteToken,local,registration,startTelegram,telegramLogin,useSession,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
+import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
 const invite=ref<InviteInfo>(), error=ref(''), profile=ref(''), busy=ref(false), register=ref(true)
+const signup=ref(false)
+async function telegram(intent:'login'|'recover'){
+  busy.value=true;error.value=''
+  try{await startTelegram(intent)}
+  catch(e){error.value=(e as Error).message;busy.value=false}
+}
 function openIfMember(book:string){
   if(!findBook(book))return false
   invite.value=undefined
@@ -86,6 +93,9 @@ async function changeUser(){
         <button class="link" :disabled="busy" @click="changeUser">Выйти и сменить аккаунт</button>
       </template>
       <template v-else>
+        <button v-if="telegramLogin" class="soft" :disabled="busy" @click="telegram('login')">
+          <Icon name="send"/>Присоединиться через Telegram
+        </button>
         <p v-if="invite.returning_member">Чтобы вернуть доступ, войди в прежний аккаунт этого участника.</p>
         <div v-else class="flex auth-tabs">
           <button class="soft" :aria-pressed="register" :disabled="busy" @click="register=true">Новый аккаунт</button>
@@ -100,14 +110,25 @@ async function changeUser(){
     <a v-if="account || (!invite && error)" class="soft" href="/">{{account?'К моим бюджетам':'Ко входу'}}</a>
   </template>
   <template v-else>
-    <h1>Вход в Дреньги</h1>
-    <Credentials mode="signIn" @done="signedIn"/>
+    <h1>{{signup?'Новый аккаунт':'Вход в Дреньги'}}</h1>
+    <button v-if="telegramLogin" class="soft" :disabled="busy" @click="telegram('login')">
+      <Icon name="send"/>Продолжить через Telegram
+    </button>
+    <Notice :error="error"/>
+    <Credentials :key="String(signup)" :mode="signup?'signup':'signIn'" @busy="busy=$event" @done="signedIn"/>
+    <button v-if="registration==='open'" class="link" :disabled="busy" @click="signup=!signup">
+      {{signup?'Уже есть аккаунт':'Зарегистрироваться с паролем'}}
+    </button>
+    <small v-else-if="registration==='telegram'">Для регистрации выбери Telegram или открой приглашение в бюджет.</small>
+    <small v-else-if="!local">Для регистрации открой ссылку от администратора бюджета.</small>
+    <button v-if="telegramLogin && !signup" class="link" :disabled="busy" @click="telegram('recover')">
+      Восстановить пароль через Telegram и код приложения
+    </button>
     <details v-if="local" class="rules">
       <summary>Первый вход и личный файл</summary>
-      <p>Для регистрации открой ссылку от администратора бюджета.</p>
+      <p v-if="registration==='invite'">Для регистрации открой ссылку от администратора бюджета.</p>
       <p>Владелец локальной установки может открыть файл <strong>Drengi.html</strong> в этом браузере и задать логин и пароль в настройках аккаунта.</p>
       <small>Файл содержит личный ключ. Не пересылай его.</small>
     </details>
-    <small v-else>Для регистрации открой ссылку от администратора бюджета.</small>
   </template>
 </template>

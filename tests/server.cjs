@@ -555,6 +555,11 @@ async function main(){
     assert.equal(sql('SELECT count(*) FROM entries'),'0')
     console.log('OK deletion confirmation expires, fresh app verification works, owner can start again after last budget')
     await click('Настройки')
+    const php=source=>run('docker',[...compose,'exec','-T','app','php'],true,source)
+    expireLimits()
+    await require('./telegram-login.cjs')({browser,page,origin,sql,php,click})
+    console.log('OK registration policy, Telegram return, one-time backup, TOTP and password recovery')
+    sql("UPDATE installation_telegram SET box=NULL,login_box=NULL,registration='invite',version=gen_random_uuid()")
     await require('./telegram.cjs')({page,origin,sql,click,input})
     console.log('OK installation access after password and TOTP, Telegram setup and automatic lock')
   }finally{

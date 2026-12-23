@@ -1,0 +1,256 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{Accounts,Budgets,Database,Problem,TelegramLogin,TelegramSettings};
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__.'/TelegramFixture.php';
+
+final class TelegramLoginTest extends TestCase
+{
+    private Connection $db;
+    private TelegramSettings $settings;
+    private Accounts $accounts;
+    private Budgets $budgets;
+    private string $verifier;
+    private string $version;
+
+    protected function setUp(): void
+    {
+        $db = $this->db = Database::open();
+        self::assertSame('drengi_test',$db->fetchOne('SELECT current_database()'));
+        $db->beginTransaction();
+        $db->executeStatement("UPDATE app_users SET login='owner',password_hash='fixture',
+            otp_secret='fixture',otp_step=1 WHERE launcher");
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires,verified_until,verified_by)
+            SELECT 'verified',id,now()+interval '1 day',now()+interval '10 minutes','app' FROM app_users WHERE launcher");
+        new Accounts($db,'verified');
+        $this->budgets = new Budgets($db);
+        $this->verifier = bin2hex(random_bytes(32));
+        $this->settings = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),
+            static fn()=>['id'=>100,'is_bot'=>true,'username'=>'TestBot','first_name'=>'Demo']);
+        $initial = $this->settings->handle('telegramSettings',[]);
+        $saved = $this->settings->handle('telegramSave',['version'=>$initial['version'],'botId'=>'100',
+            'token'=>'100:'.bin2hex(random_bytes(18)),'clientSecret'=>bin2hex(random_bytes(24)),'login'=>true,'chat'=>false]);
+        $this->version = $saved['version'];
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
+    }
+
+    private function flow(string $session='guest', string $sub='test-sub'): TelegramLogin
+    {
+        $this->accounts = new Accounts($this->db,$session);
+        return new TelegramLogin($this->db,$this->accounts,$this->budgets,
+            ...$this->settings->client('https://drengi.example.com',TelegramFixture::transport('100',$sub)));
+    }
+
+    private function begin(TelegramLogin $flow, array $p=[]): array
+    {
+        $url = $flow->begin($p+['intent'=>'login'],$this->verifier)['url'];
+        if (isset($p['token'])) self::assertStringNotContainsString($p['token'],$url);
+        self::assertStringNotContainsString($this->verifier,$url);
+        parse_str(parse_url($url,PHP_URL_QUERY),$query);
+        return ['state'=>$query['state'],'code'=>'test-code'];
+    }
+
+    private function refused(int $status, Closure $request): Problem
+    {
+        try {
+            $request();
+            self::fail('Запрос прошёл неожиданно.');
+        } catch (Problem $e) {
+            self::assertSame($status,$e->getCode(),$e->getMessage());
+            return $e;
+        }
+    }
+
+    private function enableRegistration(): void
+    {
+        new Accounts($this->db,'verified');
+        $config = $this->settings->handle('registrationSave',['version'=>$this->version,'registration'=>'telegram']);
+        $this->version = $config['version'];
+    }
+
+    public function testAttemptRequiresSameBrowserSettingsAndPermission(): void
+    {
+        $flow = $this->flow();
+        self::assertFalse($this->db->fetchOne('SELECT 1 FROM installation_telegram'));
+        $p = $this->begin($flow);
+        $register = $p+['choice'=>'register'];
+        $this->refused(410,fn()=>$flow->exchange($p,str_repeat('x',64)));
+        $this->refused(410,fn()=>$flow->complete($register,$this->verifier));
+        $choice = $flow->exchange($p,$this->verifier);
+        self::assertSame('choose',$choice['step']);
+        self::assertFalse($choice['canCreate']);
+        $this->refused(410,fn()=>$flow->exchange($p,$this->verifier));
+        $this->refused(410,fn()=>$flow->complete($register,str_repeat('x',64)));
+        $this->refused(403,fn()=>$flow->complete($register+['canCreate'=>true],$this->verifier));
+        $this->enableRegistration();
+        $flow = $this->flow();
+        $this->refused(410,fn()=>$flow->complete($register,$this->verifier));
+        $p = $this->begin($flow);
+        new Accounts($this->db,'verified');
+        $removed = $this->settings->handle('telegramRemove',['version'=>$this->version]);
+        self::assertSame('invite',$removed['registration']);
+        self::assertFalse($removed['enabled']);
+        $this->refused(403,fn()=>$this->flow());
+        $this->refused(410,fn()=>$flow->exchange($p,$this->verifier));
+        self::assertSame(2,$this->db->fetchOne('SELECT count(*) FROM app_users'));
+    }
+
+    public function testRegistrationBackupAndFederatedLoginWithoutElevatedAccess(): void
+    {
+        $this->enableRegistration();
+        $flow = $this->flow();
+        $p = $this->begin($flow);
+        self::assertTrue($flow->exchange($p,$this->verifier)['canCreate']);
+        $result = $flow->complete($p+['choice'=>'register'],$this->verifier);
+        $overview = $this->accounts->overview();
+        $user = $overview['user'];
+        self::assertSame([],$overview['books']);
+        self::assertFalse($user['installationOwner']);
+        self::assertTrue($user['telegram']);
+        self::assertSame($user['login'],$result['backup']['login']);
+        $this->refused(410,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+        $other = new Accounts($this->db,'other');
+        $other->withPasswordVerification(fn()=>$other->signIn($result['backup'],null));
+        self::assertSame($user['id'],$other->current([])['id']);
+
+        $flow = $this->flow();
+        $p = $this->begin($flow);
+        $info = $flow->exchange($p,$this->verifier);
+        self::assertSame('login',$info['step']);
+        self::assertSame('Ира',$info['name']);
+        self::assertStringNotContainsString($user['login'],json_encode($info));
+        $signed = $flow->complete($p+['choice'=>'login'],$this->verifier);
+        self::assertSame($user['id'],$this->accounts->current([])['id']);
+        $public = json_encode([$overview,$info,$signed]);
+        foreach (['test-sub',$result['backup']['password'],$this->verifier] as $private) {
+            self::assertStringNotContainsString($private,$public);
+        }
+        $this->refused(403,fn()=>$this->accounts->requireRecent(['identity'=>$user['id']],allowPassword:true));
+    }
+
+    public function testLinkIsBoundToSessionAndNeedsConfirmationForBothChanges(): void
+    {
+        $password = bin2hex(random_bytes(16));
+        Accounts::resetPassword($this->db,'fixture',$password);
+        $this->db->executeStatement("INSERT INTO sessions(digest,user_id,expires)
+            SELECT s.digest,id,now()+interval '1 day' FROM app_users CROSS JOIN (VALUES ('first'),('second')) s(digest)
+            WHERE login='fixture'");
+        $flow = $this->flow('first');
+        $identity = $this->accounts->current([])['id'];
+        $p = $this->begin($flow,['intent'=>'link','identity'=>$identity]);
+        $this->refused(410,fn()=>$this->flow('second')->exchange($p,$this->verifier));
+        $flow = $this->flow('first');
+        self::assertSame('link',$flow->exchange($p,$this->verifier)['step']);
+        $link = $p+['choice'=>'link','identity'=>$identity];
+        $this->refused(403,fn()=>$flow->complete($link,$this->verifier));
+        $flow->complete($link+['currentPassword'=>$password],$this->verifier);
+        self::assertTrue($this->accounts->current([])['telegram']);
+        self::assertFalse($this->db->fetchOne("SELECT 1 FROM sessions WHERE digest IN ('first','second')"));
+        $this->refused(403,fn()=>$this->accounts->setTelegram(null,['identity'=>$identity]));
+        $this->accounts->setTelegram(null,['identity'=>$identity,'currentPassword'=>$password]);
+        self::assertFalse($this->accounts->current([])['telegram']);
+
+        $flow = $this->flow();
+        $p = $this->begin($flow);
+        self::assertSame('choose',$flow->exchange($p,$this->verifier)['step']);
+        $connect = $p+['choice'=>'connect','login'=>'fixture'];
+        $this->refused(401,fn()=>$flow->complete($connect+['password'=>'wrong'],$this->verifier));
+        $flow->complete($connect+['password'=>$password],$this->verifier);
+        self::assertSame($identity,$this->accounts->current([])['id']);
+        self::assertTrue($this->accounts->current([])['telegram']);
+    }
+
+    public function testSecondFactorRequiredAndOwnerRecoveryForbidden(): void
+    {
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub=CASE WHEN launcher THEN 'owner-sub' ELSE 'test-sub' END");
+        foreach (['owner-sub','test-sub'] as $sub) {
+            $flow = $this->flow(sub:$sub);
+            $p = $this->begin($flow,['intent'=>'recover']);
+            $this->refused(403,fn()=>$flow->exchange($p,$this->verifier));
+        }
+        $this->db->executeStatement("UPDATE app_users SET otp_secret='fixture',otp_step=1 WHERE NOT launcher");
+        foreach (['login','recover'] as $intent) {
+            $p = $this->begin($flow,compact('intent'));
+            $info = $flow->exchange($p,$this->verifier);
+            self::assertSame($intent,$info['step']);
+            self::assertTrue($info['otp']);
+            $p += ['choice'=>$intent,'password'=>bin2hex(random_bytes(16))];
+            $error = $this->refused(422,fn()=>$flow->complete($p,$this->verifier));
+            self::assertSame('otp',$error->fields['step']);
+            $this->refused(422,fn()=>$flow->complete($p+['otp'=>'bad'],$this->verifier));
+            self::assertNull($this->accounts->current([],true));
+        }
+        self::assertSame(0,$this->db->fetchOne("SELECT otp_failures FROM app_users WHERE login='fixture'"));
+    }
+
+    public function testPendingLoginCannotFollowChangedCredentialsOrBinding(): void
+    {
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub='test-sub' WHERE login='fixture'");
+        $flow = $this->flow();
+        $p = $this->begin($flow);
+        $flow->exchange($p,$this->verifier);
+        $this->refused(409,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+        $this->db->executeStatement("UPDATE app_users SET password_hash='changed' WHERE login='fixture'");
+        $this->refused(409,fn()=>$flow->complete($p+['choice'=>'login'],$this->verifier));
+        $p = $this->begin($flow);
+        $flow->exchange($p,$this->verifier);
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub=NULL WHERE login='fixture'");
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub='test-sub' WHERE launcher");
+        $this->refused(409,fn()=>$flow->complete($p+['choice'=>'login'],$this->verifier));
+        self::assertNull($this->accounts->current([],true));
+    }
+
+    public function testInvitationRegistersOnceAndOnlyFormerAccountCanReturn(): void
+    {
+        $invite = Database::inBook($this->db,'personal',fn()=>$this->budgets->invite(['profile'=>'Ира']),true,'me');
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$invite['token']]);
+        $info = $flow->exchange($p,$this->verifier);
+        self::assertTrue($info['canCreate']);
+        self::assertSame('personal',$info['invite']['book']);
+        self::assertStringNotContainsString($invite['token'],json_encode($info));
+        $register = $p+['choice'=>'register','login'=>'new-user'];
+        $this->refused(422,fn()=>$flow->complete($register+['password'=>'short'],$this->verifier));
+        $result = $flow->complete($register+['password'=>bin2hex(random_bytes(16))],$this->verifier);
+        self::assertArrayNotHasKey('backup',$result);
+        self::assertSame('personal',$result['book']);
+        self::assertFalse($this->accounts->overview()['books'][0]['admin']);
+        $this->refused(410,fn()=>$this->budgets->preview($invite));
+        $member = $this->db->fetchOne('SELECT member FROM my_books');
+        new Accounts($this->db,'verified');
+        $return = Database::inBook($this->db,'personal',function () use ($member) {
+            $this->budgets->access(['role'=>'leave','target'=>$member,'previous'=>'Ира','wasAdmin'=>false],
+                $this->budgets->viewer([]));
+            return $this->budgets->invite(['target'=>$member]);
+        },true,'me');
+        $other = $this->flow(sub:'different');
+        $p = $this->begin($other,['token'=>$return['token']]);
+        self::assertFalse($other->exchange($p,$this->verifier)['canCreate']);
+        $this->refused(409,fn()=>$other->complete($p+['choice'=>'register'],$this->verifier));
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$return['token']]);
+        self::assertTrue($flow->exchange($p,$this->verifier)['invite']['returning_member']);
+        $flow->complete($p+['choice'=>'login'],$this->verifier);
+        self::assertSame($member,$this->db->fetchOne('SELECT member FROM my_books'));
+        $this->refused(410,fn()=>$this->budgets->preview($return));
+    }
+
+    public function testConcurrentBindingRollsBackRegistrationAndInvitation(): void
+    {
+        $invite = Database::inBook($this->db,'personal',fn()=>$this->budgets->invite(['profile'=>'Ира']),true,'me');
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$invite['token']]);
+        $flow->exchange($p,$this->verifier);
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub='test-sub' WHERE login='fixture'");
+        $this->refused(409,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+        self::assertSame(2,$this->db->fetchOne('SELECT count(*) FROM app_users'));
+        self::assertSame('personal',$this->budgets->preview($invite)['book']);
+    }
+}

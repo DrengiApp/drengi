@@ -20,6 +20,7 @@ final class Kernel extends BaseKernel
 
     private function configureRoutes(RoutingConfigurator $routes): void
     {
+        $routes->add('telegram','/auth/telegram')->controller([Api::class,'telegram'])->methods(['GET']);
         $routes->add('login','/session')->controller([Api::class,'login'])->methods(['POST']);
         // Accept a trailing slash directly. A redirect must never send a Bearer client to the proxy's HTTP origin.
         foreach (ApiV1::PATHS+['alias'=>'/api'] as $name=>$path) {

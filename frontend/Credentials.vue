@@ -5,7 +5,7 @@ import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
 
-const p=defineProps<{mode:'signIn'|'register'|'credentials'|'setup';invite?:InviteInfo}>()
+const p=defineProps<{mode:'signIn'|'register'|'signup'|'credentials'|'setup';invite?:InviteInfo}>()
 const emit=defineEmits<{done:[];busy:[value:boolean];prepare:[data:{login:string;password:string}]}>()
 const signup=p.mode==='register'
 const editing=p.mode==='credentials'
@@ -14,7 +14,7 @@ const login=ref(editing?account.value?.login||'':'')
 const password=ref(''), previous=ref(''), profile=ref(p.invite?.profile||'')
 const visible=ref(false), busy=ref(false), error=ref('')
 const challenge=ref(false),otp=ref('')
-const newPassword=editing||signup||p.mode==='setup'
+const newPassword=editing||signup||p.mode==='signup'||p.mode==='setup'
 const field=newPassword?'new-password':'current-password'
 const loginPattern='[\\p{L}\\p{N}][\\p{L}\\p{N}._\\-]{0,63}'
 const tooLong=(s:string)=>s.length>256&&[...s].length>256
@@ -35,7 +35,7 @@ async function submit(){
       const result=await api('register',{...data,token:inviteToken,profile:profile.value})
       location.replace(bookUrl(result.book))
     }else{
-      useSession(editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):
+      useSession(p.mode==='signup'?await api('signup',data):editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):
         await api('signIn',{...data,otp:otp.value||undefined}))
       password.value=previous.value=otp.value=''
       emit('done')
@@ -95,7 +95,7 @@ async function submit(){
     <small v-if="editing">После сохранения остальные сеансы этого аккаунта завершатся.</small>
     <Notice :error="error"/>
     <button type="submit" class="primary" :disabled="busy||longPassword||longPrevious">
-      {{busy?'Подожди…':mode==='setup'?'Настроить бюджет':signup?'Создать аккаунт и присоединиться':editing?'Сохранить логин и пароль':'Войти'}}
+      {{busy?'Подожди…':mode==='setup'?'Настроить бюджет':signup?'Создать аккаунт и присоединиться':p.mode==='signup'?'Создать аккаунт':editing?'Сохранить логин и пароль':'Войти'}}
     </button>
     <button v-if="challenge" type="button" class="link" :disabled="busy" @click="challenge=false;otp=password=error=''">Вернуться к логину и паролю</button>
   </form>

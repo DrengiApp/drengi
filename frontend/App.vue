@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {nextTick,ref,watch} from 'vue'
 import {account,api,asof,books,bootstrap,changes,dark,day,hidden,inviteToken,iso,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
-  local,replaced,setupZones,type Page,type Go,type Filters} from './model'
+  local,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
 import Setup from './Setup.vue'
+import TelegramReturn from './TelegramReturn.vue'
 import Books from './Books.vue'
 import People from './People.vue'
 import Settings from './Settings.vue'
@@ -115,7 +116,7 @@ async function exit(){
     await api('logout')
   }catch(e){problem.value=(e as Error).message}
 }
-bootstrap()
+if(!telegramCallback)bootstrap()
 </script>
 <template>
   <template v-if="!locked && !replaced && state">
@@ -187,7 +188,7 @@ bootstrap()
     </Modal>
     <People v-if="people" :go="go" @close="people=false"/>
     <Modal v-if="logout" title="Закрыть доступ?" @close="logout=false">
-      <p>Сеанс завершится во всех вкладках этого браузера. Для повторного входа {{account?.otp?'введи логин, пароль и одноразовый код.':local&&!account?.login?'открой личный файл Drengi.html.':'используй логин и пароль.'}}</p>
+      <p>Сеанс завершится во всех вкладках этого браузера. Для повторного входа {{local&&!account?.login?'открой личный файл Drengi.html':account?.telegram&&telegramLogin?'используй Telegram или логин и пароль':'используй логин и пароль'}}.{{account?.otp?' Также понадобится одноразовый код.':''}}</p>
       <p class="warn" v-if="problem">{{problem}}</p>
       <div class="flex wrap"><button class="soft" @click="logout=false">Остаться</button><button class="primary" @click="exit">Закрыть доступ</button></div>
     </Modal>
@@ -196,7 +197,7 @@ bootstrap()
     <section class="panel">
       <div class="between">
         <span class="brand"><img src="./mark.svg" alt="">Дреньги</span>
-        <button v-if="setupZones" class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark">
+        <button v-if="setupZones||telegramCallback" class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark">
           <Icon :name="dark?'sun':'moon'"/>
         </button>
       </div>
@@ -205,6 +206,7 @@ bootstrap()
         <p role="alert">Чтобы не записать старый черновик в новый бюджет, открой обновлённую версию.</p>
         <button class="primary" @click="reload">Перезагрузить страницу</button>
       </template>
+      <TelegramReturn v-else-if="telegramCallback" :callback="telegramCallback"/>
       <Setup v-else-if="setupZones"/>
       <Access v-else-if="locked||account && inviteToken!==null"/>
       <template v-else-if="account && (unavailable||!books.length)">

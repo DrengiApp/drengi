@@ -122,32 +122,35 @@ final readonly class Budgets
         return ['totals'=>(object)$totals];
     }
 
-    private function invitation(array $p): array
+    private function invitation(array $p, ?string $digest): array
     {
         $token = $p['token']??null;
         $error = 'Ссылка недействительна, истекла или уже использована. Попроси новую у администратора бюджета.';
-        Problem::check(is_string($token) && preg_match('/^[a-f0-9]{64}$/D',$token),$error,410);
-        $this->db->fetchOne("SELECT set_config('drengi.invite',?,false)",[hash('sha256',$token)]);
+        if ($digest===null) {
+            Problem::check(is_string($token) && preg_match('/^[a-f0-9]{64}$/D',$token),$error,410);
+            $digest = hash('sha256',$token);
+        }
+        $this->db->fetchOne("SELECT set_config('drengi.invite',?,false)",[$digest]);
         $invite = $this->db->fetchAssociative("SELECT book,name,target,profile,returning_member
             FROM invitation_info");
         Problem::check((bool)$invite,$error,410);
         return $invite;
     }
 
-    public function preview(array $p): array
+    public function preview(array $p, ?string $digest=null): array
     {
-        $invite = $this->invitation($p);
+        $invite = $this->invitation($p,$digest);
         $invite['assigned'] = $invite['target']!==null || $invite['returning_member'];
         unset($invite['target']);
         return $invite;
     }
 
-    public function join(array $p, Accounts $accounts, bool $register): array
+    public function join(array $p, Accounts $accounts, bool $register, ?string $digest=null): array
     {
-        $book = $this->invitation($p)['book'];
-        return Database::inBook($this->db,$book,function () use ($p,$accounts,$register,$book) {
+        $book = $this->invitation($p,$digest)['book'];
+        return Database::inBook($this->db,$book,function () use ($p,$accounts,$register,$book,$digest) {
             // Resolve the target again under the same lock as revocation, profile edits and import.
-            $invitation = $this->invitation($p);
+            $invitation = $this->invitation($p,$digest);
             Problem::check(!$register || !$invitation['returning_member'],'Войди в прежний аккаунт этого участника.',409);
             if ($register) $accounts->credentials($p,null);
             // Reactivating a former membership must take the same lock as inserting a new user_id.

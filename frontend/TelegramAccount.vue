@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import {ref} from 'vue'
+import {account,api,startTelegram,telegramLogin,useSession} from './model'
+import Icon from './Icon.vue'
+import Notice from './Notice.vue'
+import OtpField from './OtpField.vue'
+
+const emit=defineEmits<{done:[];credentials:[]}>()
+const busy=defineModel<boolean>('busy',{required:true})
+const password=ref(''),otp=ref(''),error=ref('')
+async function submit(){
+  if(busy.value)return
+  busy.value=true;error.value=''
+  try{
+    if(!account.value?.telegram)await startTelegram('link')
+    else{
+      useSession(await api('telegramUnlink',{currentPassword:password.value,otp:otp.value||undefined}))
+      emit('done')
+    }
+  }catch(e){error.value=(e as Error).message}
+  finally{password.value=otp.value='';busy.value=false}
+}
+</script>
+
+<template>
+  <p>Один вход для всех твоих бюджетов. Подключение не даёт боту доступа к операциям.</p>
+  <small v-if="!telegramLogin" class="warn">Владелец установки выключил вход через Telegram. Для входа используй логин и пароль.</small>
+  <template v-if="!account?.login">
+    <p>Сначала задай логин и пароль для своего аккаунта.</p>
+    <button class="primary" @click="emit('credentials')">Задать логин и пароль</button>
+  </template>
+  <form v-else class="stack" method="post" @submit.prevent="submit">
+    <template v-if="account.telegram">
+      <p>После отключения останется вход по логину <strong>{{account.login}}</strong> и паролю. Остальные сеансы завершатся.</p>
+      <input type="hidden" name="username" autocomplete="username" :value="account.login">
+      <label class="field">Текущий пароль
+        <input v-model="password" type="password" name="current-password" autocomplete="current-password" required>
+      </label>
+      <OtpField v-if="account.otp" v-model="otp"/>
+      <button class="danger" :disabled="busy">Отключить Telegram</button>
+    </template>
+    <template v-else-if="telegramLogin">
+      <p>Подтверди свой аккаунт в Telegram. После возвращения введи пароль Дренег{{account.otp?' и код приложения':''}}.</p>
+      <button class="primary" :disabled="busy"><Icon name="send"/>Подключить Telegram</button>
+    </template>
+    <Notice :error="error"/>
+  </form>
+</template>

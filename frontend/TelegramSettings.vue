@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId} from 'vue'
-import {api,Failure,local,type TelegramBot,type TelegramConfig} from './model'
+import {api,Failure,local,registration,telegramLogin,type TelegramBot,type TelegramConfig} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
@@ -12,7 +12,7 @@ const step=ref<'token'|'options'|'summary'|'remove'>(saved.value.bot?'summary':'
 const token=ref(''),secret=ref(''),error=ref(''),message=ref('')
 const copied=ref(-1)
 const bot=ref<TelegramBot|null>(saved.value.bot)
-const login=ref(!local),chat=ref(true)
+const login=ref(false),chat=ref(true)
 const keepSecret=computed(()=>saved.value.login && saved.value.bot?.id===bot.value?.id)
 const id=useId(), heading=ref<HTMLElement>()
 const origin=location.origin
@@ -53,7 +53,7 @@ async function submit(){
     if(step.value==='remove'){
       saved.value=await api('telegramRemove',{version})
       bot.value=null
-      login.value=!local;chat.value=true
+      login.value=false;chat.value=true
       show('token','Настройки Telegram удалены')
     }else if(step.value==='options'){
       saved.value=await api('telegramSave',{version,botId:bot.value!.id,token:token.value||undefined,
@@ -68,6 +68,8 @@ async function submit(){
         show('options')
       }else message.value='Токен действителен'
     }
+    telegramLogin.value=saved.value.enabled
+    registration.value=saved.value.registration
   }catch(e){
     if(e instanceof Failure && e.status===403)emit('expired')
     else error.value=(e as Error).message
@@ -91,6 +93,7 @@ async function submit(){
     </template>
     <template v-else-if="step==='remove'">
       <h3 ref="heading" tabindex="-1">Удалить настройки @{{saved.bot?.username}}?</h3>
+      <p v-if="saved.enabled" class="warn">Вход через Telegram перестанет работать для всех. Предупреди участников, чтобы они сохранили свои логины и пароли.</p>
       <p>Дреньги удалят сохранённые секреты этой установки. Сам бот останется в Telegram.
         Отозвать токен можно в BotFather.</p>
     </template>
@@ -103,6 +106,7 @@ async function submit(){
         </div>
       </div>
       <template v-if="step==='summary'">
+        <small v-if="saved.login && !saved.enabled" class="warn">Для включения входа после обновления открой «Изменить настройки» и сохрани их заново.</small>
         <div class="between"><span>Токен бота</span><strong class="mint">Сохранён</strong></div>
         <div class="between"><span>Client Secret</span><strong :class="{mint:saved.login}">{{saved.login?'Сохранён':'Не задан'}}</strong></div>
         <div class="between"><span>Назначение</span><strong>{{saved.login?(saved.chat?'Вход и чат':'Вход'):'Чат'}}</strong></div>
@@ -114,7 +118,9 @@ async function submit(){
           <label class="inline"><input name="chat" type="checkbox" v-model="chat" @change="error=''">Работа с бюджетами в личном чате</label>
           <label class="inline"><input name="login" type="checkbox" v-model="login" @change="secret=error=''">Вход через Telegram</label>
         </fieldset>
+        <small v-if="saved.enabled && (!login || saved.bot?.id!==bot.id)" class="warn">Проверь, что у участников сохранены логины и пароли. Текущие попытки входа прервутся. Привязки останутся.</small>
         <template v-if="login">
+          <small>В разделе Advanced оставь алгоритм RS256. Client Secret проверяется при входе.</small>
           <p>В <a class="mint" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> выбери этого бота и открой <strong lang="en">Login Widget</strong>.
             Сверь Client ID и добавь оба адреса в <strong lang="en">Allowed URLs</strong>.</p>
           <div class="urls">
@@ -140,7 +146,7 @@ async function submit(){
         <small v-else-if="keepSecret" class="negative">При сохранении Client Secret будет удалён.</small>
       </template>
     </template>
-    <small v-if="step!=='remove'">Дреньги пока проверяют только токен. Вход через Telegram и команды в чате ещё недоступны.</small>
+    <small v-if="step!=='remove'">Проверка токена подтверждает только данные бота. Команды в чате пока недоступны.</small>
     <small class="mint" role="status">{{message}}</small>
     <Notice :error="error"/>
     <button v-if="step==='remove'" type="button" class="soft" :disabled="busy" @click="show('summary')">Отмена</button>

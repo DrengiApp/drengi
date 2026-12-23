@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,prefs,requestKey,state,toast,unitOptions,type Go} from './model'
+import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import BookLogin from './BookLogin.vue'
@@ -14,13 +14,14 @@ import Notice from './Notice.vue'
 import People from './People.vue'
 import Picker from './Picker.vue'
 import Sessions from './Sessions.vue'
+import TelegramAccount from './TelegramAccount.vue'
 import TwoFactor from './TwoFactor.vue'
 
 defineProps<{go:Go}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
-  installation:'Сведения об установке',telegram:'Telegram-бот'}
+  linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>('menu'), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
@@ -34,7 +35,7 @@ function back(){
 }
 watch(admin,ok=>{if(!ok && screen.value==='properties')back()})
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
-watch(management,ok=>{if(!ok && (screen.value==='installation'||screen.value==='telegram'))back()})
+watch(management,ok=>{if(!ok && (screen.value==='installation'||screen.value==='telegram'||screen.value==='registration'))back()})
 function properties(){
   const {book,viewer}=state.value!
   previous=name.value=book.name
@@ -64,8 +65,8 @@ async function save(){
 <template>
   <People v-if="screen==='profile'||screen==='people'" :self="screen==='profile'" :go="go" :back="back" @close="emit('close')"/>
   <Archive v-else-if="screen==='archive'" :to-settings="back" @close="emit('close')"/>
-  <InstallationPanel v-else-if="management && (screen==='installation'||screen==='telegram')"
-    :title="titles[screen]" :telegram="screen==='telegram'" :back="back" @close="emit('close')"/>
+  <InstallationPanel v-else-if="management && (screen==='installation'||screen==='telegram'||screen==='registration')"
+    :title="titles[screen]" :screen="screen" :back="back" @close="emit('close')"/>
   <Modal v-else :key="screen" :class="{'settings-menu':screen==='menu'}" :title="titles[screen]" :back="screen!=='menu'?back:undefined" :busy="busy" @close="emit('close')">
     <template v-if="screen==='menu'">
       <section class="settings-group">
@@ -73,6 +74,9 @@ async function save(){
         <small v-if="account?.passwordReset" class="warn" role="alert">Пароль сброшен. Кто-то 30 раз подряд ввёл верный пароль и неверный код. Этот сеанс остаётся открытым. За новым паролем обратись к администратору установки.</small>
         <button :autofocus="last==='account'" @click="screen='account'">
           <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><Icon name="next" :size="16"/>
+        </button>
+        <button v-if="telegramLogin||account?.telegram" :aria-label="titles.linking" :autofocus="last==='linking'" @click="screen='linking'">
+          <Icon name="send"/><span>{{titles.linking}}</span><small v-if="account?.telegram" class="mint">Подключён</small><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="titles.otp" aria-describedby="otp-status" :autofocus="last==='otp'" @click="screen='otp'">
           <Icon name="shield"/><span>{{titles.otp}}</span>
@@ -113,11 +117,14 @@ async function save(){
       <section v-if="account?.installationOwner" class="settings-group">
         <h3>Управление установкой</h3>
         <button v-if="!account.otp" @click="screen='otp'">
-          <Icon name="lock"/><span>Настроить двухфакторную защиту<small>Нужна для доступа к статистике и настройкам Telegram</small></span><Icon name="next" :size="16"/>
+          <Icon name="lock"/><span>Настроить двухфакторную защиту<small>Нужна для управления установкой</small></span><Icon name="next" :size="16"/>
         </button>
         <template v-else>
           <button :autofocus="last==='installation'" @click="screen='installation'">
             <Icon name="server"/><span>{{titles.installation}}</span><Icon name="next" :size="16"/>
+          </button>
+          <button :autofocus="last==='registration'" @click="screen='registration'">
+            <Icon name="people"/><span>{{titles.registration}}</span><Icon name="next" :size="16"/>
           </button>
           <button :autofocus="last==='telegram'" @click="screen='telegram'">
             <Icon name="send"/><span>{{titles.telegram}}</span><Icon name="next" :size="16"/>
@@ -131,6 +138,7 @@ async function save(){
       <small v-if="local && account?.launcher && !account.otp">Твой личный файл Drengi.html продолжит открывать этот аккаунт. Не пересылай файл.</small>
       <Credentials mode="credentials" @busy="busy=$event" @done="back();toast('Логин и пароль сохранены')"/>
     </template>
+    <TelegramAccount v-else-if="screen==='linking'" v-model:busy="busy" @done="back();toast('Telegram отключён')" @credentials="screen='account'"/>
     <TwoFactor v-else-if="screen==='otp'" v-model:busy="busy" @done="back" @credentials="screen='account'"/>
     <Sessions v-else-if="screen==='sessions'" v-model:busy="busy"/>
     <ApiKeys v-else-if="screen==='keys'"/>

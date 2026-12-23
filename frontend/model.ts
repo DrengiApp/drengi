@@ -37,12 +37,15 @@ export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;in
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
-export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean}
+export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
 export type TelegramBot = {id:string;username:string;name:string}
-export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean}
-type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
+type Registration = 'invite'|'telegram'|'open'
+export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;enabled:boolean;registration:Registration}
+export const telegramLogin=ref(false)
+export const registration=ref<Registration>('invite')
+type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   scope:'identity'|'catalog'|'balances'|'ledger'
@@ -63,6 +66,8 @@ export const local = location.protocol==='http:' && location.hostname==='127.0.0
 export const setupZones = shallowRef<string[]>()
 export const currencyList=[{id:'eur',name:'€',keywords:'EUR'},{id:'usd',name:'$',keywords:'USD'},{id:'rub',name:'₽',keywords:'RUB'},
   {id:'btc',name:'₿',keywords:'BTC'},{id:'eurmtl',name:'EURMTL'}]
+export const telegramCallback=location.pathname==='/auth/telegram'?new URLSearchParams(location.search):null
+if(telegramCallback)history.replaceState(null,'','/')
 export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invite')
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
@@ -336,6 +341,10 @@ export type ActiveSession = {id:string;created:number;expires:number;current:boo
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
+  signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
+  telegramStart:{url:string}
+  telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;canCreate:boolean;otp:boolean;name:string;login:string|null}
+  telegramComplete:{ok:true;book?:string;backup?:{login:string;password:string}}
   installationStats:InstallationStats&{remainingMs:number}
   telegramSettings:TelegramConfig&{remainingMs:number}; telegramCheck:{bot:TelegramBot}; telegramSave:TelegramConfig; telegramRemove:TelegramConfig
   otpSetup:{qr:string;secret:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
@@ -398,6 +407,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
+    'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete',
     'sessions','revokeSession','installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData
@@ -466,7 +476,17 @@ export function requestKey() {
     return {...data,request:key}
   }
 }
+export async function startTelegram(intent:'login'|'link'|'recover'){
+  const {url}=await api('telegramStart',{intent,token:intent==='login'?inviteToken:undefined})
+  try{
+    const section=Object.hasOwn(pages,location.hash.slice(1))?location.hash:''
+    sessionStorage.setItem('drengi:telegramReturn',(requested||'')+section)
+  }catch{ /* Storage is optional. */ }
+  location.assign(url)
+}
 export function useSession(info:Overview){
+  if(info.registration)registration.value=info.registration
+  if(info.telegramLogin!==undefined)telegramLogin.value=info.telegramLogin
   setupZones.value=info.setup ? info.zones : undefined
   if(!info.user){lock();return}
   account.value=info.user

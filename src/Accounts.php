@@ -24,7 +24,7 @@ final class Accounts
 
     public function current(array $p, bool $optional=false): ?array
     {
-        $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme,u.otp_secret IS NOT NULL AS otp,
+        $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme,u.telegram_sub IS NOT NULL AS telegram,u.otp_secret IS NOT NULL AS otp,
             cardinality(u.otp_recovery) AS "recoveryLeft", u.password_hash IS NOT DISTINCT FROM ? AS "passwordReset"
             FROM app_users u JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',
             [self::DISABLED_PASSWORD,$this->digest]);
@@ -147,7 +147,7 @@ final class Accounts
         return $out;
     }
 
-    public function signIn(array $p, ?array $current): void
+    public function signIn(array $p, ?array $current, bool $allowRecovery=true): void
     {
         $login = self::login($p);
         Problem::check(!$current || $current['login']===$login,
@@ -158,8 +158,52 @@ final class Accounts
         $active = $user && $user['password_hash']!==self::DISABLED_PASSWORD;
         if (!$active) password_hash($password,PASSWORD_ARGON2ID);
         Problem::check($active && password_verify($password,$user['password_hash']),'Неверный логин или пароль.',401);
-        $factor = $this->finishVerification($user,$p,true);
+        $factor = $this->finishVerification($user,$p,$allowRecovery);
         if (!$current || $factor!==null) $this->start($user['id'],$factor);
+    }
+
+    public function telegramSignIn(string $subject, string $version, array $p, bool $recover): void
+    {
+        $row = $this->db->fetchAssociative('SELECT id,login,otp_secret,otp_step,launcher,password_hash,
+            EXISTS(SELECT FROM server_setup WHERE owner_id=u.id) AS owner
+            FROM app_users u WHERE telegram_sub=? AND auth_version=? AND NOT service FOR UPDATE',[$subject,$version]);
+        Problem::check((bool)$row,'Привязка Telegram изменилась. Начни вход заново.',409);
+        if ($row['password_hash']===self::DISABLED_PASSWORD) throw new Problem(self::RESET_MESSAGE,403);
+        if ($recover) {
+            Problem::check(!$row['launcher'] && !$row['owner'] && $row['otp_secret']!==null,
+                'Для восстановления нужен ранее подключённый код из приложения. Владельцу доступна только консоль.',403);
+            $password = self::newPassword($p['password']??null);
+            $this->reservePasswordCheck();
+        }
+        try {
+            $this->finishVerification($row,$p,!$recover);
+        } catch (OtpFailure $failure) {
+            // The password was not presented. Only the rate limit applies to this attempt.
+            throw $failure->reason;
+        }
+        if ($recover) {
+            $this->db->executeStatement('UPDATE app_users SET password_hash=? WHERE id=?',
+                [password_hash($password,PASSWORD_ARGON2ID),$row['id']]);
+            $this->db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$row['id']]);
+        }
+        // Never grant the password-confirmed ten-minute window on a federated login.
+        $this->start($row['id']);
+    }
+
+    public function setTelegram(?string $subject, ?array $confirmation): void
+    {
+        // A newly created account or a just-completed password sign-in already proved control.
+        $row = $confirmation===null ? $this->current([]) : $this->confirm($confirmation);
+        Problem::check($row['login']!==null,'Сначала задай логин и пароль.',403);
+        try {
+            $changed = $this->db->executeStatement('UPDATE app_users SET telegram_sub=? WHERE id=? AND NOT service
+                AND (telegram_sub IS NULL)=(?::text IS NOT NULL)',[$subject,$row['id'],$subject]);
+        } catch (UniqueConstraintViolationException) {
+            throw new Problem('Этот Telegram уже подключён к другому аккаунту.',409);
+        }
+        Problem::check($changed===1,'Привязка уже менялась. Сначала проверь настройки аккаунта.',409);
+        $this->db->executeStatement('DELETE FROM sessions WHERE user_id=? AND digest<>?',[$row['id'],$this->digest]);
+        if ($confirmation!==null) $this->start($row['id']);
     }
 
     private function finishVerification(array $row, array $p, bool $allowRecovery): ?string
@@ -266,7 +310,7 @@ final class Accounts
         $this->db->executeStatement('UPDATE app_users SET theme=? WHERE id=?',[$p['theme'],$user['id']]);
     }
 
-    // Registration is reachable only when accepting an invitation or claiming an empty server.
+    // The caller must enforce the installation policy, invitation or initial setup code.
     public function credentials(array $p, ?array $user): void
     {
         $login = self::login($p);

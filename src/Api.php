@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drengi;
 
 use Doctrine\DBAL\Connection;
-use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, Response};
+use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Request, Response};
 
 final class Api
 {
@@ -119,6 +119,35 @@ final class Api
         return hash_hmac('sha256',$purpose.':'.$this->digest($request),$key);
     }
 
+    public function telegram(Request $request): Response
+    {
+        if (!$this->validHost($request)) return new Response('',403);
+        // Load the app first. Only the subsequent same-origin POST sees Strict cookies.
+        return new Response(file_get_contents(dirname(__DIR__).'/public/build/index.html'));
+    }
+
+    private function telegramLogin(Request $request, string $action, #[\SensitiveParameter] array $p,
+        Connection $db, Accounts $accounts, Budgets $budgets): Response
+    {
+        [$client,$version] = (new TelegramSettings($db,Installation::secretKey('telegram')))->client($this->origin());
+        $telegram = new TelegramLogin($db,$accounts,$budgets,$client,$version);
+        $cookie = $this->cookie().'_telegram';
+        $secure = (bool)getenv('DRENGI_ORIGIN');
+        $start = $action==='telegramStart';
+        $verifier = $start ? bin2hex(random_bytes(32)) : $request->cookies->getString($cookie);
+        $out = match ($action) {
+            'telegramStart'=>$telegram->begin($p,$verifier),
+            'telegramExchange'=>$telegram->exchange($p,$verifier),
+            'telegramComplete'=>$telegram->complete($p,$verifier),
+        };
+        $response = $accounts->cookie(new JsonResponse($out),$this->cookie());
+        if ($start || $action==='telegramComplete') {
+            $response->headers->setCookie(Cookie::create($cookie,$start?$verifier:null,$start?time()+600:1,
+                $secure?'/':'/api',null,$secure,true,false,'strict'));
+        }
+        return $response;
+    }
+
     public function call(Request $request, string $action): Response
     {
         try {
@@ -139,13 +168,34 @@ final class Api
             $accounts = new Accounts($db,$key,$ip);
             $budgets = new Budgets($db);
             if ($action==='inviteInfo') return new JsonResponse($budgets->preview($p));
-            $user = $accounts->current($p,in_array($action,['session','signIn','register','setup'],true));
+            if (in_array($action,['telegramStart','telegramExchange','telegramComplete'],true)) {
+                Problem::check(!$server || !(new Installation($db))->pending(),'Сначала настрой установку.',403);
+                return $this->telegramLogin($request,$action,$p,$db,$accounts,$budgets);
+            }
+            $user = $accounts->current($p,in_array($action,['session','signIn','register','signup','setup'],true));
             if ($action==='session') {
                 $out = $user ? $accounts->overview() : ['user'=>null,'books'=>[]];
                 if ($server && !$user && (new Installation($db))->pending()) {
                     $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
                 }
+                $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin" FROM login_options');
                 return new JsonResponse($out);
+            }
+            if ($action==='signup') {
+                Problem::check(!$user && (!$server || !(new Installation($db))->pending()),'Регистрация недоступна.',403);
+                $accounts->limit(null);
+                $db->transactional(function () use ($db,$accounts,$p) {
+                    Problem::check($db->fetchOne('SELECT registration FROM login_options')==='open',
+                        'Свободная регистрация с паролем закрыта.',403);
+                    $accounts->credentials($p,null);
+                });
+                return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
+            }
+            if ($action==='telegramUnlink') {
+                Problem::check(isset($p['identity']) && $user['telegram'],'Telegram не подключён.',409);
+                $accounts->limit($user);
+                $accounts->withPasswordVerification(fn()=>$accounts->setTelegram(null,$p));
+                return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }
             if ($action==='setup') {
                 Problem::check($server && !$user,'Первичная настройка недоступна.',410);
@@ -176,7 +226,7 @@ final class Api
                 $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            if (in_array($action,['installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
+            if (in_array($action,['installationStats','registrationSave','telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
             }
             if ($action==='credentials') {
