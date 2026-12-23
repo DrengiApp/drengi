@@ -8,12 +8,19 @@ assert.equal(DRENGI_PORT,'43188')
 const base='http://127.0.0.1:43188/'
 const file=pathToFileURL(DRENGI_HOME+'/Drengi.html').href
 
-async function mobileEntry(browser,storageState){
+async function mobileEntry(browser,storageState,startUrl){
   const viewport={width:384,height:760}
   const phone=await browser.newPage({storageState,viewport,hasTouch:true,isMobile:true,locale:'ru-RU',timezoneId:'Europe/Berlin'})
   phone.setDefaultTimeout(6000)
   await phone.clock.install({time:new Date('2026-12-22T22:59:45Z')})
-  await phone.goto(base)
+  await phone.goto(base+'?book=personal#journal')
+  const current=phone.locator('.dock [aria-current=page]')
+  await current.filter({hasText:'Журнал'}).waitFor()
+  // Brave makes the running window visible again without navigating to start_url.
+  await phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  assert.equal(await current.innerText(),'Журнал')
+  await phone.goto(startUrl)
+  await current.filter({hasText:'Ввод'}).waitFor()
   const amount=phone.getByLabel('Сумма',{exact:true}).first()
   await amount.tap()
   await amount.fill('12,50')
@@ -52,7 +59,7 @@ async function mobileEntry(browser,storageState){
   assert.equal(await phone.getByLabel('Дата операции',{exact:true}).inputValue(),'2026-12-22')
   assert.equal(await phone.getByLabel('Время',{exact:true}).inputValue(),'23:59')
   await phone.close()
-  console.log('OK touch entry, keyboard resize, picker autofocus and dismissal')
+  console.log('OK startup, resume, touch entry, keyboard resize, picker autofocus and dismissal')
 }
 
 async function test(browser) {
@@ -118,7 +125,9 @@ async function test(browser) {
     const t=await r.json()
     return t.book.movements===9&&t.objects.some(o=>o.id==='cash')&&!t.objects.some(o=>o.id==='secret')
   }),true,'Refusing to exercise writes outside synthetic fixture')
-  await mobileEntry(browser,await ctx.storageState())
+  const startUrl=new URL((await manifest.json()).start_url,manifest.url())
+  assert.equal(startUrl.origin,new URL(base).origin)
+  await mobileEntry(browser,await ctx.storageState(),startUrl.href)
   assert.equal(await pg.evaluate(()=>document.cookie),'')
   const sections=['Отчёты','Журнал операций','Выписка']
   assert.deepEqual((await pg.locator('.rail nav button').allTextContents()).slice(1,4),sections)
