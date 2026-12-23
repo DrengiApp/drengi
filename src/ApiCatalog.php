@@ -10,9 +10,40 @@ final class ApiCatalog
 {
     public const ITEMS = ['accounts'=>'account','categories'=>'category','sources'=>'source','assets'=>'asset','tags'=>'tag'];
 
-    public static function command(Connection $db, Reports $read, array $data): array
+    public static function etag(string $key, string $resource, string $id, int $version): string
+    {
+        return '"'.hash('sha256',json_encode([$key,$resource,$id,$version],JSON_THROW_ON_ERROR)).'"';
+    }
+
+    private static function item(Connection $db, string $kind, string $id): array
+    {
+        $row = $kind==='asset'
+            ? $db->fetchAssociative('SELECT name,code,crypto,scale,hidden,main,auto_rate FROM assets WHERE id=?',[$id])
+            : $db->fetchAssociative('SELECT kind,name FROM objects WHERE id=?',[$id]);
+        Problem::check($row && ($kind==='asset' || $row['kind']===$kind || ($kind==='account' && $row['kind']==='folder')),
+            'Элемент справочника не найден.',404);
+        return $row;
+    }
+
+    public static function merge(Connection $db, string $resource, string $id, mixed $targetId): array
+    {
+        Problem::check(is_string($targetId) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$targetId),'Укажи targetId.');
+        $kind = substr($resource,0,-5); // accountMerge, categoryMerge, ...
+        $field = self::item($db,$kind,$id)['kind']??'asset';
+        $target = self::item($db,$kind,$targetId)['kind']??'asset';
+        Problem::check($field===$target,'Счета можно объединять со счетами, а папки с папками.');
+        return ['field'=>$field,'merge'=>$id,'value'=>$targetId];
+    }
+
+    public static function command(Connection $db, Reports $read, array $data, string $key): array
     {
         ['resource'=>$resource,'id'=>$id,'fields'=>$fields] = $data;
+        if (str_ends_with($resource,'Merge')) {
+            Problem::check(!array_diff(array_keys($fields),['targetId','previewToken'])
+                && is_string($fields['previewToken']??null) && preg_match('/^[a-f0-9]{64}$/D',$fields['previewToken']),
+                'Передай targetId и previewToken из предпросмотра объединения.');
+            return ['bulk',self::merge($db,$resource,$id,$fields['targetId']??null)+['token'=>$fields['previewToken']]];
+        }
         $create = $id===null;
         $kind = $create ? self::ITEMS[$resource] : $resource;
         if ($create && $kind==='account') {
@@ -20,13 +51,16 @@ final class ApiCatalog
             Problem::check(in_array($kind,['account','folder'],true),'Выбери счёт или папку.');
         }
         if (!$create) {
-            $row = $kind==='asset'
-                ? $db->fetchAssociative('SELECT name,code,crypto,scale,hidden,main,auto_rate FROM assets WHERE id=?',[$id])
-                : $db->fetchAssociative('SELECT kind,name FROM objects WHERE id=?',[$id]);
-            Problem::check($row && ($kind==='asset' || $row['kind']===$kind || ($kind==='account' && $row['kind']==='folder')),
-                'Элемент справочника не найден.',404);
+            $row = self::item($db,$kind,$id);
             $kind = $row['kind']??'asset';
-            if ($read->catalogVersion()!==$data['version']) {
+            $revision = $read->catalogVersion();
+            if (isset($data['ifMatch'])) {
+                if (!hash_equals(self::etag($key,$resource,$id,$revision),$data['ifMatch'])) {
+                    throw new Problem('Перечитай элемент перед удалением.',412,['code'=>'version_conflict']);
+                }
+                return ['remove',compact('kind','id','revision')];
+            }
+            if ($revision!==$data['version']) {
                 throw new Problem('Справочники изменились. Перечитай данные перед правкой.',409,['code'=>'version_conflict']);
             }
         }

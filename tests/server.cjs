@@ -149,6 +149,7 @@ async function main(){
     await page.getByRole('checkbox',{name:'Редактировать операции'}).check()
     await page.getByRole('checkbox',{name:'Добавлять элементы справочников'}).check()
     await page.getByRole('checkbox',{name:'Редактировать элементы справочников'}).check()
+    await page.getByRole('checkbox',{name:'Удалять элементы справочников'}).check()
     assert.ok(await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)))
     await click('Создать ключ')
     await page.getByRole('heading',{name:'Ключ создан'}).waitFor()
@@ -159,15 +160,19 @@ async function main(){
       const spec=await (await fetch(root.links.openapi,{credentials:'omit'})).json()
       if(new URL(root.links.budget).origin!==location.origin)throw new Error('Unexpected API origin')
       const data=await (await fetch(root.links.budget,options)).json()
-      async function change({method,href},payload,status){
+      async function change({method,href,ifMatch},payload,status){
         if(new URL(href).origin!==location.origin)throw new Error('Unexpected write origin')
         const response=await fetch(href,{...options,method,body:JSON.stringify(payload),
-          headers:{...options.headers,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()}})
+          headers:{...options.headers,'Idempotency-Key':crypto.randomUUID(),
+            ...(ifMatch?{'If-Match':ifMatch}:{'Content-Type':'application/json'})}})
         if(response.status!==status)throw new Error(method+' returned '+response.status)
         const receipt=await response.json()
-        const url=receipt.links.resource||receipt.links.transaction
+        if(method==='DELETE')return receipt.action
+        const url=receipt.links.resource||receipt.links.transaction||receipt.links.target
         if(new URL(url).origin!==location.origin)throw new Error('Unexpected resource origin')
-        return (await fetch(url,options)).json()
+        const res=await fetch(url,options), item=await res.json()
+        if(item.actions?.delete&&item.actions.delete.ifMatch!==res.headers.get('etag'))throw new Error('Missing ETag')
+        return item
       }
       const tag=await change(data.actions.createTag,{name:'Проверка'},201)
       const renamed=await change(tag.actions.update,{expectedVersion:tag.version,name:'Поездка'},200)
@@ -176,12 +181,21 @@ async function main(){
         tagIds:[tag.id],accountId:'cash',amount:'1.20',occurredAt:'2025-10-26T02:30:00+02:00'}]},201)
       const updated=await change(tx.actions.update,{expectedVersion:tx.version,
         lines:[{id:tx.lines[0].id,occurredAt:'2025-10-26T02:30:00+01:00'}]},200)
+      const unused=await change(data.actions.createTag,{name:'Свободный'},201)
+      const deleted=await change(unused.actions.delete,undefined,200)
+      const target=await change(data.actions.createTag,{name:'Отпуск'},201)
+      const preview=new URL(renamed.links.mergePreview)
+      if(preview.origin!==location.origin)throw new Error('Unexpected preview origin')
+      preview.searchParams.set('targetId',target.id)
+      const plan=await (await fetch(preview,options)).json()
+      const kept=await change(plan.actions.merge,{targetId:target.id,previewToken:plan.previewToken},200)
+      const moved=await (await fetch(tx.links.self,options)).json()
       return [root.links.budget,root.role,root.key.scope,data.name,data.member.name,data.key.name,data.timezone,
         renamed.name,updated.lines[0].tagIds[0]===tag.id,tx.lines[0].occurredAt,updated.lines[0].occurredAt,
-        updated.lines[0].minor,Object.keys(updated.actions),spec]
+        updated.lines[0].minor,Object.keys(updated.actions),deleted,kept.name,moved.lines[0].tagIds[0]===target.id,spec]
     })
     assert.deepEqual(result,[endpoint,'admin','ledger','Семья','Автор','Проверка HTTPS','Europe/Berlin',
-      'Поездка',true,'2025-10-26T00:30:00Z','2025-10-26T01:30:00Z','120',['update'],
+      'Поездка',true,'2025-10-26T00:30:00Z','2025-10-26T01:30:00Z','120',['update'],'delete','Отпуск',true,
       JSON.parse(fs.readFileSync('contracts/openapi.json','utf8'))])
     await click('Готово')
     await page.getByText('Проверка HTTPS',{exact:true}).waitFor()
@@ -214,9 +228,9 @@ async function main(){
     run('docker',[...postgres,'createdb','restore_test'])
     run('docker',[...postgres,'pg_restore','--exit-on-error','-d','restore_test'],true,fs.readFileSync(dir+'/ledger.dump'))
     assert.equal(sql(verify,'restore_test'),expected)
-    const saved="SELECT count(*) FROM history h JOIN api_keys k ON h.api_key_id=k.id WHERE k.writes=ARRAY['create','update'] AND k.catalog_writes=ARRAY['create','update']"
-    assert.equal(sql(saved),'4')
-    assert.equal(sql(saved,'restore_test'),'4')
+    const saved="SELECT count(*) FROM history h JOIN api_keys k ON h.api_key_id=k.id WHERE k.writes=ARRAY['create','update'] AND k.catalog_writes=ARRAY['create','update','delete']"
+    assert.equal(sql(saved),'9')
+    assert.equal(sql(saved,'restore_test'),'9')
     assert.equal(sql('SELECT count(*) FROM sessions','restore_test'),'0')
     const restored=run('env',['DRENGI_HOME='+dir,'DRENGI_IMAGE='+image,'docker',
       ...compose,'run','-T','--rm','--no-deps','--user','999:999','-e','DRENGI_ORIGIN='+origin,'-e','DRENGI_DATABASE=restore_test',

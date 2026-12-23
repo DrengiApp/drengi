@@ -74,9 +74,18 @@ async function apiKeys(owner,bob,home,member){
   assert.ok(await bob.getByRole('radio',{name:'Справочники без остатков'}).isChecked())
   const createRight=bob.getByRole('checkbox',{name:'Создавать операции'})
   assert.ok(!await createRight.isChecked())
-  assert.equal(await catalogRights.getByRole('checkbox').count(),2)
-  await catalogRights.getByRole('checkbox',{name:'Добавлять элементы справочников'}).check()
+  assert.equal(await catalogRights.getByRole('checkbox').count(),3)
+  const add=catalogRights.getByRole('checkbox',{name:'Добавлять элементы справочников'})
+  const remove=catalogRights.getByRole('checkbox',{name:'Удалять элементы справочников'})
+  const merge=catalogRights.getByText(/вместе разрешают объединять/)
+  await add.check()
   await catalogRights.getByRole('checkbox',{name:'Редактировать элементы справочников'}).check()
+  assert.equal(await merge.count(),0)
+  await remove.check()
+  await merge.first().waitFor()
+  await add.uncheck()
+  assert.equal(await merge.count(),0)
+  await add.check()
   assert.ok(!await createRight.isChecked())
   await createRight.check()
   await bob.getByRole('radio',{name:'Справочники без остатков'}).focus()
@@ -117,7 +126,8 @@ async function apiKeys(owner,bob,home,member){
     ['ledger',['create','create']],['ledger',['admin']],['ledger','create'],['ledger',[{}]]]){
     await api(bob,'createApiKey',{...member,owner:member.member,name:'Тест',scope,writes},422)
   }
-  for(const [scope,catalogWrites] of [['identity',['create']],['identity',['update']],['catalog',['void']],
+  for(const [scope,catalogWrites] of [['identity',['create']],['identity',['update']],['identity',['delete']],
+    ['catalog',['void']],['catalog',['merge']],['ledger',['delete','delete']],
     ['balances',['update','update']],['ledger','create'],['ledger',['admin']],['ledger',[null]]]){
     await api(bob,'createApiKey',{...member,owner:member.member,name:'Тест',scope,catalogWrites},422)
   }
@@ -172,7 +182,8 @@ async function apiKeys(owner,bob,home,member){
   await click(owner.getByRole('region',{name:'Сканер чеков'}),'Создать ключ')
   assert.ok(await owner.getByRole('radio',{name:'Только проверка подключения'}).isChecked())
   await owner.getByRole('radio',{name:'Справочники без остатков'}).check()
-  await owner.getByRole('checkbox',{name:'Редактировать элементы справочников'}).check()
+  await owner.getByRole('checkbox',{name:'Добавлять элементы справочников'}).check()
+  await owner.getByRole('checkbox',{name:'Удалять элементы справочников'}).check()
   await fill(owner,'Название ключа','Планшет')
   await click(owner,'Создать ключ')
   await wait(owner,'Ключ создан')
@@ -181,9 +192,9 @@ async function apiKeys(owner,bob,home,member){
   await wait(owner,'Планшет')
   const catalogKey=await checkKey(home.book,second)
   assert.equal(catalogKey.member.id,target)
-  assert.deepEqual(catalogKey.permissions,['budget:read','catalog:read','catalog:update'])
-  assert.deepEqual((await api(owner,'apiKeys',home)).keys.find(k=>k.id===catalogKey.key.id).catalogWrites,['update'])
-  await wait(owner,'Справочники — редактировать')
+  assert.deepEqual(catalogKey.permissions,['budget:read','catalog:read','catalog:create','catalog:delete'])
+  assert.deepEqual((await api(owner,'apiKeys',home)).keys.find(k=>k.id===catalogKey.key.id).catalogWrites,['create','delete'])
+  await wait(owner,'Справочники — добавлять, удалять, объединять')
   await click(owner.locator('.identity').filter({hasText:'Телефон'}),'Отозвать')
   assert.ok(await button(owner,'Отмена').evaluate(el=>el===document.activeElement))
   await click(owner,'Отмена')

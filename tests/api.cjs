@@ -21,7 +21,9 @@ module.exports=async function testApi(base,member,token,browser,owner){
     assert.ok(!body.includes(token)&&!body.includes(member.access)&&!body.includes(member.generation))
     if(url===root&&status===200)assert.ok(body.includes('Вася')&&body.includes(root))
     if(status===200&&url.startsWith(root))record('GET',url)
-    return JSON.parse(body)
+    const parsed=JSON.parse(body)
+    if(parsed.actions?.delete)assert.equal(response.headers.get('etag'),parsed.actions.delete.ifMatch)
+    return parsed
   }
   for(const url of [base+'api',base+'api/',root,root+'/']){
     assert.equal((await get(url,401,{})).error.code,'invalid_token')
@@ -145,7 +147,8 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   async function send(key,action,data,status=200,request=randomUUID(),extra={}){
     assert.equal(new URL(action.href).origin,new URL(base).origin)
     const res=await fetch(action.href,{method:action.method,redirect:'manual',
-      headers:{...headers(key),'Content-Type':'application/json','Idempotency-Key':request,...extra},
+      headers:{...headers(key),...(data===undefined?{}:{'Content-Type':'application/json'}),
+        'Idempotency-Key':request,...(action.ifMatch?{'If-Match':action.ifMatch}:{}),...extra},
       body:typeof data==='string'?data:JSON.stringify(data)})
     const body=await res.json()
     assert.ok([status].flat().includes(res.status),action.method+' '+new URL(action.href).pathname+' '+res.status+' '+(body.error?.message||''))
@@ -423,9 +426,190 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
   assert.equal((await read(edit,item.links.self)).name,'Каникулы')
   assert.ok((await send(add,actions.createTag,{hidden:false,name:tag.name},201,key)).replayed)
   assert.equal((await read(add,created.links.self)).version,created.version)
+  await removals({read,send,browser,editor,member,links,token,create,payload,add,edit,actions})
   await owner('revokeApiKey',{id:add.id})
   await browser('revokeApiKey',{id:edit.id})
   await send(add,actions.createTag,tag,401)
   await modify(current,{hidden:true},401)
   console.log('OK v1 independent catalog permissions, five catalogs, instruments, shared revisions, history and retries')
+}
+
+async function removals({read,send,browser,editor,member,links,token,create,payload,add,edit,actions}){
+  const grant=(name,...catalogWrites)=>browser('createApiKey',{owner:member.member,name,scope:'catalog',catalogWrites})
+  const drop=await grant('Очистка','delete'), modify=await grant('Настройка','create','update')
+  const partial=await grant('Исправления','update','delete'), join=await grant('Дубли','create','delete')
+  const second=await grant('Повтор','delete','create')
+  assert.deepEqual((await read(drop,links.root)).permissions,['budget:read','catalog:read','catalog:delete'])
+  assert.deepEqual((await read(join,links.root)).permissions,['budget:read','catalog:read','catalog:create','catalog:delete'])
+  const make=async(action,name,fields={})=>{
+    const created=await send(add,action,{name,...fields},201)
+    return read(join,created.links.resource)
+  }
+  const spare=await make(actions.createTag,'Лишний тег'), del=spare.actions.delete
+  assert.deepEqual(Object.keys(spare.actions),['delete'])
+  assert.equal(del.method,'DELETE')
+  assert.equal(del.href,spare.links.self)
+  const preview=(item,target)=>item.links.mergePreview+'?targetId='+target.id
+  const merge={method:'POST',href:spare.links.mergePreview}
+  for(const key of [add,edit,modify,partial,drop,editor,{token}]){
+    const view=await read(key,del.href)
+    assert.ok(!view.links.mergePreview)
+    await read(key,preview(spare,spare),403)
+    await send(key,merge,{},403)
+    if(key!==partial&&key!==drop){
+      assert.ok(!view.actions?.delete)
+      await send(key,del,undefined,403)
+    }
+  }
+  await send(drop,actions.createTag,{name:'Нельзя'},403)
+  await send(join,{method:'PATCH',href:del.href},{expectedVersion:spare.version,name:'Нельзя'},403)
+  await send(join,create,payload,403)
+  await read(join,links.transactions,403)
+  await read(join,merge.href,422)
+  await read(join,preview(spare,spare),422)
+  await read(join,merge.href+'?targetId=food',404)
+  await read(join,merge.href+'?targetId[]=food',422)
+  await send(join,{...del,ifMatch:null},undefined,428)
+  await send(join,del,undefined,400,'')
+  await send(join,del,{},422)
+  await send(join,{...del,ifMatch:'*'},undefined,412)
+  await send(drop,del,undefined,412)
+  await send(join,{...del,href:links.sources+'/'+spare.id},undefined,404)
+  await send(join,{...del,href:links.root+'/budgets/personal/tags/'+spare.id},undefined,401)
+  await send(modify,{method:'PATCH',href:del.href},{expectedVersion:spare.version,name:'Новое имя'})
+  assert.equal((await send(join,del,undefined,412)).error.code,'version_conflict')
+  const remove=async(item,group)=>{
+    const feed=(await read(editor,links.self)).links.updates
+    const action=(await read(drop,item.links.self)).actions.delete
+    const key=randomUUID()
+    const result=await send(drop,action,undefined,200,key)
+    assert.equal(result.action,'delete')
+    assert.equal(result.resource,group)
+    assert.equal(result.resourceId,item.id)
+    assert.ok(!result.links.resource&&!result.links.target)
+    await read(drop,item.links.self,404)
+    assert.ok((await send(drop,action,undefined,200,key)).replayed)
+    assert.equal((await send(drop,{...action,ifMatch:'*'},undefined,409,key)).error.code,'idempotency_conflict')
+    assert.equal((await read(drop,result.links.self)).version,result.version)
+    await read(join,result.links.self,404)
+    await send(drop,action,undefined,404)
+    const events=(await read(editor,feed)).items
+    assert.deepEqual(events.map(e=>[e.action,e.resource,e.resourceId,e.revision]),[['remove',group,item.id,result.version]])
+    assert.ok(!events[0].links?.resource)
+  }
+  await remove(spare,'tags')
+  for(const [group,action,fields] of [['accounts',actions.createAccount,{}],['accounts',actions.createAccount,{kind:'folder'}],
+    ['categories',actions.createCategory,{}],['sources',actions.createSource,{}],['assets',actions.createAsset,{code:'DEL',scale:1}]]){
+    await remove(await make(action,'Свободный элемент',fields),group)
+  }
+  const referenced=await make(actions.createTag,'В истории')
+  const saved=await send(editor,create,{lines:[{...payload.lines[0],tagIds:[referenced.id]}]},201)
+  const expense=await read(editor,saved.links.transaction)
+  assert.equal((await send(join,referenced.actions.delete,undefined,409)).error.code,'catalog_in_use')
+  await send(editor,expense.actions.void,{expectedVersion:expense.version,reason:'Тест'})
+  await send(join,referenced.actions.delete,undefined,409)
+  for(const url of [referenced.links.self,links.accounts+'/cash',links.assets+'/usd']){
+    const blocked=await read(drop,url)
+    assert.ok(blocked.deleteBlocked&&!blocked.actions?.delete)
+    assert.ok(!(await read(edit,url)).deleteBlocked)
+  }
+  await merges({read,send,browser,editor,links,create,payload,join,second,make,preview})
+  for(const key of [drop,modify,partial,join,second])await browser('revokeApiKey',{id:key.id})
+  await send(drop,del,undefined,401)
+  await read(join,preview(spare,spare),401)
+  console.log('OK v1 independent deletion, dependencies, preconditions, merge permission pairs and receipts')
+}
+
+async function merges({read,send,browser,editor,links,create,payload,join,second,make,preview}){
+  const a=(await read(join,links.self)).actions
+  const source=await make(a.createAccount,'Карта 1'), folder={kind:'folder'}
+  const group=await make(a.createAccount,'Группа 1',folder), group2=await make(a.createAccount,'Группа 2',folder)
+  const asset=await make(a.createAsset,'Баллы 1',{code:'A1',scale:2})
+  const asset2=await make(a.createAsset,'Баллы 2',{code:'A2',scale:4})
+  const small=await make(a.createAsset,'Целые баллы',{code:'A3',scale:0})
+  const account=await make(a.createAccount,'Карта 2',{parentId:group.id,allowed:[asset.id,asset2.id],preferredAssetId:asset.id})
+  const cat=await make(a.createCategory,'Статья 1'), cat2=await make(a.createCategory,'Статья 2')
+  const child=await make(a.createCategory,'Дочерняя',{parentId:cat.id,hidden:true})
+  const income=await make(a.createSource,'Доход 1'), income2=await make(a.createSource,'Доход 2')
+  const tag=await make(a.createTag,'Метка 1'), tag2=await make(a.createTag,'Метка 2')
+  const data={...payload.lines[0],accountId:source.id,assetId:asset.id,categoryId:cat.id,tagIds:[tag.id,tag2.id]}
+  const tx=(await send(editor,create,{lines:[data]},201)).links.transaction
+  const line=async()=>(await read(editor,tx)).lines[0]
+  // The initial transfer goes from card to cash. Merging its accounts would collapse both sides.
+  assert.match((await read(join,links.accounts+'/card/merge?targetId=cash',422)).error.message,/разных счёта/)
+  await read(join,preview(group,account),422)
+  await read(join,preview(cat,child),422)
+  await read(join,preview(asset,small),422)
+  await read(join,links.assets+'/usd/merge?targetId=eur',422)
+  assert.ok(!(await read(join,links.assets+'/usd')).links.mergePreview)
+  await read(join,links.assets+'/eur/merge?targetId=btc',422)
+  const settings=async through=>browser('settings',{request:randomUUID(),account:source.id,through,reason:'Сверка',
+    revision:(await browser('catalog')).revision})
+  await settings('2025-02-01T16:00:00Z')
+  assert.equal((await read(join,preview(tag,tag2),409)).error.code,'account_reconciled')
+  await settings(null)
+  const check=async(from,to)=>{
+    const plan=await read(join,preview(from,to))
+    assert.equal(plan.source.id,from.id)
+    assert.equal(plan.target.id,to.id)
+    assert.equal(plan.links.target,to.links.self)
+    assert.equal(plan.actions.merge.href,from.links.mergePreview)
+    assert.deepEqual(Object.keys(plan).sort(),['actions','impact','links','previewToken','source','target'])
+    assert.ok(!JSON.stringify(plan).includes(data.note))
+    return plan
+  }
+  const body=plan=>({targetId:plan.target.id,previewToken:plan.previewToken,reason:'Дубль после импорта'})
+  const old=await check(tag,tag2), action=old.actions.merge
+  assert.equal(old.impact.transactions,1)
+  assert.equal(old.impact.lines,1)
+  assert.deepEqual((await line()).tagIds,data.tagIds)
+  for(const invalid of [{targetId:tag2.id},{...body(old),filter:{}},{...body(old),once:true},{...body(old),expectedVersion:tag.version}]){
+    await send(join,action,invalid,422)
+  }
+  await send(second,action,body(old),409)
+  await send(join,{...action,href:tag2.links.mergePreview},{...body(old),targetId:tag.id},409)
+  await send(join,action,{...body(old),previewToken:'0'.repeat(64)},409)
+  const credited=await send(editor,create,{lines:[{type:'income',amount:'2',assetId:'eur',accountId:'cash',
+    occurredAt:data.occurredAt,sourceId:income.id}]},201)
+  assert.equal((await send(join,action,body(old),409)).error.code,'preview_changed')
+  assert.deepEqual((await line()).tagIds,data.tagIds)
+  const apply=async(from,to,group,counts)=>{
+    const feed=(await read(editor,links.self)).links.updates
+    const plan=await check(from,to), commit=plan.actions.merge, request=randomUUID()
+    for(const [k,v] of Object.entries(counts))assert.equal(plan.impact[k],v)
+    const results=await Promise.all([1,2].map(()=>send(join,commit,body(plan),200,request)))
+    assert.deepEqual(results.map(r=>r.replayed).sort(),[false,true])
+    const result=results[0]
+    assert.deepEqual([result.action,result.resource,result.resourceId,result.targetId],['merge',group,from.id,to.id])
+    assert.equal(result.links.target,to.links.self)
+    assert.ok(!result.links.resource)
+    await read(join,from.links.self,404)
+    await read(join,result.links.target)
+    assert.equal((await read(join,result.links.self)).targetId,to.id)
+    await read(second,result.links.self,404)
+    const changes=await read(editor,feed), event=changes.items.at(-1)
+    assert.deepEqual([event.action,event.resource,event.resourceId,event.targetId],['merge',group,from.id,to.id])
+    assert.equal(event.links.target,to.links.self)
+    assert.equal(changes.items.length,1+counts.transactions)
+    assert.equal(event.revision,result.version)
+    await send(join,commit,{...body(plan),reason:'Другое'},409,request)
+  }
+  await apply(tag,tag2,'tags',{transactions:1})
+  assert.deepEqual((await line()).tagIds,[tag2.id])
+  await apply(group,group2,'accounts',{transactions:0,children:1})
+  assert.equal((await read(join,account.links.self)).parentId,group2.id)
+  await apply(cat,cat2,'categories',{transactions:1,children:1})
+  assert.equal((await line()).categoryId,cat2.id)
+  assert.equal((await read(join,child.links.self)).parentId,cat2.id)
+  await apply(income,income2,'sources',{transactions:1})
+  assert.equal((await read(editor,credited.links.transaction)).lines[0].sourceId,income2.id)
+  await apply(source,account,'accounts',{transactions:1})
+  assert.equal((await line()).accountId,account.id)
+  await apply(asset,asset2,'assets',{transactions:1,accounts:1})
+  const moved=await line(), changed=await read(join,account.links.self)
+  assert.deepEqual([moved.assetId,moved.minor,moved.amount,moved.note],[asset2.id,'-125000','-12.5000',data.note])
+  assert.deepEqual([changed.allowed,changed.preferredAssetId],[[asset2.id],asset2.id])
+  const history=await browser('operation',{op:(await read(editor,tx)).id})
+  assert.equal(history.changes[0].actor,'Вася · API')
+  console.log('OK v1 merge preview, replay, reconciliation, references, transfer of children, tags and exact asset precision')
 }

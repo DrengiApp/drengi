@@ -123,7 +123,13 @@
         "responses": {
           "200": {
             "description": "Успешный ответ",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Account"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Account"}}},
+            "headers": {
+              "ETag": {
+                "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+                "description": "Для доступного действия удаления. Значение есть также в actions.delete.ifMatch."
+              }
+            }
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -144,6 +150,84 @@
         "requestBody": {
           "required": true,
           "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateAccount"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteAccount",
+        "summary": "Удалить счёт или папку без зависимостей",
+        "description": "Требуется catalog:delete. Передай If-Match из карточки элемента и Idempotency-Key. Тело запроса должно быть пустым.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"},
+          {"$ref":"#/components/parameters/ifMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "412": {"$ref":"#/components/responses/Error412"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "428": {"$ref":"#/components/responses/Error428"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/accounts/{id}/merge": {
+      "get": {
+        "operationId": "previewAccountMerge",
+        "summary": "Проверить объединение · Счёт или папка",
+        "description": "Нужны оба права catalog:create и catalog:delete. Укажи targetId. Сервер вернёт состав изменений и previewToken без записи.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/targetId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Предпросмотр объединения",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergePreview"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "mergeAccount",
+        "summary": "Объединить и удалить дубль · Счёт или папка",
+        "description": "Нужны оба права catalog:create и catalog:delete. Передай targetId и previewToken из GET тем же ключом. Элемент из пути удалится, его ссылки перейдут к targetId.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergeCatalogEntry"}}}
         },
         "responses": {
           "200": {
@@ -212,7 +296,13 @@
         "responses": {
           "200": {
             "description": "Успешный ответ",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Asset"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Asset"}}},
+            "headers": {
+              "ETag": {
+                "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+                "description": "Для доступного действия удаления. Значение есть также в actions.delete.ifMatch."
+              }
+            }
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -233,6 +323,84 @@
         "requestBody": {
           "required": true,
           "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateAsset"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteAsset",
+        "summary": "Удалить валюту без зависимостей",
+        "description": "Требуется catalog:delete. Передай If-Match из карточки элемента и Idempotency-Key. Тело запроса должно быть пустым.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"},
+          {"$ref":"#/components/parameters/ifMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "412": {"$ref":"#/components/responses/Error412"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "428": {"$ref":"#/components/responses/Error428"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/assets/{id}/merge": {
+      "get": {
+        "operationId": "previewAssetMerge",
+        "summary": "Проверить объединение · Валюта и её точность",
+        "description": "Нужны оба права catalog:create и catalog:delete. Укажи targetId. Сервер вернёт состав изменений и previewToken без записи.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/targetId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Предпросмотр объединения",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergePreview"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "mergeAsset",
+        "summary": "Объединить и удалить дубль · Валюта и её точность",
+        "description": "Нужны оба права catalog:create и catalog:delete. Передай targetId и previewToken из GET тем же ключом. Элемент из пути удалится, его ссылки перейдут к targetId.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergeCatalogEntry"}}}
         },
         "responses": {
           "200": {
@@ -319,7 +487,13 @@
         "responses": {
           "200": {
             "description": "Успешный ответ",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}},
+            "headers": {
+              "ETag": {
+                "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+                "description": "Для доступного действия удаления. Значение есть также в actions.delete.ifMatch."
+              }
+            }
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -340,6 +514,84 @@
         "requestBody": {
           "required": true,
           "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateCatalogEntry"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteCategory",
+        "summary": "Удалить категорию расходов без зависимостей",
+        "description": "Требуется catalog:delete. Передай If-Match из карточки элемента и Idempotency-Key. Тело запроса должно быть пустым.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"},
+          {"$ref":"#/components/parameters/ifMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "412": {"$ref":"#/components/responses/Error412"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "428": {"$ref":"#/components/responses/Error428"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/categories/{id}/merge": {
+      "get": {
+        "operationId": "previewCategoryMerge",
+        "summary": "Проверить объединение · Категория расходов",
+        "description": "Нужны оба права catalog:create и catalog:delete. Укажи targetId. Сервер вернёт состав изменений и previewToken без записи.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/targetId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Предпросмотр объединения",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergePreview"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "mergeCategory",
+        "summary": "Объединить и удалить дубль · Категория расходов",
+        "description": "Нужны оба права catalog:create и catalog:delete. Передай targetId и previewToken из GET тем же ключом. Элемент из пути удалится, его ссылки перейдут к targetId.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergeCatalogEntry"}}}
         },
         "responses": {
           "200": {
@@ -408,7 +660,13 @@
         "responses": {
           "200": {
             "description": "Успешный ответ",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}},
+            "headers": {
+              "ETag": {
+                "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+                "description": "Для доступного действия удаления. Значение есть также в actions.delete.ifMatch."
+              }
+            }
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -429,6 +687,84 @@
         "requestBody": {
           "required": true,
           "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateCatalogEntry"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteSource",
+        "summary": "Удалить источник доходов без зависимостей",
+        "description": "Требуется catalog:delete. Передай If-Match из карточки элемента и Idempotency-Key. Тело запроса должно быть пустым.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"},
+          {"$ref":"#/components/parameters/ifMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "412": {"$ref":"#/components/responses/Error412"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "428": {"$ref":"#/components/responses/Error428"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/sources/{id}/merge": {
+      "get": {
+        "operationId": "previewSourceMerge",
+        "summary": "Проверить объединение · Источник доходов",
+        "description": "Нужны оба права catalog:create и catalog:delete. Укажи targetId. Сервер вернёт состав изменений и previewToken без записи.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/targetId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Предпросмотр объединения",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergePreview"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "mergeSource",
+        "summary": "Объединить и удалить дубль · Источник доходов",
+        "description": "Нужны оба права catalog:create и catalog:delete. Передай targetId и previewToken из GET тем же ключом. Элемент из пути удалится, его ссылки перейдут к targetId.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergeCatalogEntry"}}}
         },
         "responses": {
           "200": {
@@ -497,7 +833,13 @@
         "responses": {
           "200": {
             "description": "Успешный ответ",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}},
+            "headers": {
+              "ETag": {
+                "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+                "description": "Для доступного действия удаления. Значение есть также в actions.delete.ifMatch."
+              }
+            }
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -518,6 +860,84 @@
         "requestBody": {
           "required": true,
           "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateCatalogEntry"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteTag",
+        "summary": "Удалить тег без зависимостей",
+        "description": "Требуется catalog:delete. Передай If-Match из карточки элемента и Idempotency-Key. Тело запроса должно быть пустым.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"},
+          {"$ref":"#/components/parameters/ifMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "412": {"$ref":"#/components/responses/Error412"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "428": {"$ref":"#/components/responses/Error428"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/tags/{id}/merge": {
+      "get": {
+        "operationId": "previewTagMerge",
+        "summary": "Проверить объединение · Тег",
+        "description": "Нужны оба права catalog:create и catalog:delete. Укажи targetId. Сервер вернёт состав изменений и previewToken без записи.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/targetId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Предпросмотр объединения",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergePreview"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "mergeTag",
+        "summary": "Объединить и удалить дубль · Тег",
+        "description": "Нужны оба права catalog:create и catalog:delete. Передай targetId и previewToken из GET тем же ключом. Элемент из пути удалится, его ссылки перейдут к targetId.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/MergeCatalogEntry"}}}
         },
         "responses": {
           "200": {
@@ -967,6 +1387,20 @@
         "required": true,
         "schema": {"type":"string","format":"uuid"},
         "description": "Один UUID на одно поручение в бюджете. При сетевом повторе передай прежний UUID и тот же запрос тем же ключом."
+      },
+      "ifMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+        "description": "ETag из GET удаляемого элемента тем же ключом. Сохрани кавычки."
+      },
+      "targetId": {
+        "name": "targetId",
+        "in": "query",
+        "required": true,
+        "schema": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+        "description": "Идентификатор элемента, который останется."
       }
     },
     "responses": {
@@ -983,7 +1417,7 @@
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       },
       "Error409": {
-        "description": "Изменилась версия или выборка, запрос уже занят, счёт сверён или актив запрещён",
+        "description": "Изменилась версия или выборка, запрос уже занят, элемент используется, счёт сверён или актив запрещён",
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       },
       "Error422": {
@@ -1000,6 +1434,14 @@
       },
       "Error415": {
         "description": "Нужен Content-Type application/json",
+        "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
+      },
+      "Error412": {
+        "description": "If-Match не совпадает с текущим ETag элемента",
+        "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
+      },
+      "Error428": {
+        "description": "Для удаления нужен заголовок If-Match",
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       }
     },
@@ -1042,7 +1484,10 @@
             "description": "Ссылка на продолжение ленты после последнего обработанного события."
           },
           "instruments": {"type":"string","format":"uri"},
-          "resource": {"type":"string","format":"uri"}
+          "resource": {"type":"string","format":"uri"},
+          "mergePreview": {"type":"string","format":"uri","description":"Для предпросмотра добавь параметр targetId."},
+          "source": {"type":"string","format":"uri"},
+          "target": {"type":"string","format":"uri"}
         },
         "additionalProperties": {"type":["string","null"],"format":"uri"}
       },
@@ -1105,7 +1550,8 @@
                 "transactions:update",
                 "transactions:void",
                 "catalog:create",
-                "catalog:update"
+                "catalog:update",
+                "catalog:delete"
               ]
             }
           },
@@ -1143,7 +1589,8 @@
                 "transactions:update",
                 "transactions:void",
                 "catalog:create",
-                "catalog:update"
+                "catalog:update",
+                "catalog:delete"
               ]
             }
           },
@@ -1213,10 +1660,10 @@
             "pattern": "^(0|[1-9][0-9]*)$",
             "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
           },
-          "actions": {
-            "type": "object",
-            "required": ["update"],
-            "properties": {"update":{"$ref":"#/components/schemas/Action"}}
+          "actions": {"$ref":"#/components/schemas/CatalogActions"},
+          "deleteBlocked": {
+            "type": "string",
+            "description": "Причина запрета удаления. Доступна в карточке с правом catalog:delete."
           }
         }
       },
@@ -1251,10 +1698,10 @@
             "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
           },
           "links": {"$ref":"#/components/schemas/Links"},
-          "actions": {
-            "type": "object",
-            "required": ["update"],
-            "properties": {"update":{"$ref":"#/components/schemas/Action"}}
+          "actions": {"$ref":"#/components/schemas/CatalogActions"},
+          "deleteBlocked": {
+            "type": "string",
+            "description": "Причина запрета удаления. Доступна в карточке с правом catalog:delete."
           }
         }
       },
@@ -1285,10 +1732,10 @@
             "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
           },
           "links": {"$ref":"#/components/schemas/Links"},
-          "actions": {
-            "type": "object",
-            "required": ["update"],
-            "properties": {"update":{"$ref":"#/components/schemas/Action"}}
+          "actions": {"$ref":"#/components/schemas/CatalogActions"},
+          "deleteBlocked": {
+            "type": "string",
+            "description": "Причина запрета удаления. Доступна в карточке с правом catalog:delete."
           }
         }
       },
@@ -1541,7 +1988,12 @@
           "transactionId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "links": {"$ref":"#/components/schemas/Links"},
           "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags"]},
-          "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"}
+          "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "targetId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,160}$",
+            "description": "При объединении resourceId удалён, targetId остался."
+          }
         }
       },
       "Changes": {
@@ -1728,13 +2180,20 @@
         "required": ["requestId","action","resource","resourceId","version","links"],
         "properties": {
           "requestId": {"type":"string","format":"uuid"},
-          "action": {"type":"string","enum":["create","edit"]},
+          "action": {"type":"string","enum":["create","edit","delete","merge"]},
           "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags"]},
           "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "links": {"$ref":"#/components/schemas/Links"},
-          "replayed": {"type":"boolean"}
-        }
+          "replayed": {"type":"boolean"},
+          "targetId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,160}$",
+            "description": "При объединении resourceId удалён, targetId остался."
+          }
+        },
+        "if": {"properties":{"action":{"const":"merge"}}},
+        "then": {"required":["targetId"]}
       },
       "WriteReceipt": {"oneOf":[{"$ref":"#/components/schemas/Receipt"},{"$ref":"#/components/schemas/CatalogReceipt"}]},
       "CreateCatalogEntry": {
@@ -1864,6 +2323,79 @@
         ],
         "additionalProperties": false,
         "description": "У инструмента фиксированы код и тип. При наличии истории нельзя менять код и точность. Чтобы сменить основную валюту, задай main=true у новой."
+      },
+      "DeleteAction": {
+        "type": "object",
+        "required": ["method","href","ifMatch"],
+        "properties": {
+          "method": {"const":"DELETE"},
+          "href": {"type":"string","format":"uri"},
+          "ifMatch": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"}
+        }
+      },
+      "CatalogActions": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "update": {"$ref":"#/components/schemas/Action"},
+          "delete": {"$ref":"#/components/schemas/DeleteAction"}
+        }
+      },
+      "MergeItem": {
+        "type": "object",
+        "required": ["id","name","kind"],
+        "properties": {
+          "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "name": {"type":"string"},
+          "kind": {"type":"string","enum":["account","folder","category","source","asset","tag"]},
+          "code": {"type":"string"},
+          "scale": {"type":"integer","minimum":0,"maximum":18}
+        }
+      },
+      "MergeImpact": {
+        "type": "object",
+        "required": [
+          "transactions",
+          "lines",
+          "openingBalances",
+          "children",
+          "feeCategory",
+          "accounts",
+          "manualRates",
+          "rateRules"
+        ],
+        "properties": {
+          "transactions": {"type":"integer","minimum":0},
+          "lines": {"type":"integer","minimum":0},
+          "openingBalances": {"type":"integer","minimum":0},
+          "children": {"type":"integer","minimum":0},
+          "feeCategory": {"type":"boolean"},
+          "accounts": {"type":"integer","minimum":0},
+          "manualRates": {"type":"integer","minimum":0},
+          "rateRules": {"type":"integer","minimum":0}
+        }
+      },
+      "MergePreview": {
+        "type": "object",
+        "required": ["source","target","impact","previewToken","actions","links"],
+        "properties": {
+          "source": {"$ref":"#/components/schemas/MergeItem"},
+          "target": {"$ref":"#/components/schemas/MergeItem"},
+          "impact": {"$ref":"#/components/schemas/MergeImpact"},
+          "previewToken": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+          "actions": {"type":"object","required":["merge"],"properties":{"merge":{"$ref":"#/components/schemas/Action"}}},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "MergeCatalogEntry": {
+        "type": "object",
+        "required": ["targetId","previewToken"],
+        "properties": {
+          "targetId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "previewToken": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false
       }
     }
   }

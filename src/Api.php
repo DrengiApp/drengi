@@ -63,6 +63,7 @@ final class Api
                 $links = $result['links'];
                 return self::json($result,201,['Location'=>$links['resource']??$links['transaction']??$links['self']]);
             }
+            if (isset($result['actions']['delete'])) return self::json($result,200,['ETag'=>$result['actions']['delete']['ifMatch']]);
             return self::json($result);
         } catch (Problem $e) {
             $status = $e->getCode();

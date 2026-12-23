@@ -15,7 +15,8 @@ const addresses={root:'Корень API',endpoint:'Адрес API бюджета
 const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 const scope=ref<ApiKey['scope']>('identity')
 const actions={create:'Создавать',update:'Редактировать',void:'Отменять'}
-const catalogActions={create:'Добавлять',update:'Редактировать'}
+const catalogActions={create:'Добавлять',update:'Редактировать',delete:'Удалять'}
+const canMerge=(rights:ApiKey['catalogWrites'])=>rights.includes('create')&&rights.includes('delete')
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
 function resetRights(){
@@ -25,7 +26,7 @@ function resetRights(){
 function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites']){
   const list=[]
   if(ops.length)list.push('Операции — '+ops.map(r=>actions[r].toLowerCase()).join(', '))
-  if(catalog.length)list.push('Справочники — '+catalog.map(r=>catalogActions[r].toLowerCase()).join(', '))
+  if(catalog.length)list.push('Справочники — '+catalog.map(r=>catalogActions[r].toLowerCase()).join(', ')+(canMerge(catalog)?', объединять':''))
   return list.join(' · ')||'Без записи'
 }
 const owners=computed(()=>{
@@ -198,7 +199,10 @@ async function copy(what:keyof typeof addresses|'secret'){
             <input type="checkbox" name="catalogWrites" v-model="catalogWrites" :value="value" :aria-label="label+' элементы справочников'">
             {{label}}
           </label>
-          <small>Счета, категории, источники доходов, валюты и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту и ограничения счетов.</template></small>
+          <small aria-live="polite">Счета, категории, источники доходов, валюты и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту и ограничения счетов.</template>
+            <template v-if="catalogWrites.includes('delete')"> Неиспользуемые элементы можно удалить навсегда.</template>
+            <strong v-if="canMerge(catalogWrites)"> Добавление и удаление вместе разрешают объединять дубли. Во всех операциях ссылки на дубль заменятся, сам дубль удалится.</strong>
+          </small>
         </fieldset>
       </template>
       <small v-if="!writes.length&&!catalogWrites.length">Ключ сможет только читать данные.</small>

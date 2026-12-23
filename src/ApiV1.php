@@ -18,12 +18,16 @@ final class ApiV1
         'categories'=>self::BUDGET.'/categories', 'category'=>self::BUDGET.'/categories/{id}',
         'sources'=>self::BUDGET.'/sources', 'source'=>self::BUDGET.'/sources/{id}',
         'tags'=>self::BUDGET.'/tags', 'tag'=>self::BUDGET.'/tags/{id}', 'authors'=>self::BUDGET.'/authors',
+        'accountMerge'=>self::BUDGET.'/accounts/{id}/merge', 'assetMerge'=>self::BUDGET.'/assets/{id}/merge',
+        'categoryMerge'=>self::BUDGET.'/categories/{id}/merge', 'sourceMerge'=>self::BUDGET.'/sources/{id}/merge',
+        'tagMerge'=>self::BUDGET.'/tags/{id}/merge',
         'balances'=>self::BUDGET.'/balances', 'rates'=>self::BUDGET.'/rates',
         'summary'=>self::BUDGET.'/summary',
         'transactions'=>self::BUDGET.'/transactions', 'transaction'=>self::BUDGET.'/transactions/{id}',
         'void'=>self::BUDGET.'/transactions/{id}/void', 'request'=>self::BUDGET.'/requests/{id}',
         'statement'=>self::BUDGET.'/accounts/{id}/statement', 'changes'=>self::BUDGET.'/changes',
     ];
+    private const MERGE = ['catalog:create','catalog:delete'];
     private const ACCESS = [
         'budget:read'=>['root','budgets','budget'],
         'catalog:read'=>['accounts','account','assets','asset','instruments','categories','category','sources','source','tags','tag'],
@@ -49,6 +53,9 @@ final class ApiV1
         if ($identity['writes'] || $identity['catalogWrites']) $this->allowed[] = 'request';
         foreach ($identity['writes'] as $right) $this->permissions[] = 'transactions:'.$right;
         foreach ($identity['catalogWrites'] as $right) $this->permissions[] = 'catalog:'.$right;
+        if (!array_diff(self::MERGE,$this->permissions)) {
+            foreach (ApiCatalog::ITEMS as $kind) $this->allowed[] = $kind.'Merge';
+        }
         $zone = $identity['timezone'];
         $this->zone = !$zone || $zone==='device' ? 'UTC' : $zone;
     }
@@ -56,7 +63,8 @@ final class ApiV1
     public static function writes(string $resource): array
     {
         if (isset(ApiCatalog::ITEMS[$resource])) return ['POST'=>'catalog:create'];
-        if (in_array($resource,ApiCatalog::ITEMS,true)) return ['PATCH'=>'catalog:update'];
+        if (in_array($resource,ApiCatalog::ITEMS,true)) return ['PATCH'=>'catalog:update','DELETE'=>'catalog:delete'];
+        if (str_ends_with($resource,'Merge')) return ['POST'=>self::MERGE];
         return match ($resource) {
             'transactions'=>['POST'=>'transactions:create'],
             'transaction'=>['PATCH'=>'transactions:update'],
@@ -118,6 +126,7 @@ final class ApiV1
     public function read(string $resource, ?string $id, array $q): array
     {
         Problem::check(in_array($resource,$this->allowed,true),'Ключ не даёт доступа к этим данным.',403);
+        if (str_ends_with($resource,'Merge')) return $this->mergePreview($resource,$id,$q);
         $params = match ($resource) {
             'balances'=>['date','through','account','timezone','target'],
             'rates'=>['date','timezone'],
@@ -178,6 +187,16 @@ final class ApiV1
             if (in_array('catalog:update',$this->permissions,true)) {
                 $row['actions']['update'] = ['method'=>'PATCH','href'=>$row['links']['self']];
             }
+            if (in_array($kind.'Merge',$this->allowed,true) && empty($row['main'])) {
+                $row['links']['mergePreview'] = $this->url($kind.'Merge',$key);
+            }
+            // Check dependencies only for the detail view. The editor rechecks under the book lock.
+            if ($id!==null && in_array('catalog:delete',$this->permissions,true)) {
+                $blocked = CatalogTree::removal($this->db,['kind'=>$row['kind']??$kind,'id'=>$id])['blocked'];
+                if ($blocked) $row['deleteBlocked'] = $blocked;
+                else $row['actions']['delete'] = ['method'=>'DELETE','href'=>$row['links']['self'],
+                    'ifMatch'=>ApiCatalog::etag($this->identity['id'],$kind,$id,(int)$version)];
+            }
             if ($kind!=='account') continue;
             $row['allowed'] = json_decode($row['allowed']);
             $row['reconciledThrough'] = $row['through'] ? Clock::utc($row['through']) : null;
@@ -194,12 +213,44 @@ final class ApiV1
         return $rows[0];
     }
 
+    private function mergeSession(): string
+    {
+        $key = @file_get_contents('/run/secrets/login');
+        if (!is_string($key) || strlen($key)!==64) throw new \RuntimeException('Не удалось подтвердить предпросмотр.');
+        return hash_hmac('sha256','api-merge:'.$this->identity['id'],$key);
+    }
+
+    private function mergePreview(string $resource, string $id, array $q): array
+    {
+        Problem::check(array_keys($q)===['targetId'],'Укажи только targetId.');
+        $command = ApiCatalog::merge($this->db,$resource,$id,$q['targetId']);
+        $plan = (new BulkEdit($this->db,$this->zone,$this->mergeSession(),$this->identity['member']))->preview($command);
+        $kind = $command['field']==='folder'?'account':$command['field'];
+        $links = $plan['links'];
+        // A catalog key need not have access to the journal. Do not expose the editor's rows or snapshots.
+        $item = static fn($row)=>array_intersect_key($row,array_flip(['id','name','kind','code','scale']));
+        return [
+            'source'=>$item($plan['source']),'target'=>$item($plan['target']),
+            'impact'=>['transactions'=>$plan['operations'],'lines'=>$plan['lines'],'openingBalances'=>$plan['openings'],
+                'children'=>$links['children']??0,'feeCategory'=>!empty($links['fee']),'accounts'=>$links['accounts']??0,
+                'manualRates'=>$links['prices']??0,'rateRules'=>$links['rules']??0],
+            'previewToken'=>$plan['token'],
+            'actions'=>['merge'=>['method'=>'POST','href'=>$this->url($resource,$id)]],
+            'links'=>['self'=>$this->url($resource,$id,$q),'budget'=>$this->url('budget'),
+                'source'=>$this->url($kind,$id),'target'=>$this->url($kind,$q['targetId'])],
+        ];
+    }
+
+    private const CATALOG_TARGET = "CASE WHEN action IN ('add','merge') THEN result->>'kind' END AS kind,
+        CASE WHEN action='merge' THEN prior->>'id' END AS source_id,
+        CASE WHEN action='merge' THEN result->>'id' END AS target_id";
+
     /** Resolve the editor's history keys without exposing internal commands or snapshots. */
     private function catalogTarget(array $row): array
     {
-        if ($row['action']==='add') {
+        if ($row['action']==='add' || $row['action']==='merge') {
             $kind = $row['kind'];
-            $id = $row['op'];
+            $id = $row['source_id']??$row['op'];
         } elseif (in_array($row['action'],['settings','asset','move','remove'],true)) {
             [$kind,$id] = array_pad(explode('-',$row['op'],2),2,null);
         } else {
@@ -209,7 +260,12 @@ final class ApiV1
         $resource = array_search($kind,ApiCatalog::ITEMS,true);
         if ($id===null || $id==='' || $resource===false) return [];
         $target = ['resource'=>$resource,'resourceId'=>$id];
-        if ($row['action']!=='remove') $target['links']['resource'] = $this->url($kind,$id);
+        if ($row['action']==='merge') {
+            $target['targetId'] = $row['target_id'];
+            $target['links']['target'] = $this->url($kind,$row['target_id']);
+        } elseif ($row['action']!=='remove') {
+            $target['links']['resource'] = $this->url($kind,$id);
+        }
         return $target;
     }
 
@@ -218,15 +274,16 @@ final class ApiV1
     {
         $request = strtolower($request);
         $row = preg_match(Editor::REQUEST_ID,$request) ? $this->db->fetchAssociative(
-            "SELECT op,action,version,CASE WHEN action='add' THEN result->>'kind' END AS kind
-                FROM history WHERE request=? AND api_key_id=?",
+            "SELECT op,action,version,".self::CATALOG_TARGET."
+                FROM history WHERE request=? AND api_key_id=? AND fingerprint<>''",
             [$request,$this->identity['id']]) : false;
         Problem::check((bool)$row,'Запрос не найден.',404);
         $links = ['self'=>$this->url('request',$request),'budget'=>$this->url('budget')];
         $receipt = ['requestId'=>$request,'version'=>(string)$row['version']];
         if ($target = $this->catalogTarget($row)) {
-            $target['links'] += $links;
-            return $receipt + ['action'=>$row['action']==='add'?'create':'edit'] + $target;
+            $target['links'] = $links + ($target['links']??[]);
+            $action = match ($row['action']) {'add'=>'create','remove'=>'delete','merge'=>'merge',default=>'edit'};
+            return $receipt + compact('action') + $target;
         }
         if ($row['action']!=='void' && in_array('transaction',$this->allowed,true)) {
             $links['transaction'] = $this->url('transaction',$row['op']);
@@ -237,23 +294,31 @@ final class ApiV1
     public function write(string $resource, ?string $id, Request $request): array
     {
         $right = self::writes($resource)[$request->getRealMethod()]??null;
-        Problem::check(in_array($right,$this->permissions,true),'Ключ не даёт права на это действие.',403);
+        Problem::check($right!==null && !array_diff((array)$right,$this->permissions),'Ключ не даёт права на это действие.',403);
         Problem::check(!$request->query->count(),'Запрос записи не принимает параметры URL.');
-        Problem::check($request->getContentTypeFormat()==='json','Передай JSON с Content-Type: application/json.',415);
         $token = strtolower($request->headers->get('Idempotency-Key',''));
         if (!preg_match(Editor::REQUEST_ID,$token)) {
             throw new Problem('Передай уникальный UUID в заголовке Idempotency-Key.',400,['code'=>'invalid_idempotency_key']);
         }
-        try {
-            $body = json_decode($request->getContent(),false,16,JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
-            throw new Problem('Некорректный JSON.',400,['code'=>'invalid_json']);
-        }
-        Problem::check($body instanceof \stdClass,'Передай объект JSON.');
         $data = ['request'=>$token];
-        $catalog = str_starts_with($right,'catalog:');
+        if ($right==='catalog:delete') {
+            Problem::check($request->getContent()==='','Для DELETE передай If-Match без тела запроса.');
+            $data['ifMatch'] = $request->headers->get('If-Match');
+            if (!$data['ifMatch']) throw new Problem('Передай ETag элемента в If-Match.',428,['code'=>'precondition_required']);
+            $body = new \stdClass();
+        } else {
+            Problem::check($request->getContentTypeFormat()==='json','Передай JSON с Content-Type: application/json.',415);
+            try {
+                $body = json_decode($request->getContent(),false,16,JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                throw new Problem('Некорректный JSON.',400,['code'=>'invalid_json']);
+            }
+            Problem::check($body instanceof \stdClass,'Передай объект JSON.');
+        }
+        $merge = $right===self::MERGE;
+        $catalog = $merge || str_starts_with($right,'catalog:');
         if (!$catalog) $data['op'] = $id??'';
-        if ($id!==null) {
+        if ($id!==null && !$merge && $right!=='catalog:delete') {
             $version = $body->expectedVersion??null;
             Problem::check(is_string($version) && ctype_digit($version) && (string)(int)$version===$version,
                 'Передай текущую версию в expectedVersion.');
@@ -266,7 +331,7 @@ final class ApiV1
             unset($body->reason);
         }
         $actor = $this->identity;
-        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · API');
+        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · API',$merge?$this->mergeSession():'');
         if ($catalog) {
             $fields = (array)$body;
             ksort($fields);
@@ -448,8 +513,7 @@ final class ApiV1
         Problem::check(ctype_digit($after) && (string)(int)$after===$after,'Укажи ревизию из предыдущего ответа.');
         $revision = (string)$this->reports->version();
         Problem::check((int)$after<=(int)$revision,'Ревизия неизвестна. Заново загрузи бюджет.',409);
-        $rows = $this->db->fetchAllAssociative("SELECT version,op,action,changed,
-            CASE WHEN action='add' THEN result->>'kind' END AS kind FROM history
+        $rows = $this->db->fetchAllAssociative("SELECT version,op,action,changed,".self::CATALOG_TARGET." FROM history
             WHERE version>? ORDER BY version LIMIT ".($limit+1),[$after]);
         $more = count($rows)>$limit;
         if ($more) array_pop($rows);

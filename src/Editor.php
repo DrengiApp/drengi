@@ -38,7 +38,7 @@ final class Editor
         $reason = self::text($data['reason']??'', 500);
         // A retry must use the original request, before resolving current catalog fields.
         if ($action==='catalog' && $apiKeyId!==null) {
-            [$action,$data] = ApiCatalog::command($this->db,$this->read,$data);
+            [$action,$data] = ApiCatalog::command($this->db,$this->read,$data,$apiKeyId);
         }
         $objectSettings = $action==='settings' && isset($data['object']);
         if ($action==='move' || $action==='remove' || $objectSettings) {
@@ -47,7 +47,8 @@ final class Editor
                 'Справочник изменился. Обнови его и повтори действие.',409);
         }
         if ($action === 'bulk') {
-            [$action,$before,$result,$reason] = (new BulkEdit($this->db,$this->zone,$this->session,$this->member))->apply($data,$this->actor);
+            [$action,$before,$result,$description] = (new BulkEdit($this->db,$this->zone,$this->session,$this->member,$apiKeyId))->apply($data,$this->actor);
+            $reason = $description.($apiKeyId!==null && $reason!==''?' · '.$reason:'');
             $op = 'bulk-'.bin2hex(random_bytes(12));
         } elseif ($action === 'add') {
             [$op,$result] = $this->add($data);
@@ -56,7 +57,7 @@ final class Editor
             [$op,$before,$result] = $this->asset($data);
         } elseif ($action === 'remove') {
             ['name'=>$name,'blocked'=>$blocked] = CatalogTree::removal($this->db,$data);
-            if ($blocked) throw new Problem($blocked);
+            if ($blocked) throw new Problem($blocked,$apiKeyId===null?422:409,['code'=>'catalog_in_use']);
             $kind = $data['kind'];
             $id = $data['id'];
             CatalogTree::deleteItem($this->db,$kind,$id);

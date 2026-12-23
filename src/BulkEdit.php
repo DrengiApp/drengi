@@ -13,7 +13,8 @@ final readonly class BulkEdit
         'category'=>'category','source'=>'source','tagAdd'=>'tag','tagRemove'=>'tag','comment'=>null,
     ];
 
-    public function __construct(private Connection $db, private string $zone, private string $session='', private string $member='me') {}
+    public function __construct(private Connection $db, private string $zone, private string $session='', private string $member='me',
+                                private ?string $apiKeyId=null) {}
 
     public function preview(array $q): array
     {
@@ -52,8 +53,9 @@ final readonly class BulkEdit
         $token=hash_hmac('sha256',json_encode($context,JSON_THROW_ON_ERROR),$this->session);
         $apply=$actor!==null;
         if ($apply || $offset) {
-            Problem::check(is_string($q['token']??null) && hash_equals($token,$q['token']),
-                'Выборка изменилась. Проверь изменения заново.',409);
+            if (!is_string($q['token']??null) || !hash_equals($token,$q['token'])) {
+                throw new Problem('Выборка изменилась. Проверь изменения заново.',409,['code'=>'preview_changed']);
+            }
         }
         $catalog=new CatalogMerge($this->db);
         $source=$merge?$catalog->item($field,$from):null;
@@ -176,10 +178,10 @@ final readonly class BulkEdit
             SQL,[json_encode($updates,JSON_THROW_ON_ERROR)]);
         Problem::check($n===count($updates),'Выборка изменилась. Проверь изменения заново.',409);
         $this->db->executeStatement(<<<'SQL'
-            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint)
-            SELECT current_setting('drengi.book'),op,'edit',?,?,?,prior,result,gen_random_uuid(),''
+            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id)
+            SELECT current_setting('drengi.book'),op,'edit',?,?,?,prior,result,gen_random_uuid(),'',?
             FROM jsonb_to_recordset(CAST(? AS jsonb)) v(op text,prior jsonb,result jsonb)
-            SQL,[$actor,$this->member,$reason,json_encode($history,JSON_THROW_ON_ERROR)]);
+            SQL,[$actor,$this->member,$reason,$this->apiKeyId,json_encode($history,JSON_THROW_ON_ERROR)]);
         $updates=$history=[];
     }
 }

@@ -40,7 +40,7 @@ final readonly class ApiKeys
             default=>throw new Problem('Выбери права ключа.'),
         };
         $writes = self::rights($p['writes']??[],$allowed);
-        $catalog = self::rights($p['catalogWrites']??[],$scope==='identity'?[]:['create','update']);
+        $catalog = self::rights($p['catalogWrites']??[],$scope==='identity'?[]:['create','update','delete']);
         $owner = $p['owner']??null;
         if (array_key_exists('serviceName',$p)) {
             Problem::check($viewer['admin'],'Создавать сервисные аккаунты может только администратор бюджета.',403);

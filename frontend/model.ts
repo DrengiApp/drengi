@@ -39,7 +39,7 @@ export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'l
 type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;total:number;assigned_to:string|null}
 export type ApiKey = {id:string;member:string;name:string;created:number;scope:'identity'|'catalog'|'balances'|'ledger'
-  writes:('create'|'update'|'void')[];catalogWrites:('create'|'update')[]}
+  writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;keys:ApiKey[];services:{id:string;name:string}[]}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean}
