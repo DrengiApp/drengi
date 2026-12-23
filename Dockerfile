@@ -25,6 +25,7 @@ COPY composer.json composer.lock ./
 RUN composer install --no-plugins --no-scripts --no-dev --prefer-dist --no-progress --no-interaction --no-autoloader
 COPY src/ src/
 COPY migrations/ migrations/
+COPY contracts/openapi.json contracts/openapi.json
 COPY VERSION LICENSE ./
 COPY bin/console bin/console
 COPY public/index.php public/index.php

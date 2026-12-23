@@ -57,6 +57,8 @@ async function main(){
   await post('/api/session',{},403,{origin:'https://other.test'})
   await post('/api/session',{},403,{host:'other.test'})
   await post('/api/session',{},403,{'X-Forwarded-Proto':'http'})
+  await post('/api/v1',{},403,{host:'other.test'})
+  await post('/api/v1',{},403,{'X-Forwarded-Proto':'http'})
   for(let i=0;i<5;i++)await post('/api/setup',{code:'wrong'},403)
   await post('/api/setup',{code:initial},403)
   const expired=code(server('code'))
@@ -142,19 +144,25 @@ async function main(){
     await page.getByText(endpoint,{exact:true}).waitFor()
     await click('Создать ключ')
     await input('keyName','Проверка HTTPS')
+    await page.getByRole('radio',{name:/Весь учёт/}).check()
+    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)))
     await click('Создать ключ')
     await page.getByRole('heading',{name:'Ключ создан'}).waitFor()
-    const result=await page.evaluate(async url=>{
+    const result=await page.evaluate(async ()=>{
       const token=document.querySelector('code.api-value').textContent
-      const res=await fetch(url,{credentials:'omit',headers:{Authorization:'Bearer '+token}})
-      const data=await res.json()
-      return [res.status,data.name,data.member?.name,data.key?.name]
-    },endpoint)
-    assert.deepEqual(result,[200,'Семья','Автор','Проверка HTTPS'])
+      const options={credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token}}
+      const root=await (await fetch('/api/v1/',options)).json()
+      const spec=await (await fetch(root.links.openapi,{credentials:'omit'})).json()
+      if(new URL(root.links.budget).origin!==location.origin)throw new Error('Unexpected API origin')
+      const data=await (await fetch(root.links.budget,options)).json()
+      return [root.links.budget,root.role,root.key.scope,data.name,data.member.name,data.key.name,data.timezone,spec]
+    })
+    assert.deepEqual(result,[endpoint,'admin','ledger','Семья','Автор','Проверка HTTPS','Europe/Berlin',
+      JSON.parse(fs.readFileSync('contracts/openapi.json','utf8'))])
     await click('Готово')
     await page.getByText('Проверка HTTPS',{exact:true}).waitFor()
     await page.keyboard.press('Escape')
-    console.log('OK HTTPS budget endpoint and Bearer authentication without cookies')
+    console.log('OK HTTPS discovery, bundled OpenAPI and budget via Bearer without cookies or redirects')
     await post('/api/setup',{code:valid},410)
     reject('code')
     await click('Закрыть доступ')

@@ -11,6 +11,9 @@ const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref(''
 const titles={list:'API-ключи',issue:'Новый API-ключ',service:'Новый сервисный аккаунт',ready:'Ключ создан',revoke:'Отозвать ключ?'}
 const screen=ref<keyof typeof titles>('list')
 const owner=ref(''),profile=ref(''),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
+const addresses={root:'Корень API',endpoint:'Адрес API бюджета'}
+const scopes={identity:'Только проверка подключения',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
+const scope=ref<ApiKey['scope']>('identity')
 const owners=computed(()=>{
   const {services,keys}=directory.value!
   return [{id:viewer.value.member,name:viewer.value.name},...services]
@@ -43,6 +46,7 @@ function issue(person?:{id:string;name:string}){
   owner.value=person?.id||''
   profile.value=person?.name||''
   name.value=''
+  scope.value='identity'
   show(person?'issue':'service')
 }
 async function create(){
@@ -50,7 +54,7 @@ async function create(){
   busy.value=true;error.value=''
   try{
     const target=owner.value?{owner:owner.value}:{serviceName:profile.value}
-    const result=await api('createApiKey',{name:name.value,...target})
+    const result=await api('createApiKey',{name:name.value,scope:scope.value,...target})
     show('ready')
     secret.value=result.token
     if(!owner.value)void bootstrap()
@@ -68,12 +72,12 @@ async function revoke(){
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
-async function copy(what:'endpoint'|'secret'){
+async function copy(what:keyof typeof addresses|'secret'){
   clearTimeout(timer)
   const target=document.getElementById(id+what)!
   try{
     await navigator.clipboard.writeText(target.textContent!)
-    message.value=what==='endpoint'?'Адрес скопирован':'Ключ скопирован'
+    message.value=what==='secret'?'Ключ скопирован':'Адрес скопирован'
   }catch{
     target.focus()
     window.getSelection()?.selectAllChildren(target)
@@ -89,17 +93,20 @@ async function copy(what:'endpoint'|'secret'){
       <button v-if="screen==='list'" class="link" :disabled="busy" @click="refresh">Обновить</button>
     </div>
     <template v-if="screen==='list'||screen==='ready'">
-      <div class="field" v-if="directory">
-        <span>Адрес API бюджета</span>
-        <div class="api-value between">
-          <code :id="id+'endpoint'" tabindex="-1" translate="no" @command="copy('endpoint')"><template
-            v-for="(part,i) in directory.endpoint.split('/')" :key="i">{{i?'/':''}}<wbr v-if="i>2">{{part}}</template></code>
-          <button type="button" class="iconbtn" aria-label="Скопировать адрес API" title="Скопировать адрес API"
-            v-bind="{command:'--copy',commandfor:id+'endpoint'}" @click="!commands && copy('endpoint')"><Icon name="copy"/></button>
+      <template v-if="directory">
+        <div class="field" v-for="(label,kind) in addresses" :key="kind">
+          <span>{{label}}</span>
+          <div class="api-value between">
+            <code :id="id+kind" tabindex="-1" translate="no" @command="copy(kind)"><template
+              v-for="(part,i) in directory[kind].split('/')" :key="i">{{i?'/':''}}<wbr v-if="i>2">{{part}}</template></code>
+            <button type="button" class="iconbtn" :aria-label="kind==='root'?'Скопировать корень API':'Скопировать адрес API'"
+              :title="'Скопировать '+label.toLowerCase()" v-bind="{command:'--copy',commandfor:id+kind}"
+              @click="!commands && copy(kind)"><Icon name="copy"/></button>
+          </div>
         </div>
-      </div>
+      </template>
       <template v-if="screen==='ready'">
-        <p><strong>{{name}}</strong> · {{profile}}</p>
+        <p><strong>{{name}}</strong> · {{profile}}<br>{{scopes[scope]}}</p>
         <small>Сохрани ключ сейчас. После закрытия окна получить его повторно нельзя.</small>
         <code class="api-value" :id="id+'secret'" tabindex="-1" translate="no" @command="copy('secret')">{{secret}}</code>
         <button type="button" class="primary" autofocus v-bind="{command:'--copy',commandfor:id+'secret'}"
@@ -109,7 +116,7 @@ async function copy(what:'endpoint'|'secret'){
       </template>
       <small class="mint" role="status">{{message}}</small>
       <template v-if="screen==='list'&&directory">
-        <small>Ключ работает только в этом бюджете. Пока можно проверить подключение. Запрос GET вернёт название бюджета и владельца ключа.</small>
+        <small>Ключ действует в одном бюджете. GET к корню API покажет владельца, права ключа и ссылки на доступные данные.</small>
         <template v-for="(person,index) in owners" :key="person.id">
           <h3 v-if="index===1">Сервисные аккаунты</h3>
           <section class="people-list" :aria-labelledby="id+person.id">
@@ -119,7 +126,7 @@ async function copy(what:'endpoint'|'secret'){
             </div>
             <small v-if="!person.keys.length">Нет действующих ключей</small>
             <div v-for="key in person.keys" :key="key.id" class="identity between">
-              <span><strong :id="id+key.id">{{key.name}}</strong><small>Создан {{new Date(key.created*1000).toLocaleDateString('ru')}}</small></span>
+              <span><strong :id="id+key.id">{{key.name}}</strong><small>{{scopes[key.scope]}} · {{new Date(key.created*1000).toLocaleDateString('ru')}}</small></span>
               <button class="link negative" :aria-describedby="id+key.id+' '+id+person.id" :disabled="busy"
                 @click="selected=key;profile=person.name;show('revoke')">Отозвать</button>
             </div>
@@ -139,7 +146,7 @@ async function copy(what:'endpoint'|'secret'){
         <button class="danger" :disabled="busy" @click="revoke">Отозвать ключ</button>
       </div>
     </template>
-    <form v-else class="stack" method="post" @submit.prevent="create">
+    <form v-else class="stack" method="post" action="/api/createApiKey" @submit.prevent="create">
       <template v-if="screen==='service'">
         <small>Аккаунт получит доступ только по API, без логина и пароля. Первый ключ создадим сразу.</small>
         <label class="field">Имя сервисного аккаунта
@@ -150,6 +157,14 @@ async function copy(what:'endpoint'|'secret'){
       <label class="field">Название ключа
         <input v-model.trim="name" name="keyName" required :autofocus="screen==='issue'" autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
       </label>
+      <fieldset class="scopes" :disabled="busy">
+        <legend>Что разрешить читать</legend>
+        <label v-for="(label,value) in scopes" :key="value" class="flex" :for="id+value">
+          <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value">
+          {{label}}
+        </label>
+        <small>Ключ не позволяет менять данные. Чтобы сменить права, выпусти новый ключ.</small>
+      </fieldset>
       <button type="submit" class="primary" :disabled="busy">{{owner?'Создать ключ':'Создать аккаунт и ключ'}}</button>
     </form>
     <Notice :error="error"/>
@@ -164,4 +179,6 @@ small code {font-size:1em;color:var(--ink)}
 code {user-select:all}
 [role=status]:empty {position:absolute}
 .people-list .link {min-height:40px}
+.scopes label {min-height:48px;cursor:pointer;gap:10px}
+.scopes input[type=radio] {width:1.2rem;height:1.2rem;min-height:0;padding:0;margin:0;flex:none}
 </style>

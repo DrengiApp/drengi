@@ -11,7 +11,7 @@ final readonly class ApiKeys
 
     public function listing(bool $admin): array
     {
-        $keys = $this->db->fetchAllAssociative('SELECT id,member,name,extract(epoch FROM created_at)::bigint AS created
+        $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,extract(epoch FROM created_at)::bigint AS created
             FROM api_keys ORDER BY created_at DESC,id');
         $services = $admin ? $this->db->fetchAllAssociative('SELECT id,name FROM book_people
             WHERE active AND service ORDER BY lower(name),id') : [];
@@ -21,6 +21,8 @@ final readonly class ApiKeys
     public function issue(array $p, array $viewer): array
     {
         $name = Budgets::name($p['name']??null);
+        $scope = $p['scope']??'identity';
+        Problem::check(in_array($scope,['identity','balances','ledger'],true),'Выбери права ключа.');
         $owner = $p['owner']??null;
         if (array_key_exists('serviceName',$p)) {
             Problem::check($viewer['admin'],'Создавать сервисные аккаунты может только администратор бюджета.',403);
@@ -36,9 +38,9 @@ final readonly class ApiKeys
                 'Нельзя выпустить ключ для этого аккаунта.',403);
         }
         $token = 'drg_'.bin2hex(random_bytes(32));
-        $id = $this->db->fetchOne("INSERT INTO api_keys(book,member,name,digest)
-            VALUES(current_setting('drengi.book'),?,?,?) ON CONFLICT (book,member,lower(name)) DO NOTHING RETURNING id",
-            [$owner,$name,hash('sha256',$token)]);
+        $id = $this->db->fetchOne("INSERT INTO api_keys(book,member,name,digest,scope)
+            VALUES(current_setting('drengi.book'),?,?,?,?) ON CONFLICT (book,member,lower(name)) DO NOTHING RETURNING id",
+            [$owner,$name,hash('sha256',$token),$scope]);
         Problem::check((bool)$id,'У этого аккаунта уже есть ключ с таким названием. Выбери другое.',409);
         return compact('id','owner','token');
     }
@@ -50,7 +52,7 @@ final readonly class ApiKeys
         return ['ok'=>true];
     }
 
-    /** Call inside Database::inBook using the budget in the route. Never fall back to a browser session. */
+    /** Inside Database::inBook, with an empty book only for discovery. Never use a browser session. */
     public function authenticate(string $authorization): array
     {
         $error = 'Укажи действующий API-ключ для этого бюджета.';
@@ -58,7 +60,8 @@ final readonly class ApiKeys
         $this->db->fetchOne("SELECT set_config('drengi.api_key',?,true)",[hash('sha256',$match[1])]);
         $identity = $this->db->fetchAssociative('SELECT * FROM api_identity');
         Problem::check((bool)$identity,$error,401);
-        $this->db->fetchOne("SELECT set_config('drengi.member',?,true)",[$identity['member']]);
+        $this->db->fetchOne("SELECT set_config('drengi.book',?,true), set_config('drengi.member',?,true)",
+            [$identity['book'],$identity['member']]);
         return $identity;
     }
 }

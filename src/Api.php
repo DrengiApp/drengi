@@ -8,7 +8,6 @@ use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, R
 
 final class Api
 {
-    public const BUDGET_PATH = '/api/v1/budgets/{budget}';
     private const WRITE = ['save','void','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
         'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
@@ -36,19 +35,39 @@ final class Api
             && (!$server || $request->headers->get('x-forwarded-proto')==='https');
     }
 
-    public function budget(Request $request, string $budget): Response
+    private static function json(array $data, int $status=200, array $headers=[]): JsonResponse
+    {
+        $json = json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_HEX_TAG);
+        return JsonResponse::fromJsonString($json,$status,$headers);
+    }
+
+    public function v1(Request $request, string $resource, string $budget='', ?string $id=null): Response
     {
         try {
-            Problem::check($this->validHost($request),'Запрос отклонён.',403);
-            $identity = Database::inBook(Database::open(),$budget,fn(Connection $db)=>
-                (new ApiKeys($db))->authenticate($request->headers->get('Authorization','')));
-            return new JsonResponse(['id'=>$budget,'name'=>$identity['budget'],
-                'member'=>['id'=>$identity['member'],'name'=>$identity['profile'],'service'=>$identity['service']],
-                'key'=>['id'=>$identity['id'],'name'=>$identity['name']]]);
+            if (!$this->validHost($request)) throw new Problem('Запрос отклонён.',403,['code'=>'invalid_host']);
+            Problem::check($resource!=='missing','Ресурс не найден.',404);
+            Problem::check(in_array($request->getMethod(),['GET','HEAD'],true),'Доступно только чтение.',405);
+            if ($resource==='openapi') {
+                return JsonResponse::fromJsonString(file_get_contents(dirname(__DIR__).'/contracts/openapi.json'));
+            }
+            $result = Database::inBook(Database::open(),$budget,function (Connection $db) use ($request,$resource,$id) {
+                $identity = (new ApiKeys($db))->authenticate($request->headers->get('Authorization',''));
+                return (new ApiV1($db,$this->origin(),$identity))->read($resource,$id,$request->query->all());
+            });
+            return self::json($result);
         } catch (Problem $e) {
-            $unauthorized = $e->getCode()===401;
-            return new JsonResponse(['error'=>['code'=>$unauthorized?'invalid_token':'invalid_host','message'=>$e->getMessage()]],
-                $e->getCode(),$unauthorized ? ['WWW-Authenticate'=>'Bearer'] : []);
+            $status = $e->getCode();
+            $code = $e->fields['code'] ?? match ($status) {
+                401=>'invalid_token',403=>'insufficient_scope',404=>'not_found',405=>'method_not_allowed',
+                409=>'snapshot_changed',default=>'invalid_parameter',
+            };
+            $headers = match ($status) {
+                401=>['WWW-Authenticate'=>'Bearer'],405=>['Allow'=>'GET, HEAD'],default=>[],
+            };
+            return self::json(['error'=>['code'=>$code,'message'=>$e->getMessage()]+$e->fields],$status,$headers);
+        } catch (\Throwable $e) {
+            error_log('Drengi API: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
+            return self::json(['error'=>['code'=>'internal_error','message'=>'Не удалось получить данные.']],500);
         }
     }
 
@@ -194,7 +213,8 @@ final class Api
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin']),
             'apiKeys' => (new ApiKeys($db))->listing($viewer['admin']) + [
-                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($p['book']),self::BUDGET_PATH)],
+                'root'=>$this->origin().ApiV1::PATHS['root'],
+                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($p['book']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
             'revokeApiKey' => (new ApiKeys($db))->revoke($p),
             'profile' => $budgets->profile($p,$viewer),

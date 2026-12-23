@@ -21,8 +21,14 @@ final class Kernel extends BaseKernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->add('login','/session')->controller([Api::class,'login'])->methods(['POST']);
-        $routes->add('api_budget',Api::BUDGET_PATH)->controller([Api::class,'budget'])
-            ->requirements(['budget'=>'[a-zA-Z0-9_-]{1,128}'])->methods(['GET']);
+        // Accept a trailing slash directly. A redirect must never send a Bearer client to the proxy's HTTP origin.
+        foreach (ApiV1::PATHS+['alias'=>'/api'] as $name=>$path) {
+            $routes->add('api_'.$name,$path.'{slash}')->controller([Api::class,'v1'])
+                ->defaults(['resource'=>$name==='alias'?'root':$name])
+                ->requirements(['budget'=>'[a-zA-Z0-9_-]{1,128}','id'=>'[a-zA-Z0-9_-]{1,160}','slash'=>'/?']);
+        }
+        $routes->add('api_missing','/api/v1/{path}')->controller([Api::class,'v1'])
+            ->requirements(['path'=>'.+'])->defaults(['resource'=>'missing']);
         $routes->add('book','/api/{action}')->controller([Api::class,'call'])->methods(['POST']);
     }
 }

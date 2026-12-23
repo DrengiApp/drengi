@@ -4,6 +4,8 @@
 !LICENSE
 !composer.json
 !composer.lock
+!contracts/
+!contracts/openapi.json
 !package.json
 !package-lock.json
 !tsconfig.json

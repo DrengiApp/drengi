@@ -199,11 +199,11 @@ final readonly class Reports
         return [implode(' AND ', $parts),$p];
     }
 
-    private static function page(array $q): array
+    private static function page(array $q, int $size=self::PAGE): array
     {
         $offset = $q['offset']??0;
         Problem::check(is_int($offset) && $offset>=0 && $offset<=10000000);
-        return [!empty($q['asc']) ? 'ASC' : 'DESC', ' LIMIT '.self::PAGE.' OFFSET '.$offset];
+        return [!empty($q['asc']) ? 'ASC' : 'DESC', ' LIMIT '.$size.' OFFSET '.$offset];
     }
 
     /** Same hits as the journal, but across every page. A merge also includes openings. */
@@ -286,12 +286,60 @@ final readonly class Reports
         return $data;
     }
 
-    public function statement(array $q): array
+    public function summary(array $q): array
     {
-        Problem::check(!empty($q['account']) && (bool)$this->db->fetchOne(
-            "SELECT 1 FROM objects WHERE id=? AND kind='account'", [$q['account']]), 'Выбери счёт для выписки.');
+        [$where,$p] = $this->filter($q);
+        return $this->db->fetchAllAssociative("SELECT asset,sum(greatest(minor,0))::text AS income,
+            sum(greatest(-minor::numeric,0))::text AS expense,sum(minor)::text AS net
+            FROM entries WHERE $where AND kind IN ('expense','income') GROUP BY asset ORDER BY asset",$p);
+    }
+
+    /** Seek by the last matching group, never by a single movement of a multi-line operation. */
+    public function transactions(array $q, int $limit, ?array $before): array
+    {
+        [$where,$p] = $this->filter($q,true);
+        // Type belongs to the operation. A fee can match a category without turning a transfer into an expense.
+        if (isset($q['category'])) $where .= " AND kind='expense'";
+        if (isset($q['source'])) $where .= " AND kind='income'";
+        if (isset($q['type'])) {
+            if (in_array($q['type'],['transfer','exchange'],true)) {
+                $where .= ' AND EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind=:type)';
+            } else {
+                $where .= ' AND kind=:type';
+                if ($q['type']==='expense') {
+                    $where .= " AND NOT EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind IN ('transfer','exchange'))";
+                }
+            }
+            $p['type'] = $q['type'];
+        }
+        $having = '';
+        if ($before) {
+            $having = 'HAVING (max(moment),max(id)) < (to_timestamp(:stamp),:entry)';
+            [$p['stamp'],$p['entry']] = $before;
+        }
+        $sql = "WITH page AS (
+                SELECT op,array_agg(id) AS hits,max(moment) AS last,max(id) AS tiebreak
+                FROM entries WHERE $where GROUP BY op $having ORDER BY last DESC,tiebreak DESC LIMIT $limit)
+            SELECT {$this->fields()},e.id=ANY(hits) AS matched,extract(epoch FROM last)::bigint AS stamp,tiebreak,
+                (SELECT coalesce(max(version),0)::text FROM history WHERE op=page.op) AS version
+            FROM page JOIN entries e ON e.op=page.op ORDER BY last DESC,tiebreak DESC,e.id";
+        $ops = [];
+        foreach ($this->db->iterateAssociative($sql,$p) as $row) {
+            $op = $row['op'];
+            $ops[$op] ??= ['op'=>$op,'version'=>$row['version'],'position'=>$row['stamp'].'.'.$row['tiebreak']];
+            $row['tags'] = json_decode($row['tags']);
+            $ops[$op]['lines'][] = $row;
+        }
+        return array_values($ops);
+    }
+
+    public function statement(array $q, int $size=self::PAGE): array
+    {
+        Problem::check(($q['account']??'')!=='','Выбери счёт для выписки.');
+        Problem::check((bool)$this->db->fetchOne(
+            "SELECT 1 FROM objects WHERE id=? AND kind='account'", [$q['account']]), 'Счёт не найден.',404);
         [$where,$p] = $this->filter(array_intersect_key($q,array_flip(['from','to','account','asset','after'])),true);
-        [$dir,$limit] = self::page($q);
+        [$dir,$limit] = self::page($q,$size);
         $asset = isset($p['asset']) ? 'AND asset=:asset' : '';
         $totals = $this->db->fetchAllAssociative("SELECT asset,
             sum(CASE WHEN moment<:first THEN minor ELSE 0 END)::text initial,
