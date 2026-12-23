@@ -31,7 +31,7 @@ export type Operation = {op:string;version:number;lines:Line[]}
 export type MoneyRow = {asset:string;minor:string}
 export type Balance = MoneyRow & {account:string}
 export type Totals = {asset:string;incoming:string;outgoing:string}
-export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string}
+export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string}
 export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
@@ -329,7 +329,7 @@ type Answers = {
   people:{people:Person[];invitations:Invitation[]}; invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
   apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
-  export:Blob; convert:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
+  export:Blob; convert:Blob; exportTable:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
   ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string}
   myTimezone:{timezone:string}
   catalog:Catalog; balances:{balances:Balance[];quotes:Quotes}; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
@@ -362,7 +362,7 @@ sync.onmessage=({data})=>{
     else changes.value++
   }
 }
-type Answer<K extends keyof Answers> = K extends 'import'|'export'|'convert'|'append' ? Answers[K] : Answers[K]&Reply
+type Answer<K extends keyof Answers> = K extends 'import'|'export'|'exportTable'|'convert'|'append' ? Answers[K] : Answers[K]&Reply
 export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
   if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
   const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
@@ -398,9 +398,12 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
       throw new Failure(write?'Связь прервалась. Повтори без изменений или проверь журнал.':'Нет связи с сервером.')
     }
   }
-  const download=action==='export'||action==='convert'
-  const zip=download && res.ok && res.headers.get('Content-Type')?.split(';')[0]==='application/zip'
-  const answer=await (zip?res.blob():res.json()).catch(()=>null)
+  const download=action==='export'||action==='convert'||action==='exportTable'
+  const mime=res.headers.get('Content-Type')?.split(';')[0]||''
+  const binary=download && res.ok && (action==='exportTable'?
+    ['text/csv','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.oasis.opendocument.spreadsheet'].includes(mime):
+    mime==='application/zip')
+  const answer=await (binary?res.blob():res.json()).catch(()=>null)
   if(identity && identity!==account.value?.id)throw new Failure('Сеанс изменился.')
   if(res.status===401 && action!=='signIn')lock()
   if(res.status===403 && answer?.unavailable){
@@ -409,7 +412,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     unavailable.value=answer.error
   }
   if(res.status===409 && answer?.replaced===true) replaced.value=true
-  if(!res.ok || !answer || (download&&!zip)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
+  if(!res.ok || !answer || (download&&!binary)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
   if(action==='import' && answer.applied===true){
     if(answer.authors.length>1){
       try { sessionStorage.setItem('drengi:imported',answer.createdBook||book) } catch { /* Storage is optional. */ }

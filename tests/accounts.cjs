@@ -455,6 +455,16 @@ async function test(browser){
   await archive(bob,member,null,403)
   const familyKey=await apiKeys(owner,bob,home,member)
   await appendOperations(bob,member)
+  const table={...member,from:'2025-01-12',to:'2025-01-14',view:'journal',layout:'analysis',format:'csv',
+    revision:(await catalog(bob,family)).revision}
+  const csv=await bob.context().request.post(base+'api/exportTable',{headers,data:table})
+  assert.equal(csv.status(),200)
+  assert.match(csv.headers()['content-type'],/^text\/csv/)
+  assert.match(csv.headers()['cache-control'],/no-store/)
+  assert.match(await csv.text(),/ID проводки/)
+  await api(bob,'exportTable',{...table,access:undefined},409)
+  await api(bob,'exportTable',{...table,generation:randomUUID()},409)
+  await api(bob,'exportTable',{...table,book:'personal'},403)
   await checkKey(family,familyKey)
   await require('./api.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,...data}),
     (action,data)=>api(owner,action,{...home,...data}))
@@ -660,6 +670,7 @@ async function test(browser){
   await api(bob,'catalog',shift,403)
   await api(bob,'save',{...shift,request:randomUUID()},403)
   await api(bob,'bulk',{...shift,request:randomUUID()},403)
+  await api(bob,'exportTable',{...table,...shift},403)
   assert.equal((await api(bob,'session')).books.length,1)
   assert.equal((await api(owner,'operation',{...team,op:'p102'})).lines[0].author,shift.member)
   const again=await api(owner,'invite',{...team,target:shift.member})

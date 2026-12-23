@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef} from 'vue'
-import {api,archivedBy,bootstrap,changes,cutLabel,Failure,iso,items,kinds,label,list,path,requestKey,singular,toast,today,unitOptions,units,
-  type Asset,type BulkPlan,type Filters,type Item,type Kind,type Line,type ObjKind} from './model'
+import {api,archivedBy,bootstrap,changes,Failure,iso,items,label,list,path,requestKey,singular,toast,today,unitOptions,units,
+  type Asset,type BulkPlan,type Filters,type Item,type Line,type ObjKind} from './model'
+import {currency,filterScope} from './useFilters'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
@@ -25,15 +26,6 @@ const request=requestKey()
 const kind=computed<ObjKind|'asset'>(()=>p.item?('kind' in p.item?p.item.kind:'asset'):
   field.value.startsWith('asset')?'asset':field.value.startsWith('account')?'account':
   field.value==='source'?'source':field.value==='category'?'category':'tag')
-const currency=(a:Asset)=>[a.name,a.code===a.name?'':a.code,a.hidden?'архив':''].filter(Boolean).join(' · ')
-const scope=computed(()=>{
-  const f=filter.value
-  if(!f)return ''
-  const period=f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
-  return [period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
-    path(f.account),path(f.ref)+(f.exactRef?' (без вложенных)':''),f.tag&&'#'+path(f.tag),label(f.author),
-    f.text?.trim()&&'«'+f.text.trim()+'»',f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
-})
 const duplicate=computed(()=>{
   const f=filter.value
   if(!f||field.value!=='asset'||!f.asset||f.from!=='1900-01-01'||f.to<today.value||
@@ -117,7 +109,7 @@ function describe(row:Line){
     <Modal v-if="open" :title="plan?'Проверка изменений':item?'Объединение':'Действия со списком'" :wide="!!plan" :busy="busy" @close="open=false">
       <div v-if="!source&&filter" class="bulk-scope">
         <strong>Все страницы выборки</strong>
-        <small>{{scope}}
+        <small>{{filterScope(filter)}}
           <template v-if="filter.asset">
             <template v-if="filter.min"> · от <Money :n="filter.min" :asset="filter.asset"/></template>
             <template v-if="filter.max"> · до <Money :n="filter.max" :asset="filter.asset"/></template>

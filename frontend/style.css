@@ -396,6 +396,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .dates input {min-height:37px;font-size:.9rem;padding:6px 9px;max-width:153px;color:var(--ink)}
 .filter-head {flex-wrap:nowrap}
 .filter-tools {flex:none}
+.journal .filter-head {flex-wrap:wrap}
+.journal .filter-tools {margin-left:auto;max-width:100%;flex-wrap:wrap}
 .bulk-trigger {width:auto;gap:6px;padding-inline:8px;font-size:.9rem}
 .bulk-scope,.bulk-row {display:grid;gap:5px;overflow-wrap:anywhere}
 .bulk-scope {padding:12px 14px;border-radius:10px;background:var(--well);font-size:.94rem}

@@ -222,6 +222,22 @@ final readonly class Reports
         return [!empty($q['asc']) ? 'ASC' : 'DESC', ' LIMIT '.$size.' OFFSET '.$offset];
     }
 
+    public function priceSnapshot(): string
+    {
+        return $this->db->fetchOne("SELECT revision||'/'||".Rates::today($this->db,$this->zone)." FROM rate_version");
+    }
+
+    // Price all matching lines in one query, without sending all IDs back as a page parameter.
+    private function linePrices(array $q,string $where,array &$p,string $id): array
+    {
+        if (($q['target']??'')==='') return ['WITH ','',''];
+        Rates::target($this->db,$q['target']);
+        $p['target']=$q['target'];
+        $rows="SELECT id,asset,minor,({$this->local()})::date AS day FROM entries WHERE $where";
+        return [Rates::valued($this->db,$this->zone,$q['mode']??'historical',$rows).', ',
+            ',trim_scale(price.converted)::text AS converted'," LEFT JOIN valued price ON price.id=$id"];
+    }
+
     /** Same hits as the journal, but across every page. A merge also includes openings. */
     public function batchLines(array $filter, ?string $source, string $kind): \Generator
     {
@@ -234,9 +250,11 @@ final readonly class Reports
             };
             $params = [$source];
         }
-        $sql = "WITH selection AS (SELECT op,array_agg(id) hits,max(moment) last,max(id) tiebreak FROM entries WHERE $where GROUP BY op)
-            SELECT {$this->fields()},e.id=ANY(hits) AS matched FROM selection s JOIN entries e USING(op)
-            ORDER BY s.last DESC,s.tiebreak DESC,e.id";
+        [$dir] = self::page($filter);
+        [$with,$price,$join] = $this->linePrices($filter,$where,$params,'e.id');
+        $sql = $with."selection AS (SELECT op,array_agg(id) hits,max(moment) last,max(id) tiebreak FROM entries WHERE $where GROUP BY op)
+            SELECT {$this->fields()},e.id=ANY(hits) AS matched $price FROM selection s JOIN entries e USING(op) $join
+            ORDER BY s.last $dir,s.tiebreak $dir,e.id";
         $lines = [];
         foreach ($this->db->iterateAssociative($sql,$params) as $row) {
             if ($lines && $lines[0]['op']!==$row['op']) {
@@ -269,7 +287,7 @@ final readonly class Reports
         }
         $sums="SELECT kind,asset,sum(minor)::text minor,
             sum(greatest(-minor,0))::text outgoing,sum(greatest(minor,0))::text incoming";
-        if (!empty($q['target'])) {
+        if (($q['target']??'')!=='') {
             Rates::target($this->db,$q['target']);
             $p['target']=$q['target'];
             $ids=[];
@@ -293,6 +311,7 @@ final readonly class Reports
             $totals=$this->db->fetchAllAssociative("$sums FROM entries WHERE $where GROUP BY kind,asset",$p);
         }
         $data = ['ops'=>array_values($ops), 'total'=>$total,'totals'=>$totals];
+        if (($q['target']??'')!=='') $data['snapshot']=$this->priceSnapshot();
         if (!empty($q['nearby']) && !$ops) {
             foreach (['earlier'=>['<','DESC','first'],'later'=>['>=','ASC','stop']] as $key=>[$sign,$order,$param]) {
                 $data[$key] = $this->db->fetchOne("SELECT ({$this->local()})::date FROM entries
@@ -352,11 +371,36 @@ final readonly class Reports
 
     public function statement(array $q, int $size=self::PAGE): array
     {
+        [$lines,$totals,$where,$p]=$this->statementQuery($q,$size);
+        $rows=iterator_to_array($lines,false);
+        $total=(int)($rows[0]['total']??0);
+        foreach ($rows as &$r) unset($r['total']);
+        $result=['total'=>$total,'totals'=>$totals];
+        if (($q['target']??'')!=='') {
+            $result['valuation']=$this->statementValue($q,$totals,$rows,$where,$p);
+        }
+        return $result+['rows'=>$rows];
+    }
+
+    /** One journal operation or one statement movement per group, across all pages. */
+    public function exportRows(array $q,bool $statement): \Generator
+    {
+        if (!$statement) {
+            yield from $this->batchLines($q,null,'');
+            return;
+        }
+        [$lines]=$this->statementQuery($q,null);
+        foreach ($lines as $line) yield [$line];
+    }
+
+    private function statementQuery(array $q, ?int $size): array
+    {
         Problem::check(($q['account']??'')!=='','Выбери счёт для выписки.');
         Problem::check((bool)$this->db->fetchOne(
             "SELECT 1 FROM objects WHERE id=? AND kind='account'", [$q['account']]), 'Счёт не найден.',404);
         [$where,$p] = $this->filter(array_intersect_key($q,array_flip(['from','to','account','asset','after'])));
-        [$dir,$limit] = self::page($q,$size);
+        [$dir,$limit] = self::page($q,$size??self::PAGE);
+        if ($size===null) $limit='';
         $asset = isset($p['asset']) ? 'AND asset=:asset' : '';
         // An opening precedes every period, including one entirely before the first payment.
         $totals = $this->db->fetchAllAssociative("WITH amounts AS (
@@ -380,22 +424,25 @@ final readonly class Reports
                   AND strpos(replace(lower(o.name),'ё','е'),:search)>0)";
         }
         // Apply text search after the window. A hidden payment still affects the running balance.
-        $rows = $this->db->fetchAllAssociative("WITH s AS (SELECT {$this->fields()},moment AS at_stamp,
+        [$with,$price,$join] = $size===null ? $this->linePrices($q,$where,$p,'s.id::bigint') : ['WITH ','',''];
+        $extra = $size===null ? ",e.kind='expense' AND EXISTS (SELECT 1 FROM entries pair
+            WHERE pair.op=e.op AND pair.kind IN ('transfer','exchange')) AS fee" : '';
+        $rows = $this->db->iterateAssociative($with."s AS (SELECT {$this->fields()},moment AS at_stamp,
             sum(minor) OVER(PARTITION BY asset ORDER BY moment,id ROWS UNBOUNDED PRECEDING)::text AS delta,
-            (SELECT peer.account FROM entries peer WHERE e.kind='transfer' AND peer.op=e.op AND peer.kind='transfer' AND peer.id<>e.id LIMIT 1) peer
+            (SELECT peer.account FROM entries peer WHERE e.kind='transfer' AND peer.op=e.op AND peer.kind='transfer' AND peer.id<>e.id LIMIT 1) peer $extra
             FROM entries e WHERE $where)
-            SELECT s.*,count(*) OVER() AS total FROM s $match ORDER BY at_stamp $dir,s.id::bigint $dir $limit", $p);
-        $total = (int)($rows[0]['total']??0);
-        foreach ($rows as &$r) {
+            SELECT s.*,count(*) OVER() AS total $price FROM s $join $match ORDER BY at_stamp $dir,s.id::bigint $dir $limit", $p);
+        return [self::runningBalances($rows,$initial),$totals,$where,$p];
+    }
+
+    private static function runningBalances(iterable $rows,array $initial): \Generator
+    {
+        foreach ($rows as $r) {
             $r['running'] = bcadd($initial[$r['asset']], $r['delta'], 0);
             $r['tags'] = json_decode($r['tags']);
-            unset($r['at_stamp'],$r['total'],$r['delta']);
+            unset($r['at_stamp'],$r['delta']);
+            yield $r;
         }
-        $result=['total'=>$total,'totals'=>$totals];
-        if (!empty($q['target'])) {
-            $result['valuation']=$this->statementValue($q,$totals,$rows,$where,$p);
-        }
-        return $result+['rows'=>$rows];
     }
 
     // Value the boundaries independently. A text search and paging affect only the requested detail lines.
@@ -437,7 +484,7 @@ final readonly class Reports
         foreach ($page as &$r) $r['converted']=$lines[$r['id']]??null;
         $result['difference']=in_array(null,$result,true)?null:
             bcsub(bcsub($result['closing'],$result['initial'],0),bcsub($result['incoming'],$result['outgoing'],0),0);
-        $result['snapshot']=$db->fetchOne("SELECT revision||'/'||".Rates::today($db,$this->zone)." FROM rate_version");
+        $result['snapshot']=$this->priceSnapshot();
         return $result;
     }
 

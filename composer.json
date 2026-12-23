@@ -11,6 +11,7 @@
         "ext-zip": "*",
         "doctrine/dbal": "^4.3",
         "doctrine/migrations": "^3.9",
+        "openspout/openspout": "^5.16.2",
         "symfony/console": "7.4.*",
         "symfony/framework-bundle": "7.4.*",
         "symfony/http-foundation": "7.4.*",

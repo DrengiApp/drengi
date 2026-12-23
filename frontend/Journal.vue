@@ -12,6 +12,7 @@ import Notice from './Notice.vue'
 import JournalRows from './JournalRows.vue'
 import Filters from './Filters.vue'
 import BulkActions from './BulkActions.vue'
+import TableExport from './TableExport.vue'
 
 const p=defineProps<{daily?:boolean;initial?:Partial<Query>;go:Go;reset?:number;saving?:boolean}>()
 const emit=defineEmits<{open:[id:string]}>()
@@ -75,6 +76,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
       <template #actions>
         <template v-if="!daily">
           <button class="link muted journal-sort" @click="filter.asc=!filter.asc"><Icon name="history" :size="16"/>{{filter.asc?'Сначала старые':'Сначала новые'}}</button>
+          <TableExport view="journal" :query="clean.value" :data="data" :loading="loading" :error="clean.error||error"/>
           <BulkActions :filter="clean.value" :disabled="loading||!data?.total" @done="offset=0"/>
         </template>
       </template>

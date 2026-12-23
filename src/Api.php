@@ -176,6 +176,7 @@ final class Api
             Problem::check(is_string($book) && $book!=='' && strlen($book)<=128 && !str_contains($book,"\0"),'Недоступный бюджет.',403);
             $out = Database::inBook($db,$book,
                 fn() => $this->execute($db,$budgets,$action,$p,$request), in_array($action,self::WRITE,true));
+            if ($out instanceof Response) return $out;
             if ($action==='export' || $action==='convert') {
                 return new Response($out,200,['Content-Type'=>'application/zip',
                     'Content-Disposition'=>'attachment; filename="Drengi-'.gmdate('Y-m-d').'.drengi"']);
@@ -191,15 +192,16 @@ final class Api
         }
     }
 
-    private function execute(Connection $db, Budgets $budgets, string $action, array $p, Request $request): array|string
+    private function execute(Connection $db, Budgets $budgets, string $action, array $p, Request $request): array|string|Response
     {
         $viewer = $budgets->viewer($p);
-        if ((isset($p['generation']) || in_array($action,self::WRITE,true) || $action==='export')
+        $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable'],true);
+        if ((isset($p['generation']) || $requireContext)
             && ($p['generation']??null)!==$viewer['generation']) {
             throw new Problem('Данные бюджета заменены. Перезагрузи страницу.',409,['replaced'=>true]);
         }
         unset($viewer['generation']);
-        if (in_array($action,self::WRITE,true) || $action==='export') {
+        if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
         if (in_array($action,['invite','revoke','assignAuthor','renameBook','export','import','convert'],true)) {
@@ -218,6 +220,7 @@ final class Api
             }
             return $archive->import($request->files->get('file'),$p,$secret,$action==='convert');
         }
+        if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download();
         $r = new Reports($db,$zone);
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],

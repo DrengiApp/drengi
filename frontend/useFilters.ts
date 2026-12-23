@@ -1,9 +1,17 @@
 import {computed,watch,type Ref} from 'vue'
-import {afterCut,type Filters,items,state,units,zone} from './model'
+import {afterCut,cutLabel,iso,items,kinds,label,path,state,today,units,zone,type Asset,type Filters,type Kind} from './model'
 import {amount} from './money'
 
 export function hasFilters(f:Filters){
   return !!(f.text?.trim()||f.kind||f.asset||f.account||f.ref||f.tag||f.author)
+}
+
+export const currency=(a:Asset)=>[a.name,a.code===a.name?'':a.code,a.hidden?'архив':''].filter(Boolean).join(' · ')
+export function filterScope(f:Filters) {
+  const period=f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
+  return [period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
+    path(f.account),path(f.ref)+(f.exactRef?' (без вложенных)':''),f.tag&&'#'+path(f.tag),label(f.author),
+    f.text?.trim()&&'«'+f.text.trim()+'»',f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
 }
 
 export function useFilters(filters:Ref<Filters>){
