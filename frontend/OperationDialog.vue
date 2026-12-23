@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef} from 'vue'
-import {api,changes,kindOf,requestKey,singular,toast,type Operation} from './model'
+import {api,changes,items,kindOf,requestKey,singular,toast,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
 import History from './History.vue'
@@ -8,11 +8,13 @@ import Icon from './Icon.vue'
 import LineList from './LineList.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
+import Openings from './Openings.vue'
 
 const p=defineProps<{op:string}>()
 const emit=defineEmits<{close:[];saved:[d:string]}>()
 const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false}))
 const showHistory=ref(false)
+const openings=ref(false)
 const working=shallowRef<Operation>()
 const action=ref<'edit'|'copy'|'void'>()
 const busy=ref(false), problem=ref(''),reason=ref('')
@@ -52,6 +54,9 @@ async function remove(){
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
         <button class="link negative" @click="start('void')">Удалить</button>
       </div>
+      <small v-else-if="items[data.lines[0].account]?.through" class="inline"><Icon name="lock"/>Счёт сверён. Начальные остатки закрыты для правки.</small>
+      <button v-else class="primary" aria-haspopup="dialog" @click="openings=true"><Icon name="edit"/>Изменить начальные остатки</button>
+      <Openings v-if="openings" :account="data.lines[0].account" :op="op" @close="openings=false" @saved="emit('close')"/>
       <template v-if="data.version">
         <button class="link history-toggle" :aria-expanded="showHistory" @click="showHistory=!showHistory">
           <Icon name="history" :size="16"/>История правок<Icon :name="showHistory?'up':'down'" :size="14"/>

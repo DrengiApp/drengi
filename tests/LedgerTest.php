@@ -247,6 +247,95 @@ final class LedgerTest extends TestCase
         self::assertSame(1,$missing[0]['n']);
     }
 
+    public function testOpeningBalancesAreAtomicAndSeparateFromIncome(): void
+    {
+        $account = $this->write(['kind'=>'account','name'=>'Кошелёк'],'add')['op'];
+        $day = '2020-02-29';
+        $this->write(['lines'=>[['when'=>$day.' 00:00:00']+$this->line($account,'-50')]]);
+        self::assertSame($day,$this->read->openings($account)['first']);
+        $eur = ['asset'=>'eur','scale'=>2,'minor'=>'12345','day'=>$day];
+        $btc = ['asset'=>'btc','scale'=>8,'minor'=>'-9007199254740993','day'=>$day];
+        $q = compact('account')+['revision'=>$this->read->version()];
+        foreach ([$eur,['minor'=>'-9223372036854775808']+$btc,['minor'=>1]+$btc,['scale'=>2]+$btc,
+            ['day'=>'2020-02-30']+$btc,['asset'=>'unknown']+$btc] as $wrong) {
+            $this->reject(['rows'=>[$eur,$wrong]]+$q,422,'saveOpenings');
+        }
+        self::assertSame([],$this->read->openings($account)['rows']);
+        $q += ['rows'=>[$eur,$btc],'request'=>'0e01273b-9127-42e4-9fc8-e057ea9fccec'];
+        $saved = $this->write($q,'saveOpenings');
+        self::assertTrue($this->write($q,'saveOpenings')['replayed']);
+        $this->reject(['rows'=>[$eur]]+$q,409,'saveOpenings');
+        $this->reject(['request'=>'0e01273b-9127-42e4-9fc8-e057ea9fcced']+$q,409,'saveOpenings');
+        self::assertSame($saved['version'],$this->read->version());
+        $rows = array_column($this->read->openings($account)['rows'],null,'asset');
+        self::assertSame($btc['minor'],$rows['btc']['minor']);
+        self::assertSame('me',$rows['btc']['author']);
+        self::assertSame('2020-02-28T23:00:00Z',Clock::utc($rows['btc']['moment']));
+        self::assertSame('create',$this->read->history(['op'=>$rows['eur']['op']])['changes'][0]['action']);
+        $period = compact('account')+['from'=>$day,'to'=>$day];
+        self::assertSame(1,$this->read->journal($period)['total']);
+        self::assertSame('0',$this->read->summary($period)[0]['income']);
+        self::assertSame(['12345','12295'],array_column($this->read->statement($period+['asset'=>'eur','asc'=>true])['rows'],'running'));
+        $balances = fn($date)=>array_column(array_filter(Reports::balances($this->db,$date,'Europe/Berlin'),
+            fn($r)=>$r['account']===$account),'minor','asset');
+        self::assertSame([],$balances('2020-02-28'));
+        self::assertSame('12295',$balances($day)['eur']);
+        $this->write(compact('account')+['revision'=>$saved['version'],'rows'=>[
+            ['id'=>$rows['eur']['id'],'minor'=>'54321','day'=>'2020-02-28']+$eur,
+            ['id'=>$rows['btc']['id'],'remove'=>true],
+        ]],'saveOpenings');
+        self::assertSame(['eur'=>'54321'],$balances('2020-02-28'));
+        self::assertSame(['eur'=>'54271'],$balances($day));
+        self::assertSame('edit',$this->read->history(['op'=>$rows['eur']['op']])['changes'][0]['action']);
+        self::assertSame('void',$this->read->history(['op'=>$rows['btc']['op']])['changes'][0]['action']);
+    }
+
+    public function testOpeningEditKeepsArchiveDataAndRespectsAccountFreeze(): void
+    {
+        $request = fn($rows,$account='friend')=>compact('account','rows')+['revision'=>$this->read->version()];
+        $this->db->executeStatement("UPDATE entries SET note='Из архива',tags=ARRAY['t1'] WHERE op='o11'");
+        [$old,$other] = $this->read->openings('friend')['rows'];
+        $edit = ['id'=>$old['id'],'asset'=>'eur','scale'=>2,'minor'=>'-100','day'=>'2000-12-31'];
+        $this->reject($request([$edit],'secret'),404,'saveOpenings');
+        $this->reject($request([$edit],'family'),404,'saveOpenings');
+        $this->reject($request([$edit],'cash'),409,'saveOpenings');
+        $this->reject($request([['id'=>$this->read->lines('d1')[0]['id']]+$edit],'cash'),409,'saveOpenings');
+        $this->reject($request([$edit,$edit]),409,'saveOpenings');
+        $add = ['asset'=>'btc','scale'=>8,'minor'=>'1','day'=>'2020-02-29'];
+        self::assertTrue($this->reject($request([$add],'cash'),409,'saveOpenings')->fields['allowOnce']);
+        (new Editor($this->db,'America/New_York','u2'))->run('saveOpenings',$request([$edit])+
+            ['request'=>'0e01273b-9127-42e4-9fc8-e057ea9fccdf']);
+        $now = $this->read->lines($old['op'])[0];
+        self::assertSame(array_replace($old,['minor'=>'-100']),$now);
+        self::assertSame([$other],$this->read->lines($other['op']));
+        $this->reject(['op'=>$now['op'],'version'=>$this->read->version(),'reason'=>'Тест'],422,'void');
+        $through = '1999-01-01T00:00:00Z';
+        $this->write(['account'=>'friend','through'=>$through,'revision'=>$this->read->version()],'settings');
+        self::assertSame($through,$this->read->openings('friend')['through']);
+        foreach ([$add,['id'=>$now['id']]+$edit,['id'=>$now['id'],'remove'=>true]] as $change) {
+            $rejected = $this->reject($request([$change])+['once'=>true,'through'=>null],409,'saveOpenings');
+            self::assertSame('account_reconciled',$rejected->fields['code']);
+        }
+        self::assertSame([$now],$this->read->lines($old['op']));
+        $this->write(['account'=>'friend','through'=>null,'reason'=>'Исправление','revision'=>$this->read->version()],'settings');
+        $this->write($request([$add]),'saveOpenings');
+        self::assertCount(3,$this->read->openings('friend')['rows']);
+    }
+
+    public function testOverlappingImportedOpeningsCanBeCorrectedIndividually(): void
+    {
+        $this->db->executeStatement("INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,asset,minor,note,tags)
+            VALUES('personal','0','old-1','2001-01-01','2001-01-01','archive','opening','reserve','eur',0,'','{}')");
+        [$first,$second] = $this->read->openings('reserve')['rows'];
+        $save = fn($rows)=>['revision'=>$this->read->version(),'account'=>'reserve','rows'=>$rows];
+        $edit = ['id'=>$second['id'],'day'=>substr($second['when'],0,10),'minor'=>'100','asset'=>'eur','scale'=>2];
+        $this->write($save([$edit]),'saveOpenings');
+        $this->reject($save([['day'=>'2019-01-01','minor'=>'25','asset'=>'eur','scale'=>2]]),422,'saveOpenings');
+        $this->write($save([['asset'=>'usd']+$edit]),'saveOpenings');
+        self::assertSame([$first],$this->read->lines($first['op']));
+        self::assertSame(array_replace($second,['minor'=>'100','asset'=>'usd']),$this->read->lines('0')[0]);
+    }
+
     public function testCutoffAndOneTimeException(): void
     {
         $wrong=['lines'=>[$this->line('cash','-123','mtl')]];

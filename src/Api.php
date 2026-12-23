@@ -8,7 +8,7 @@ use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, R
 
 final class Api
 {
-    private const WRITE = ['save','void','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
+    private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
         'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
@@ -246,12 +246,13 @@ final class Api
             'previewRates' => (new RateRules($db))->preview($p['asset']??'',$p['csv']??''),
             'rateHistory' => ['points'=>Rates::history($db,$zone,$p)],
             'statement' => $r->statement($p),
+            'openings' => $r->openings($p['account']??''),
             'report' => $r->report($p),
             'history' => $r->history($p),
             'removalCheck' => CatalogTree::removal($db,$p),
             'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false),
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
-            'save','void','add','settings','asset','move','remove','bulk','icon' =>
+            'save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon' =>
                 (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($action,$p),
             default => throw new Problem('Команда не найдена.',404),
         };

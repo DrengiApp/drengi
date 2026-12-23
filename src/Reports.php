@@ -125,7 +125,22 @@ final readonly class Reports
 
     public function lines(string $op): array
     {
-        $rows = $this->db->fetchAllAssociative("SELECT {$this->fields()} FROM entries e WHERE op=? ORDER BY e.id", [$op]);
+        return $this->entryRows('op=?',$op);
+    }
+
+    public function openings(string $account): array
+    {
+        $row = $this->db->fetchAssociative("SELECT through,
+            (SELECT timezone(?,min(moment))::date FROM entries WHERE account=o.id) AS first
+            FROM objects o WHERE id=? AND kind='account'",[$this->zone,$account]);
+        Problem::check((bool)$row,'Счёт не найден.',404);
+        if ($row['through']) $row['through'] = Clock::utc($row['through']);
+        return $row + ['rows'=>$this->entryRows("account=? AND kind='opening'",$account)];
+    }
+
+    private function entryRows(string $where, string $id): array
+    {
+        $rows = $this->db->fetchAllAssociative("SELECT {$this->fields()} FROM entries e WHERE $where ORDER BY e.id", [$id]);
         foreach ($rows as &$row) {
             $row['tags'] = json_decode($row['tags']);
         }
@@ -366,10 +381,10 @@ final readonly class Reports
         }
         // Apply text search after the window. A hidden payment still affects the running balance.
         $rows = $this->db->fetchAllAssociative("WITH s AS (SELECT {$this->fields()},moment AS at_stamp,
-            sum(minor) OVER(PARTITION BY asset ORDER BY moment,id ROWS UNBOUNDED PRECEDING)::text AS delta,
+            sum(minor) OVER(PARTITION BY asset ORDER BY moment,kind<>'opening',id ROWS UNBOUNDED PRECEDING)::text AS delta,
             (SELECT peer.account FROM entries peer WHERE e.kind='transfer' AND peer.op=e.op AND peer.kind='transfer' AND peer.id<>e.id LIMIT 1) peer
             FROM entries e WHERE $where)
-            SELECT s.*,count(*) OVER() AS total FROM s $match ORDER BY at_stamp $dir,s.id::bigint $dir $limit", $p);
+            SELECT s.*,count(*) OVER() AS total FROM s $match ORDER BY at_stamp $dir,(kind<>'opening') $dir,s.id::bigint $dir $limit", $p);
         $total = (int)($rows[0]['total']??0);
         foreach ($rows as &$r) {
             $r['running'] = bcadd($initial[$r['asset']], $r['delta'], 0);

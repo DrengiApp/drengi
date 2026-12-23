@@ -335,10 +335,11 @@ type Answers = {
   catalog:Catalog; balances:{balances:Balance[];quotes:Quotes}; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
   statement:Statement; journal:Journal; report:{groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string}
+  openings:{through:string|null;first:string|null;rows:Line[]}
   operation:Operation; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
   bulkPreview:BulkPlan
-} & Record<'save'|'void'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
+} & Record<'save'|'void'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
   constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
@@ -364,7 +365,7 @@ sync.onmessage=({data})=>{
 type Answer<K extends keyof Answers> = K extends 'import'|'export'|'convert'|'append' ? Answers[K] : Answers[K]&Reply
 export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
   if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
-  const catalog=action==='myTimezone'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
+  const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
   const write=catalog||action==='save'||action==='void'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined

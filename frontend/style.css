@@ -329,6 +329,19 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .account-settings .rules {border:0}
 .account-settings .rules summary {padding:5px 0}
 .account-settings .currency-rules {gap:4px 10px;overscroll-behavior:contain}
+.openings {gap:12px}
+.opening {border-top:1px solid var(--rule);padding-top:10px}
+.opening legend {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.opening-row {display:grid;align-items:end;gap:10px;grid-template-columns:minmax(0,1.7fr) minmax(90px,1fr) 155px auto}
+.opening-row :is(.picker,input):not(:focus) {border-color:var(--field-edge)}
+.opening-row :is(.picker,input,.link) {min-height:44px}
+.opening-amount {gap:5px}
+.opening-amount .soft {font-size:1.2rem;min-width:42px;min-height:44px;padding:6px}
+.opening-amount input[name] {padding-inline:8px;font-size:1.08rem}
+.opening .warn,.opening>small {display:block;margin-top:6px}
+.opening-summary .money {white-space:normal;overflow-wrap:anywhere}
+.openings>.link {align-self:flex-start;min-height:40px}
+.openings>.primary {min-height:46px}
 .currency-rules label {overflow-wrap:anywhere}
 .account-icon,.icon-gallery button {display:grid;place-items:center;border:1px solid var(--edge);border-radius:11px;
   background:var(--well);color:var(--muted);height:48px}
@@ -615,6 +628,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 }
 @media (max-width:590px) {
   :root {--gap:11px}
+  .opening-row {grid-template-columns:minmax(0,1fr) minmax(82px,30%);gap:8px}
+  .opening-row>.link {justify-content:flex-end}
   .frame {width:calc(100% - 20px)}
   .topbar .frame {width:calc(100% - 26px);gap:6px}
   .gate>.panel {padding:18px}

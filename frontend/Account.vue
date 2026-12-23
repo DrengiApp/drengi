@@ -10,6 +10,7 @@ import Picker from './Picker.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
+import Openings from './Openings.vue'
 const p=defineProps<{account:string;date?:string}>()
 const emit=defineEmits<{close:[];saved:[id:string]}>()
 const a=items.value[p.account]
@@ -19,6 +20,7 @@ const parents=computed(()=>parentsFor('account',a.debt,a))
 const preferred=ref(a.preferred||'')
 const allowed=ref(a.allowed.slice()), reason=ref(''), busy=ref(false),error=ref('')
 const showHidden=ref(false)
+const openings=ref(false)
 const eligible=computed(()=>unitOptions.value.filter(u=>permits(allowed.value,u.id)))
 watch(eligible,options=>{
   if(preferred.value&&!options.some(u=>u.id===preferred.value))
@@ -69,6 +71,10 @@ const request=requestKey()
 const revision=ref<number>()
 watch(read.data,value=>{if(value && revision.value===undefined)revision.value=value.revision})
 const stale=computed(()=>!!read.data.value && revision.value!==read.data.value.revision)
+function savedOpenings(version:number,previous:number){
+  if(revision.value===previous)revision.value=version
+  openings.value=false
+}
 async function submit(){
   if(issue.value||!read.data.value||read.loading.value||busy.value||stale.value)return
   busy.value=true
@@ -94,6 +100,9 @@ async function submit(){
       </div>
       <label class="inline"><input type="checkbox" v-model="hidden">Скрыть в списках</label>
       <small v-if="archivedBy.has(parent)">Скрыто вместе с «{{archivedBy.get(parent)?.name}}»</small>
+      <button type="button" class="soft" :disabled="busy" aria-haspopup="dialog" @click="openings=true">
+        <Icon :name="a.through?'lock':'wallet'"/>Начальные остатки<Icon name="next" :size="15"/>
+      </button>
       <h3 class="inline"><Icon name="lock" :size="16"/>Сверка счёта</h3>
       <div class="field">
         <div class="between wrap">
@@ -143,5 +152,6 @@ async function submit(){
         <button class="primary" :disabled="busy||stale||!!issue||!read.data.value||read.loading.value||!changed">Сохранить настройки</button>
       </CatalogActions>
     </form>
+    <Openings v-if="openings" :account="p.account" @close="openings=false" @saved="savedOpenings"/>
   </Modal>
 </template>

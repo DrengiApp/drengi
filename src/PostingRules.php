@@ -56,7 +56,7 @@ final readonly class PostingRules
     {
         foreach (array_merge($before,$after) as $row) {
             $account = $this->accounts[$row['account']];
-            if ($account['through'] && strtotime($row['moment']) <= strtotime($account['through'])) {
+            if ($account['through'] && ($row['kind']==='opening' || strtotime($row['moment']) <= strtotime($account['through']))) {
                 $at=(new \DateTimeImmutable($account['through']))->setTimezone(Clock::zone($this->zone));
                 throw new Problem('«'.$account['name'].'» сверено по '.$at->format('d.m.Y H:i:s P').' включительно. Период закрыт.',
                     409,['code'=>'account_reconciled']);

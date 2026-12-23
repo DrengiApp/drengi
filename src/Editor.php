@@ -36,6 +36,9 @@ final class Editor
         }
         $op = $data['op'] ?? '';
         $reason = self::text($data['reason']??'', 500);
+        if ($action==='saveOpenings' && $apiKeyId===null) {
+            return $this->saveOpenings($data,$token,$fingerprint);
+        }
         // A retry must use the original request, before resolving current catalog fields.
         if ($action==='catalog' && $apiKeyId!==null) {
             [$action,$data] = ApiCatalog::command($this->db,$this->read,$data,$apiKeyId);
@@ -107,7 +110,7 @@ final class Editor
                     $message = 'Операцию уже изменили. Открой её заново.';
                     throw new Problem($apiKeyId ? $message : $message.' Черновик сохранён в форме.',409,['code'=>'version_conflict']);
                 }
-                Problem::check($before[0]['kind'] !== 'opening', 'Начальный остаток из выгрузки доступен только для чтения.');
+                Problem::check($before[0]['kind'] !== 'opening', 'Начальные остатки меняются в настройках счёта.');
             } else {
                 $op = 'n'.bin2hex(random_bytes(12));
             }
@@ -128,24 +131,112 @@ final class Editor
                 $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')
                     AND fee_category IS NOT DISTINCT FROM CAST(? AS text)",[$after[2]['ref'],$data['previousFee']]);
             }
-            if ($before) {
-                $this->db->executeStatement('DELETE FROM entries WHERE op=?', [$op]);
-            }
-            foreach ($after as $row) {
-                $this->db->executeStatement(<<<'SQL'
-                    INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
-                    VALUES(current_setting('drengi.book'),:op,:original,:wall,:moment,:zone,:kind,:account,:ref,
-                        :asset,:minor,:note,ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))),:author)
-                    SQL, ['op'=>$op]+$row);
-            }
-            $result = $after ? $this->read->lines($op) : null;
+            $result = $this->replace($op,$before,$after);
         }
+        return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId);
+    }
+
+    private function replace(string $op, array $before, array $after): ?array
+    {
+        if ($before) $this->db->executeStatement('DELETE FROM entries WHERE op=?', [$op]);
+        foreach ($after as $row) {
+            $this->db->executeStatement(<<<'SQL'
+                INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+                VALUES(current_setting('drengi.book'),:op,:original,:wall,:moment,:zone,:kind,:account,:ref,
+                    :asset,:minor,:note,ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))),:author)
+                SQL, ['op'=>$op]+$row);
+        }
+        return $after ? $this->read->lines($op) : null;
+    }
+
+    private function record(string $op, string $action, ?array $before, ?array $result, string $reason,
+                            ?string $token, string $fingerprint, ?string $apiKeyId=null): array
+    {
         $version = $this->db->fetchOne(<<<'SQL'
             INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id)
-            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?,?) RETURNING version
+            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,coalesce(?::uuid,gen_random_uuid()),?,?) RETURNING version
             SQL, [$op,$action,$this->actor,$this->member,$reason, $before ? json_encode($before,JSON_THROW_ON_ERROR) : null,
             $result ? json_encode($result,JSON_THROW_ON_ERROR) : null,$token,$fingerprint,$apiKeyId]);
         return ['op'=>$op,'version'=>$version,'replayed'=>false];
+    }
+
+    private function saveOpenings(array $data, string $token, string $fingerprint): array
+    {
+        $account = $data['account']??'';
+        $rows = $data['rows']??null;
+        Problem::check(is_string($account) && is_array($rows) && array_is_list($rows) && $rows,'Укажи начальные остатки.');
+        $current = $this->read->openings($account);
+        Problem::check($this->read->version()===($data['revision']??null),'Данные изменились. Открой начальные остатки заново.',409);
+        $existing = array_column($current['rows'],null,'id');
+        $used = array_column($existing,'asset','id');
+        $added = [];
+        $rules = new PostingRules($this->db,$this->zone);
+        $changes = [];
+        foreach ($rows as $row) {
+            Problem::check(is_array($row));
+            $old = null;
+            if (array_key_exists('id',$row)) {
+                Problem::check(is_string($row['id']) && isset($existing[$row['id']]),'Проверь начальный остаток и счёт.',409);
+                $old = $existing[$row['id']];
+                unset($existing[$row['id']]);
+            }
+            $before = $old ? [$old] : [];
+            $after = [];
+            if ($row['remove']??false) {
+                Problem::check($old && $row['remove']===true,'Выбери остаток для удаления.');
+                unset($used[$old['id']]);
+            } else {
+                $asset = $row['asset']??null;
+                $minor = $row['minor']??null;
+                $day = $row['day']??null;
+                Problem::check(is_string($asset) && isset($rules->assets[$asset])
+                    && $rules->assets[$asset]['scale']===($row['scale']??null),'Проверь валюту и её точность.');
+                if (!$old || $asset!==$old['asset']) {
+                    if ($old) unset($used[$old['id']]);
+                    $added[] = $asset;
+                }
+                Problem::check(is_string($day) && ($minor==='0' || self::validMinor($minor)),'Проверь сумму и дату остатка.');
+                if ($old && $day===substr($old['when'],0,10)) {
+                    if ($minor===$old['minor'] && $asset===$old['asset']) continue;
+                    ['wall'=>$wall,'moment'=>$moment,'zone'=>$zone] = $old;
+                } else {
+                    $zone = $this->zone;
+                    [$moment] = Clock::range($day,$day,$zone);
+                    $wall = (new \DateTimeImmutable($moment))->format(Clock::FORMAT);
+                    Problem::check(substr($wall,0,10)===$day,'В этом часовом поясе нет выбранной даты.');
+                }
+                $after[] = compact('account','asset','minor','wall','moment','zone') + [
+                    'kind'=>'opening','ref'=>null,'original'=>$old['original']??null,'author'=>$old ? $old['author'] : $this->member,
+                    'note'=>$old['note']??'','tags'=>json_encode($old['tags']??[],JSON_THROW_ON_ERROR),
+                ];
+            }
+            $rules->check($before,$after,($data['once']??false)===true);
+            $changes[] = [$old['op']??'n'.bin2hex(random_bytes(12)),$before,$after];
+        }
+        // Keep separate openings from imports and merges. Do not introduce new duplicates.
+        Problem::check(count($added)===count(array_unique($added)) && !array_intersect($added,$used),
+            'Начальный остаток в этой валюте уже есть.');
+        Problem::check((bool)$changes,'Начальные остатки не изменились.');
+        // The last history row identifies the whole transaction on retry.
+        foreach ($changes as $i=>[$op,$before,$after]) {
+            if ($before && $after && $before[0]['moment']===$after[0]['moment']) {
+                $this->db->executeStatement('UPDATE entries SET asset=?,minor=? WHERE id=?',
+                    [$after[0]['asset'],$after[0]['minor'],$before[0]['id']]);
+                $result = $this->read->lines($op);
+            } else {
+                $result = $this->replace($op,$before,$after);
+            }
+            $action = !$before ? 'create' : ($after ? 'edit' : 'void');
+            $last = $i===array_key_last($changes);
+            $receipt = $this->record($op,$action,$before,$result,'',$last?$token:null,$last?$fingerprint:'');
+        }
+        return $receipt;
+    }
+
+    private static function validMinor(mixed $minor): bool
+    {
+        return is_string($minor) && preg_match('/^-?[1-9]\d{0,18}$/D',$minor)===1
+            && bccomp(ltrim($minor,'-'),(string)PHP_INT_MAX,0)<=0;
     }
 
     private static function text(mixed $text, int $max): string
@@ -176,8 +267,7 @@ final class Editor
             $minor = $item['minor'] ?? '';
             $tags = $item['tags'] ?? [];
             Problem::check(($refs[$account]??null)==='account' && in_array($asset,$assets,true), 'Проверь счёт и валюту.');
-            Problem::check(is_string($minor) && preg_match('/^-?[1-9]\d{0,18}$/D',$minor) === 1
-                && bccomp(ltrim($minor,'-'),(string)PHP_INT_MAX,0)<=0, 'Проверь сумму. Нулевые и слишком большие значения не принимаются.');
+            Problem::check(self::validMinor($minor),'Проверь сумму. Нулевые и слишком большие значения не принимаются.');
             Problem::check(is_array($tags) && array_is_list($tags) && count($tags)<=50);
             foreach ($tags as $id) {
                 Problem::check(($refs[$id]??null)==='tag','Неизвестный тег.');
