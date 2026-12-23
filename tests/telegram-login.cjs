@@ -85,6 +85,12 @@ module.exports=async({browser,page,origin,sql,php,click})=>{
   assert.ok(user.telegram && !user.installationOwner && !books.length && user.login===login)
   assert.ok(!await guest.evaluate(secret=>JSON.stringify([localStorage,sessionStorage,document.body.innerText,location.href]).includes(secret),password))
   const identity=user.id
+  await api(guest,'logout',{identity})
+  await guest.goto(origin+'/.well-known/change-password')
+  await press('Продолжить через Telegram')
+  const credentials=guest.getByRole('dialog',{name:'Логин и пароль'})
+  assert.ok(await credentials.locator('[autocomplete=username]').inputValue()===login)
+  await press('Закрыть')
   const draft=await api(guest,'otpSetup',{identity,currentPassword:password})
   const {recoveryCodes}=await api(guest,'otpEnable',{identity,otp:totp(draft.secret,-1)})
   await api(guest,'logout',{identity})

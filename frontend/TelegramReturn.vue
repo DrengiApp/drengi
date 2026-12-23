@@ -36,7 +36,7 @@ async function leave(){
     sessionStorage.removeItem('drengi:telegramReturn')
     if(done.value && !done.value.book && choice.value!=='register'){
       if(book && (await api('session')).books.some(b=>b.book===book||b.logins.includes(book.toLowerCase())))target=bookUrl(book)
-      if(section && Object.hasOwn(pages,section))target+='#'+section
+      if(section && (Object.hasOwn(pages,section)||section==='change-password'))target+='#'+section
     }
   }catch{ /* The default page also works without storage or a saved budget. */ }
   // Even a hash-only return must leave the callback and load the new session.

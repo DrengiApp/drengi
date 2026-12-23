@@ -480,7 +480,7 @@ export function requestKey() {
 export async function startTelegram(intent:'login'|'link'|'recover'){
   const {url}=await api('telegramStart',{intent,token:intent==='login'?inviteToken:undefined})
   try{
-    const section=Object.hasOwn(pages,location.hash.slice(1))?location.hash:''
+    const section=Object.hasOwn(pages,location.hash.slice(1)) || (intent==='login' && location.hash==='#change-password')?location.hash:''
     sessionStorage.setItem('drengi:telegramReturn',(requested||'')+section)
   }catch{ /* Storage is optional. */ }
   location.assign(url)
