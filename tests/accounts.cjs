@@ -135,6 +135,7 @@ async function apiKeys(owner,bob,home,member){
   await api(bob,'createApiKey',{...member,owner:member.member,name:'Тест',generation:randomUUID()},409)
   await api(bob,'createServiceAccount',{...member,name:'Чеки'},403)
   await api(bob,'settings',{...member,request:randomUUID(),feeCategory:'fee',previous:null},403)
+  await api(bob,'settings',{...member,request:randomUUID(),feeAccount:'card',previous:null},403)
   await api(owner,'createServiceAccount',{...home,name:' '},422)
   await api(owner,'createServiceAccount',{...home,name:'Чеки',generation:randomUUID()},409)
   await api(owner,'createApiKey',{...home,owner:member.member,name:'От чужого имени'},403)

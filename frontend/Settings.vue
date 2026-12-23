@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,accounts,api,bootstrap,changes,icon,list,local,notice,prefs,requestKey,state,toast,unitOptions,type Go} from './model'
+import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,prefs,requestKey,state,toast,unitOptions,type Go} from './model'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import BookLogin from './BookLogin.vue'
@@ -48,12 +48,13 @@ async function save(){
   finally{busy.value=false}
 }
 let settingRequest=requestKey()
-async function chooseFee(id:string){
-  const previous=state.value!.book.fee_category, feeCategory=id||null
-  if(busy.value||feeCategory===previous)return
+async function chooseFee(field:'feeCategory'|'feeAccount',id:string){
+  const book=state.value!.book
+  const previous=field==='feeAccount'?book.fee_account:book.fee_category
+  if(busy.value||(id||null)===previous)return
   busy.value=true;error.value=''
   try{
-    await api('settings',settingRequest({feeCategory,previous}))
+    await api('settings',settingRequest({[field]:id||null,previous}))
     settingRequest=requestKey()
     await bootstrap();changes.value++
   }catch(e){error.value=(e as Error).message}
@@ -140,11 +141,18 @@ async function chooseFee(id:string){
     </form>
     <template v-else-if="screen==='fees' && state && admin">
       <div class="field">
+        <span>Счёт комиссии по умолчанию</span>
+        <Picker :model-value="state.book.fee_account||''" :options="accounts" label="Счёт комиссии по умолчанию"
+          empty="Счёт списания" :disabled="busy" @pick="chooseFee('feeAccount',$event)"/>
+        <small v-if="state.book.fee_account && archivedBy.has(state.book.fee_account)" class="warn">Счёт в архиве. Подставится счёт списания.</small>
+      </div>
+      <div class="field">
         <span>Категория комиссии по умолчанию</span>
         <Picker :model-value="state.book.fee_category||''" :options="list('category')" label="Категория комиссии по умолчанию"
-          empty="Не выбрана" :disabled="busy" @pick="chooseFee"/>
-        <p v-if="error" class="warn" role="alert">{{error}}</p>
+          empty="Не выбрана" :disabled="busy" @pick="chooseFee('feeCategory',$event)"/>
+        <small v-if="state.book.fee_category && archivedBy.has(state.book.fee_category)" class="warn">Категория в архиве. Выбери другую.</small>
       </div>
+      <Notice :error="error"/>
     </template>
   </Modal>
 </template>

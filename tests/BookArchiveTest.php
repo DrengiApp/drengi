@@ -54,7 +54,7 @@ final class BookArchiveTest extends TestCase
             $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table ORDER BY $order");
         }
         $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
-        $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,imported_through,controls,movements FROM books');
+        $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,fee_account,imported_through,controls,movements FROM books');
         return $result;
     }
 
@@ -110,7 +110,7 @@ final class BookArchiveTest extends TestCase
         $db = $this->db;
         $db->executeStatement("UPDATE book_members SET timezone='device'");
         $db->executeStatement("UPDATE objects SET through='2020-01-01T12:03:04Z' WHERE id='cash'");
-        $db->executeStatement("UPDATE books SET fee_category='fee'");
+        $db->executeStatement("UPDATE books SET fee_category='fee',fee_account='bank'");
         $db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub','2024-10-01',0.011123456789012345)");
         $db->executeStatement("INSERT INTO rate_rules VALUES ('personal','rub','2024-10-01','peg','eur',0.012345678901234567)");
         (new Editor($db,'Europe/Berlin'))->run('save',['request'=>'dca9e3eb-554e-4c97-8075-e52b6685a217','lines'=>[
@@ -176,6 +176,7 @@ final class BookArchiveTest extends TestCase
         $this->db->executeStatement("UPDATE book_members SET timezone='Asia/Tokyo'");
         $files=$this->contents($this->archive->export());
         $meta=json_decode($files['manifest.json'],true);
+        self::assertArrayNotHasKey('fee_account',$meta['settings']);
         $meta['format']='drengi-book/2';
         $meta['settings']['timezone']='Europe/Helsinki';
         $zip=new ZipArchive();
@@ -379,6 +380,20 @@ final class BookArchiveTest extends TestCase
         $this->expectException(Problem::class);
         $this->expectExceptionCode(409);
         $this->load($preview['confirm']);
+    }
+
+    public function testArchiveCannotUseCategoryAsFeeAccount(): void
+    {
+        $files=$this->contents($this->archive->export());
+        $meta=json_decode($files['manifest.json'],true);
+        $meta['settings']['fee_account']='fee';
+        $zip=new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $zip->addFromString('manifest.json',json_encode($meta));
+        $zip->close();
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('Счёт комиссии не найден.');
+        $this->load();
     }
 
     public function testInvalidArchiveCannotReplaceBook(): void

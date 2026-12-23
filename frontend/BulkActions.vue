@@ -18,7 +18,7 @@ const actions={
   account:'Заменить счёт',accountOut:'Счёт списания в переводах',accountIn:'Счёт зачисления в переводах',comment:'Дописать комментарий',
 }
 const captions={asset:'Валюта',account:'Счёт',source:'Источник',category:'Категория',tag:'Тег',folder:'Папка',author:'Автор'}
-const links={children:'Вложенных элементов',fee:'Категория комиссии бюджета',prices:'Ручных курсов',rules:'Правил курсов',accounts:'Настроек счетов'}
+const links={children:'Вложенных элементов',fee:'Категория комиссии бюджета',feeAccount:'Счёт комиссии бюджета',prices:'Ручных курсов',rules:'Правил курсов',accounts:'Настроек счетов'}
 const open=ref(false),busy=ref(false),error=ref(''),offset=ref(0)
 const field=ref<keyof typeof actions>('category'),value=ref(''),combine=ref(false)
 const filter=shallowRef<Filters>(),plan=shallowRef<BulkPlan>()

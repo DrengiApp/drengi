@@ -97,7 +97,7 @@ final class TransactionFile
                 $stream = fopen($path,'rb');
                 try { $this->warnings = DrebedengiBackup::read($stream,$source,$zone); }
                 finally { fclose($stream); }
-                $source->check(false,null);
+                $source->check(false);
                 $this->archive($db);
             } else {
                 (new TransactionTable($this,$zone,$columns))->table($file->getClientOriginalName(),file_get_contents($path));

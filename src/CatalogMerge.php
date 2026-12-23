@@ -35,15 +35,21 @@ final readonly class CatalogMerge
         foreach ($children as $child) {
             CatalogTree::available($db,$child['kind'],$child['name'],$target,$child['debt'],$child['excluded'],$id);
         }
-        $fee=(bool)$db->fetchOne('SELECT 1 FROM books WHERE fee_category=?',[$id]);
+        $book=$db->fetchAssociative('SELECT fee_category,fee_account FROM books');
+        $fee=$book['fee_category']===$id;
+        $feeAccount=$book['fee_account']===$id;
+        if ($fee || $feeAccount) {
+            Problem::check($db->fetchOne('SELECT public.book_admin()'),'Настройки комиссии может менять только администратор бюджета.',403);
+        }
         if ($apply) {
+            if ($feeAccount) $db->executeStatement('UPDATE books SET fee_account=? WHERE fee_account=?',[$target,$id]);
             if ($fee) $db->executeStatement('UPDATE books SET fee_category=? WHERE fee_category=?',[$target,$id]);
             if ($children) $db->executeStatement('WITH moved AS (
                 SELECT id,row_number() OVER(ORDER BY position,id) AS n FROM objects WHERE parent=?)
                 UPDATE objects o SET parent=?,position=(SELECT coalesce(max(position),0) FROM objects WHERE parent=?)+m.n
                 FROM moved m WHERE o.id=m.id',[$id,$target,$target]);
         }
-        return ['children'=>count($children),'fee'=>(int)$fee];
+        return ['children'=>count($children),'fee'=>(int)$fee,'feeAccount'=>(int)$feeAccount];
     }
 
     private function currencies(array $from, array $to, bool $apply): array

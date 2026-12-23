@@ -36,6 +36,7 @@ final class CatalogTree
             Problem::check($name!==false,'Элемент справочника не найден.',404);
             $blocked = match (true) {
                 (bool)$db->fetchOne('SELECT 1 FROM objects WHERE parent=?',[$id]) => 'Есть вложенные элементы.',
+                (bool)$db->fetchOne('SELECT 1 FROM books WHERE fee_account=?',[$id]) => 'Это счёт комиссии бюджета.',
                 (bool)$db->fetchOne('SELECT 1 FROM books WHERE fee_category=?',[$id]) => 'Это категория комиссии бюджета.',
                 default => null,
             };

@@ -93,6 +93,9 @@ def check(path, number):
                             require(all(v is None or type(v) in (str, int) for v in row['fields'].values()))
                             source.add(pair)
                 if section == 'objects':
+                    for kind in ('account', 'category'):
+                        ref = meta['settings'].get('fee_' + kind)
+                        require(ref is None or isinstance(ref, str) and objects.get(ref) == kind)
                     require(all(target in authors and target not in assignments for target in assignments.values()))
                 elif section == 'users':
                     require(has_member and users == authors.keys())

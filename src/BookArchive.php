@@ -26,7 +26,9 @@ final readonly class BookArchive
     public function export(bool $operations=false): string
     {
         if ($operations) return $this->pack([],operations:true);
-        return $this->pack($this->db->fetchAssociative('SELECT name,'.self::SETTINGS.' FROM public.books'));
+        $settings=$this->db->fetchAssociative('SELECT name,fee_account,'.self::SETTINGS.' FROM public.books');
+        if ($settings['fee_account']===null) unset($settings['fee_account']);
+        return $this->pack($settings);
     }
 
     private static function sections(string $format=self::FORMAT): array
@@ -275,7 +277,7 @@ final readonly class BookArchive
                 fclose($stream);
             }
         }
-        $controls = $data->check($native,$settings['fee_category']??null,$legacy,$partial);
+        $controls = $data->check($native,$settings,$legacy,$partial);
         return [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$meta['origin']??null];
     }
 

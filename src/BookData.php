@@ -135,7 +135,7 @@ class BookData
             WHERE book=current_setting('drengi.book') AND (kind='opening' OR wall<?) GROUP BY account,asset",[$stop]);
     }
 
-    public function check(bool $native, ?string $fee, bool $legacy=false, bool $partial=false): int
+    public function check(bool $native, array $settings=[], bool $legacy=false, bool $partial=false): int
     {
         if (!$native) $this->add('objects',['id'=>'me','kind'=>'author','name'=>'Вы · Дреньги','position'=>1]);
         $this->flush();
@@ -156,8 +156,11 @@ class BookData
             && ($native || $db->fetchOne("SELECT 1 FROM objects WHERE kind='account'"))
             && !$db->fetchOne("SELECT 1 FROM assets a LEFT JOIN instruments i ON i.id=a.instrument
                 WHERE a.instrument IS NOT NULL AND i.id IS NULL"), 'Нужны основная валюта, счёт и корректные связи валют.');
-        Problem::check($fee===null || $db->fetchOne("SELECT 1 FROM objects WHERE kind='category' AND id=?",[$fee]),
-            'Категория комиссии не найдена.');
+        foreach (['account','category'] as $kind) {
+            $id=$settings['fee_'.$kind]??null;
+            Problem::check($id===null || (is_string($id) && $db->fetchOne('SELECT 1 FROM objects WHERE kind=? AND id=?',[$kind,$id])),
+                $kind==='account' ? 'Счёт комиссии не найден.' : 'Категория комиссии не найдена.');
+        }
         Problem::check(!$db->fetchOne(<<<'SQL'
             WITH RECURSIVE tree(id) AS (
                 SELECT id FROM objects WHERE parent IS NULL
@@ -331,8 +334,8 @@ class BookData
             $db->executeStatement("INSERT INTO public.$table(book,$cols)
                 SELECT current_setting('drengi.book'),$cols FROM pg_temp.$table$order");
         }
-        $db->executeStatement("UPDATE public.books SET imported_through=?,movements=?,controls=?,fee_category=?",
-            [$settings['imported_through'],$settings['movements'],$settings['controls'],$settings['fee_category']]);
+        $db->executeStatement("UPDATE public.books SET imported_through=?,movements=?,controls=?,fee_category=?,fee_account=?",
+            [$settings['imported_through'],$settings['movements'],$settings['controls'],$settings['fee_category'],$settings['fee_account']??null]);
         $db->executeStatement('SET CONSTRAINTS ALL IMMEDIATE');
     }
 }

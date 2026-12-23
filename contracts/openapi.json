@@ -2367,6 +2367,7 @@
           "openingBalances",
           "children",
           "feeCategory",
+          "feeAccount",
           "accounts",
           "manualRates",
           "rateRules"
@@ -2377,6 +2378,7 @@
           "openingBalances": {"type":"integer","minimum":0},
           "children": {"type":"integer","minimum":0},
           "feeCategory": {"type":"boolean"},
+          "feeAccount": {"type":"boolean"},
           "accounts": {"type":"integer","minimum":0},
           "manualRates": {"type":"integer","minimum":0},
           "rateRules": {"type":"integer","minimum":0}

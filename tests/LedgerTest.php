@@ -223,6 +223,7 @@ final class LedgerTest extends TestCase
 
     public function testFeeCategoryBelongsToTheBook(): void
     {
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
         $default=fn()=>$this->read->catalog()['book']['fee_category'];
         self::assertNull($default());
         foreach (['bank','secret','gift','missing'] as $id) {
@@ -245,6 +246,10 @@ final class LedgerTest extends TestCase
         $this->write($saved+['lines'=>$this->read->lines($saved['op'])]);
         $this->write(['previousFee'=>null,'lines'=>[$a,$b,$fee]]);
         self::assertSame('home',$default());
+        $this->db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        $this->write(['previousFee'=>'home','lines'=>[$a,$b,$fee]]);
+        self::assertSame('home',$default());
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
         $this->write(['previousFee'=>'home','lines'=>[$a,$b,$fee]]);
         self::assertSame('fee',$default());
         $this->db->fetchOne("SELECT set_config('drengi.book','other',true)");
@@ -253,6 +258,29 @@ final class LedgerTest extends TestCase
         $this->db->fetchOne("SELECT set_config('drengi.book','personal',true)");
         $this->write(['feeCategory'=>null,'previous'=>'fee'],'settings');
         self::assertNull($default());
+    }
+
+    public function testBookFeeAccount(): void
+    {
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        foreach (['family','fee','secret','missing',false] as $id) {
+            $this->reject(['feeAccount'=>$id],422,'settings');
+        }
+        $this->reject(['feeAccount'=>'bank','feeCategory'=>'fee'],422,'settings');
+        $id=$this->write(['kind'=>'account','name'=>'На комиссию'],'add')['op'];
+        $setting=$this->write(['feeAccount'=>$id,'previous'=>null],'settings');
+        self::assertSame('book-fee-account',$setting['op']);
+        self::assertSame('На комиссию',$this->read->history($setting)['changes'][0]['result']->name);
+        $this->reject(['feeAccount'=>'bank','previous'=>null],409,'settings');
+        $this->reject(['kind'=>'account','id'=>$id,'revision'=>$this->read->version()],422,'remove');
+        $merge=['field'=>'account','merge'=>$id,'value'=>'bank'];
+        $this->db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        $this->blockedBatch($merge,'администратор');
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        self::assertSame(1,$this->batch($merge)['links']['feeAccount']);
+        self::assertSame('bank',$this->read->catalog()['book']['fee_account']);
+        $this->write(['feeAccount'=>null,'previous'=>'bank'],'settings');
+        self::assertNull($this->read->catalog()['book']['fee_account']);
     }
 
     public function testMissingPriceForFeeOnNeutralTransfer(): void
@@ -1111,6 +1139,7 @@ final class LedgerTest extends TestCase
         $this->blockedBatch(['field'=>'tag','merge'=>'t1','value'=>'t2'],'вложенным');
         $this->batch(['field'=>'tag','merge'=>'t2','value'=>'t1']);
         self::assertSame(['t1'],$this->read->lines($op['op'])[0]['tags']);
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
         $this->write(['feeCategory'=>'food','previous'=>null],'settings');
         $this->batch(['field'=>'category','merge'=>'food','value'=>'cafe']);
         self::assertSame('cafe',$this->db->fetchOne('SELECT fee_category FROM books'));

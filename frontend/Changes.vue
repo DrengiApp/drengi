@@ -10,6 +10,7 @@ function action(row:Change){
   const lines=row.result||row.prior
   if(Array.isArray(lines)&&lines[0]?.kind==='opening')
     return row.action==='void'?'Начальный остаток удалён':row.action==='create'?'Задан начальный остаток':'Начальный остаток изменён'
+  if(row.op==='book-fee-account')return 'Счёт комиссии бюджета'
   if(row.op==='book-fee-category')return 'Категория комиссии бюджета'
   if(row.action==='icon')return row.result?'Иконка загружена':'Иконка удалена'
   if(row.action==='settings'&&row.result&&'kind' in row.result){
