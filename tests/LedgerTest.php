@@ -758,6 +758,12 @@ final class LedgerTest extends TestCase
         self::assertEqualsCanonicalizing($balances,Reports::balances($this->db,'2099-12-31','Europe/Berlin'));
     }
 
+    public function testOnlyChildCanMoveToEmptyGroup(): void
+    {
+        $this->write(['id'=>'milk','parent'=>'cafe','revision'=>$this->read->version()],'move');
+        self::assertSame('cafe',$this->db->fetchOne("SELECT parent FROM objects WHERE id='milk'"));
+    }
+
     public function testTreeEditsPreserveReferencesAndStayInsideOneCatalog(): void
     {
         $edit=fn($object,$name,$parent)=>compact('object','name','parent')+['revision'=>$this->read->version()];

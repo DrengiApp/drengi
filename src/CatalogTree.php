@@ -149,7 +149,7 @@ final class CatalogTree
             static fn($r) => $r['parent']===$folder && $same($r,$section)), 'id');
         $old = $siblings($item['parent'],$item['excluded']);
         [$new,$index] = self::place($siblings($parent,$excluded),$id,$anchor,$after);
-        Problem::check($old!==$new || $excluded!==$item['excluded'], 'Положение не изменилось.');
+        Problem::check($old!==$new || $parent!==$item['parent'] || $excluded!==$item['excluded'], 'Положение не изменилось.');
         // Only the moved row may switch sections, and only via account settings.
         if ($excluded!==$item['excluded']) $db->executeStatement('UPDATE objects SET excluded=? WHERE id=?',[(int)$excluded,$id]);
         $db->executeStatement('UPDATE objects o SET parent=?,position=s.n
