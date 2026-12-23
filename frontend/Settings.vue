@@ -5,6 +5,7 @@ import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import BookLogin from './BookLogin.vue'
 import Credentials from './Credentials.vue'
+import DeleteBook from './DeleteBook.vue'
 import Icon from './Icon.vue'
 import InstallationPanel from './InstallationPanel.vue'
 import MemberZone from './MemberZone.vue'
@@ -160,6 +161,7 @@ async function save(){
       <Notice :error="error"/>
       <button type="submit" class="primary" :disabled="busy">Сохранить</button>
     </form>
+    <DeleteBook v-if="screen==='properties' && state && admin" v-model:busy="busy" @credentials="screen='account'"/>
   </Modal>
 </template>
 

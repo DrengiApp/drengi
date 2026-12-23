@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, R
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','append','createServiceAccount','createApiKey','revokeApiKey'];
+        'preferences','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -112,6 +112,13 @@ final class Api
         return hash('sha256', $request->cookies->getString($this->cookie()));
     }
 
+    private function confirmationKey(Request $request, string $purpose): string
+    {
+        $key = @file_get_contents('/run/secrets/login');
+        Problem::check(is_string($key) && strlen($key)===64,'Не удалось подтвердить сеанс.',403);
+        return hash_hmac('sha256',$purpose.':'.$this->digest($request),$key);
+    }
+
     public function call(Request $request, string $action): Response
     {
         try {
@@ -160,7 +167,7 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             $otp = in_array($action,['otpSetup','otpEnable','otpDisable','otpRegenerate'],true);
-            if ($otp || in_array($action,['credentials','theme','join','createBook','logout','resetMemberOtp','reauthenticate'],true)) {
+            if ($otp || in_array($action,['credentials','theme','join','createBook','logout','resetMemberOtp','reauthenticate','deleteBook'],true)) {
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
             if ($otp || $action==='reauthenticate') {
@@ -221,7 +228,7 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','export','import','convert'],true)
+        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook','export','import','convert'],true)
             || ($action==='settings' && array_key_exists('feeCategory',$p))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
@@ -230,9 +237,7 @@ final class Api
         if (in_array($action,['import','export','convert','append'],true)) {
             $archive = new BookArchive($db,$zone);
             if ($action==='export') return $archive->export(($p['transactions']??false)===true);
-            $key = @file_get_contents('/run/secrets/login');
-            Problem::check(is_string($key) && strlen($key)===64,'Не удалось подтвердить сеанс.',403);
-            $secret = hash_hmac('sha256','archive:'.$this->digest($request),$key);
+            $secret = $this->confirmationKey($request,'archive');
             if ($action==='append') {
                 return (new TransactionImport($db,$zone,$viewer,$secret))->run($request->files->get('file'),$p);
             }
@@ -264,6 +269,7 @@ final class Api
             'revoke' => $budgets->revoke($p),
             'access' => $budgets->access($p,$viewer),
             'renameBook' => $budgets->rename($p),
+            'deleteBook' => $budgets->deleteBook($p,$accounts,$this->confirmationKey($request,'deleteBook')),
             'myTimezone' => $this->myTimezone($db,$p,$viewer['timezone']),
             'ratesVersion' => ['ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
                 'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title'],

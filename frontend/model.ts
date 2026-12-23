@@ -65,7 +65,7 @@ export const currencyList=[{id:'eur',name:'€',keywords:'EUR'},{id:'usd',name:'
   {id:'btc',name:'₿',keywords:'BTC'},{id:'eurmtl',name:'EURMTL'}]
 export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invite')
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
-export const unavailable=ref('')
+export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
 watch(dark,v=>{
   const root=document.documentElement
@@ -331,6 +331,7 @@ type Counts = {name:string;operations:number;entries:number;openings:number;acco
 export type ArchivePreview = {format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
   authors:{id:string;name:string;total:number;canReplace:boolean;grouped:boolean}[];
   replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createdBook:string|null}
+export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:boolean;confirm:string}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
@@ -339,6 +340,7 @@ type Answers = {
   otpSetup:{qr:string;secret:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
+  deleteBook:BookDeletion|{deleted:true}
   people:{people:Person[];invitations:Invitation[]}; peopleTotals:{totals:Record<string,number>}
   invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
@@ -355,7 +357,7 @@ type Answers = {
   bulkPreview:BulkPlan
 } & Record<'save'|'void'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
-  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
+  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;passwordOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){
@@ -363,9 +365,15 @@ function clearBook(){
   for(const k of Object.keys(pending) as (keyof Preferences)[])delete pending[k]
   setPrefs({})
 }
+function closeBook(reason:{error:string}|{deleted:string}){
+  clearBook()
+  books.value=books.value.filter(b=>b.book!==book)
+  unavailable.value=reason
+  if('deleted' in reason)history.replaceState(null,'','/')
+}
 export function lock(){
   clearBook()
-  account.value=undefined;books.value=[];locked.value=true;unavailable.value='';dark.value=true
+  account.value=undefined;books.value=[];locked.value=true;unavailable.value=undefined;dark.value=true
 }
 sync.onmessage=({data})=>{
   if(data==='logout' || (data?.identity && account.value && data.identity!==account.value.id))lock()
@@ -375,7 +383,8 @@ sync.onmessage=({data})=>{
     account.value={...account.value,otp:data.otp,recoveryLeft:data.recoveryLeft}
   else if(data?.replaced===book && state.value && data.generation===state.value.book.generation) replaced.value=true
   else if(state.value && data?.book===book){
-    if(data.action==='catalog') void bootstrap().then(()=>changes.value++)
+    if(data.action==='deleted')closeBook({deleted:state.value.book.name})
+    else if(data.action==='catalog') void bootstrap().then(()=>changes.value++)
     else changes.value++
   }
 }
@@ -424,11 +433,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const answer=await (binary?res.blob():res.json()).catch(()=>null)
   if(identity && identity!==account.value?.id)throw new Failure('Сеанс изменился.')
   if(res.status===401 && action!=='signIn')lock()
-  if(res.status===403 && answer?.unavailable){
-    clearBook()
-    books.value=books.value.filter(b=>b.book!==book)
-    unavailable.value=answer.error
-  }
+  if(res.status===403 && answer?.unavailable && !unavailable.value)closeBook({error:answer.error})
   if(res.status===409 && answer?.replaced===true) replaced.value=true
   if(!res.ok || !answer || (download&&!binary)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
   if(action==='import' && answer.applied===true){
@@ -442,6 +447,10 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     }
   }
   if(action==='logout'){sync.postMessage('logout');lock()}
+  if(action==='deleteBook' && answer.deleted){
+    sync.postMessage({identity,book,action:'deleted'})
+    if(state.value)closeBook({deleted:state.value.book.name})
+  }
   if(write||['profile','preferences','renameBook','access','assignAuthor','createServiceAccount'].includes(action)||(action==='append'&&answer.applied))
     sync.postMessage({identity,book,action:catalog||!write?'catalog':'reload'})
   return answer

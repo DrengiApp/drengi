@@ -35,6 +35,7 @@ const paths: Record<string,string> = {
   tag: 'M4 4h9l8 8-9 9-8-8ZM9 9h.1',
   split: 'M5 4h14M5 20h14M4 8h16v8H4ZM15 8v8',
   edit: 'm4 16 12-12 4 4L8 20H4Zm10-10 4 4',
+  trash:'M3 6h18M9 6V3h6v3m-10 0 1 13q0 2 2 2h8q2 0 2-2l1-13M10 10v7m4-7v7',
   copy:'M9 9h11v12H9ZM5 15H3V3h11v2',
   cal: 'M5 3h14v18H5ZM8 7h8M8 12h.1m3.9 0h.1m3.9 0h.1M8 16h.1m3.9 0h.1m3.9 0h.1',
   undo:'M4 9h10a6 6 0 0 1 0 12h-2M9 4 4 9l5 5',

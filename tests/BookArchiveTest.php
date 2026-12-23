@@ -105,6 +105,43 @@ final class BookArchiveTest extends TestCase
         self::assertSame([],$keys->listing('me',$identity)['keys']);
     }
 
+    public function testDeleteImportedBudgetAlsoRemovesUndoCopyAndOnlyItsServiceAccounts(): void
+    {
+        $db = $this->db;
+        $accounts = new Drengi\Accounts($db,'');
+        $books = new Budgets($db);
+        $owner = $db->fetchOne('SELECT id FROM app_users WHERE launcher');
+        $accounts->start($owner);
+        self::assertFalse($db->fetchOne("SELECT has_table_privilege(current_user,'books','DELETE')"));
+        self::assertFalse($db->fetchOne('SELECT delete_book()')); // More than 20 rows, no recent verification.
+        SnapshotFixture::create($this->path);
+        $this->load($this->load()['confirm']);
+        self::assertTrue($db->fetchOne('SELECT EXISTS(SELECT FROM book_copies)'));
+        self::assertTrue($db->fetchOne('SELECT EXISTS(SELECT FROM book_sources)'));
+        $db->executeStatement("UPDATE books SET fee_category=(SELECT id FROM objects WHERE kind='category' LIMIT 1)");
+        $service = $books->createServiceAccount(['name'=>'Помощник']);
+        $viewer = $books->viewer([]);
+        (new ApiKeys($db))->issue(['name'=>'Загрузка','owner'=>$service['id']],$viewer);
+        $books->invite([]);
+        $accounts->start($db->fetchOne("SELECT id FROM app_users WHERE login='fixture'"));
+        self::assertFalse($db->fetchOne('SELECT delete_book()')); // Stale 'me' does not confer administrator access.
+        $accounts->start($owner);
+        $p = ['identity'=>$owner,'access'=>$viewer['access_id']];
+        $review = $books->deleteBook($p,$accounts,'test');
+        self::assertFalse($review['sensitive']);
+        self::assertSame($db->fetchOne("SELECT count(*) FROM entries WHERE kind<>'opening'"),$review['entries']);
+        self::assertTrue($books->deleteBook($p+['confirm'=>$review['confirm']],$accounts,'test')['deleted']);
+        $db->executeStatement('SET CONSTRAINTS ALL IMMEDIATE');
+        foreach (['books','book_members','book_addresses','book_copies',...array_keys(BookData::COLUMNS)] as $table) {
+            self::assertSame(0,$db->fetchOne("SELECT count(*) FROM $table WHERE book='personal'"),$table);
+        }
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM app_users WHERE service'));
+        self::assertSame(2,$db->fetchOne('SELECT count(*) FROM app_users'));
+        self::assertSame([],$accounts->overview()['books']);
+        $db->fetchOne("SELECT set_config('drengi.book','other',true)");
+        self::assertSame('Чужая книга',$db->fetchOne("SELECT name FROM objects WHERE id='secret'"));
+    }
+
     public function testRoundTripAndUndo(): void
     {
         $db = $this->db;

@@ -212,7 +212,8 @@ bootstrap()
           <h1>Мои бюджеты</h1>
           <button class="iconbtn" aria-label="Настройки" title="Настройки" @click="settings=true"><Icon name="settings"/></button>
         </div>
-        <p v-if="unavailable" class="warn" role="alert">{{unavailable}}</p>
+        <p v-if="unavailable && 'deleted' in unavailable" class="mint" role="status">Бюджет «{{unavailable.deleted}}» удалён.</p>
+        <p v-else-if="unavailable" class="warn" role="alert">{{unavailable.error}}</p>
         <Books/>
         <button class="link" @click="exit">Выйти из аккаунта</button>
         <p v-if="problem" class="warn" role="alert">{{problem}}</p>

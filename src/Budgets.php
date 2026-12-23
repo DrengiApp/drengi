@@ -323,6 +323,33 @@ final readonly class Budgets
         return compact('name');
     }
 
+    public function deleteBook(array $p, Accounts $accounts, string $secret): array
+    {
+        // Review and execution both take the book lock. Always count rows again, including both transfer legs.
+        $book = $this->db->fetchAssociative(<<<'SQL'
+            SELECT book,name,generation,
+                (SELECT count(*) FROM entries WHERE kind<>'opening') AS entries,
+                (SELECT max(version) FROM history) AS revision,
+                (SELECT json_agg(address ORDER BY slot) FROM book_addresses a WHERE a.book=books.book) AS addresses,
+                (SELECT json_agg(p ORDER BY id) FROM book_people p WHERE linked) AS members,
+                (SELECT json_agg(id ORDER BY id) FROM book_invitations) AS invites,
+                (SELECT json_agg(id ORDER BY id) FROM book_key_ids) AS keys
+            FROM books
+            SQL);
+        $confirm = hash_hmac('sha256',json_encode([$book,$p['access']],JSON_THROW_ON_ERROR),$secret);
+        $apply = array_key_exists('confirm',$p);
+        Problem::check(!$apply || (is_string($p['confirm']) && hash_equals($confirm,$p['confirm'])),
+            'Бюджет или сеанс изменился. Проверь удаление заново.',409);
+        $sensitive = $book['entries']>20;
+        if ($sensitive) $accounts->requireRecent($p,allowPassword:true);
+        if (!$apply) {
+            return ['deleted'=>false,'name'=>$book['name'],'entries'=>$book['entries'],'sensitive'=>$sensitive,'confirm'=>$confirm];
+        }
+        Problem::check(!$sensitive || ($p['allData']??false)===true,'Подтверди удаление бюджета со всеми данными.');
+        Problem::check((bool)$this->db->fetchOne('SELECT delete_book()'),'Удаление недоступно. Проверь права и подтверди вход заново.',403);
+        return ['deleted'=>true];
+    }
+
     public function preferences(array $p): array
     {
         $values = $p['values']??null;

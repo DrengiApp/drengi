@@ -160,20 +160,26 @@ final class Accounts
     public function reauthenticate(array $p): array
     {
         $row = $this->confirm($p,allowRecovery:($p['appOnly']??true)===false);
-        Problem::check($row['factor']!==null,'Сначала подключи одноразовые коды в своём аккаунте.',403);
-        $this->start($row['id'],$row['factor']);
+        Problem::check($row['factor']!==null || (($p['passwordOnly']??false)===true && $row['password_hash']!==null),
+            'Сначала подключи одноразовые коды в своём аккаунте.',403);
+        $this->start($row['id'],$row['factor']??'password');
         return $this->overview();
     }
 
     // Check inside the protected write. A successful action never extends the session's verification.
-    public function requireRecent(array $p, bool $allowRecovery=false): void
+    public function requireRecent(array $p, bool $allowRecovery=false, bool $allowPassword=false): void
     {
         $row = $this->lockedAccount($p);
-        Problem::check($row['otp_secret']!==null,'Сначала подключи одноразовые коды в своём аккаунте.',403);
+        $passwordOnly = $row['otp_secret']===null;
+        Problem::check(!$passwordOnly || $allowPassword,'Сначала подключи одноразовые коды в своём аккаунте.',403);
+        if ($row['password_hash']===null) {
+            throw new Problem('Сначала задай логин и пароль в настройках аккаунта.',403,['step'=>'credentials']);
+        }
         $factor = $this->db->fetchOne('SELECT verified_by FROM sessions WHERE digest=? AND user_id=?
             AND expires>clock_timestamp() AND verified_until>clock_timestamp() FOR SHARE',[$this->digest,$row['id']]);
-        if ($factor!=='app' && !($allowRecovery && $factor==='recovery')) {
-            throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery]);
+        $verified = $passwordOnly ? $factor==='password' : $factor==='app' || ($allowRecovery && $factor==='recovery');
+        if (!$verified) {
+            throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery,'passwordOnly'=>$passwordOnly]);
         }
     }
 

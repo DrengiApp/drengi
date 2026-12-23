@@ -484,6 +484,90 @@ async function bookAddresses(owner){
   console.log('OK budget ID, canonical and historical links, concurrent rename, login lock and single write across addresses')
 }
 
+async function trialBook(owner,identity,bookLogin){
+  const {book}=await api(owner,'createBook',{identity,name:'Пробный',profile:'Автор',bookLogin})
+  const ctx={...context(await catalog(owner,book)),identity}
+  await api(owner,'saveOpenings',{...ctx,account:'cash',revision:0,request:randomUUID(),rows:[{asset:'eur',scale:2,minor:'10000'}]})
+  const when='2026-03-01 10:00:00', asset='eur'
+  const expense={when,asset,account:'cash',kind:'expense',ref:'food',minor:'-100'}
+  await api(owner,'save',{...ctx,request:randomUUID(),lines:Array(18).fill(expense)})
+  await api(owner,'save',{...ctx,request:randomUUID(),lines:[
+    {when,asset,kind:'transfer',account:'cash',minor:'-300'},
+    {when,asset,kind:'transfer',account:'card',minor:'300'}]})
+  return {ctx,add:pg=>api(pg,'save',{...ctx,request:randomUUID(),lines:[expense]})}
+}
+
+async function deleteBudgets(owner,other,identity,password){
+  const open=async login=>{
+    await owner.goto(base+'?book='+login)
+    await bookPage(owner,'Пробный')
+    await click(owner,'Настройки')
+    await click(owner,'Свойства бюджета')
+    await click(owner,'Удалить бюджет')
+    await wait(owner,'Удалить бюджет?')
+    await layout(owner)
+  }
+  const {ctx}=await trialBook(owner,identity,'trial-small')
+  const key=await api(owner,'createApiKey',{...ctx,owner:ctx.member,name:'Отчёты'})
+  const invite=await api(owner,'invite',ctx)
+  const review=await api(owner,'deleteBook',ctx)
+  assert.ok(!review.deleted&&!review.sensitive&&review.entries===20)
+  await api(owner,'deleteBook',{...ctx,identity:undefined},409)
+  await api(owner,'deleteBook',{...ctx,generation:randomUUID(),confirm:review.confirm},409)
+  await api(owner,'deleteBook',{...ctx,confirm:true},409)
+  await api(other,'deleteBook',{...ctx,confirm:review.confirm},409)
+  await open('trial-small')
+  assert.equal(await owner.getByRole('dialog',{name:'Удалить бюджет?'}).getByRole('checkbox').count(),0)
+  await click(owner,'Отмена')
+  await checkKey(ctx.book,key.token)
+  await click(owner,'Удалить бюджет')
+  await click(owner,'Удалить')
+  await wait(owner,'Бюджет «Пробный» удалён.')
+  await wait(owner,'Мои бюджеты')
+  assert.equal(owner.url(),base)
+  await api(owner,'deleteBook',{...ctx,confirm:review.confirm},403)
+  await api(owner,'inviteInfo',{token:invite.token},410)
+  await checkKey(ctx.book,key.token,401)
+  assert.ok(!(await api(owner,'session')).books.some(b=>b.book===ctx.book))
+
+  const large=await trialBook(owner,identity,'trial-large')
+  const twin=await owner.context().newPage()
+  await twin.goto(base+'?book=trial-large')
+  await bookPage(twin,'Пробный')
+  await open('trial-large')
+  await large.add(twin)
+  await click(owner,'Удалить')
+  await owner.getByRole('alert').filter({hasText:'Бюджет или сеанс изменился'}).waitFor()
+  const prompt=await api(owner,'deleteBook',{...large.ctx,entries:0,verified:true,allData:true},403)
+  assert.equal(prompt.step,'reauth')
+  assert.equal(prompt.passwordOnly,true)
+  await click(owner,'Удалить бюджет')
+  await wait(owner,'Обновление авторизации')
+  assert.equal(await owner.locator('input[name=otp]').count(),0)
+  await fill(owner,'Текущий пароль','wrong')
+  await click(owner,'Подтвердить вход')
+  await owner.getByRole('alert').filter({hasText:'Неверный текущий пароль'}).waitFor()
+  await fill(owner,'Текущий пароль',password)
+  await click(owner,'Подтвердить вход')
+  await wait(owner,'Строк транзакций · 21')
+  await layout(owner)
+  const guarded=await api(owner,'deleteBook',large.ctx)
+  assert.ok(guarded.sensitive&&guarded.entries===21)
+  await api(owner,'deleteBook',{...large.ctx,confirm:guarded.confirm},422)
+  assert.equal((await api(other,'deleteBook',large.ctx,403)).step,'reauth')
+  await api(owner,'installationStats',{identity},403)
+  assert.ok(await button(owner,'Удалить навсегда').isDisabled())
+  await owner.getByRole('checkbox',{name:/со всеми данными/}).check()
+  await click(owner,'Удалить навсегда')
+  await wait(twin,'Бюджет «Пробный» удалён.')
+  await wait(owner,'Бюджет «Пробный» удалён.')
+  await twin.close()
+  assert.ok(!(await api(owner,'session')).books.some(b=>b.book===large.ctx.book))
+  await owner.getByRole('link',{name:/Новый заголовок/}).click()
+  await bookPage(owner,'Новый заголовок')
+  console.log('OK 20/21 transaction rows, two tabs, password-only confirmation, invitation and token revocation')
+}
+
 async function twoFactor(owner,other,page,identity,currentPassword){
   const setup={identity,currentPassword}
   assert.equal((await api(owner,'session')).user.installationOwner,true)
@@ -572,6 +656,11 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.equal((await api(owner,'session')).user.recoveryLeft,10)
   const recoveryLogin=await api(other,'signIn',{login:'local-owner',password:currentPassword,otp:adminSet.recoveryCodes[0]})
   assert.equal(recoveryLogin.user.recoveryLeft,9)
+  const trial=await trialBook(owner,identity,'trial-otp')
+  await trial.add(owner)
+  assert.equal((await api(other,'deleteBook',trial.ctx,403)).appOnly,true)
+  assert.equal((await api(owner,'deleteBook',trial.ctx,403)).passwordOnly,false)
+  await api(owner,'reauthenticate',{...setup,passwordOnly:true},422)
   for(const action of ['installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove']){
     const denied=await api(other,action,{identity,verified_by:'app',appOnly:false},403)
     assert.equal(denied.step,'reauth')
@@ -637,7 +726,12 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.notEqual(manager.member,home.member)
   assert.equal(await allowed(),false)
   assert.equal((await api(owner,'resetMemberOtp',reset,403)).step,undefined)
-  await api(member,'access',{...workshop,target:manager.member,previous:'Второй админ',role:'admin',wasAdmin:false})
+  const secondAdmin={...workshop,target:manager.member,previous:'Второй админ',role:'admin',wasAdmin:false}
+  await api(member,'access',secondAdmin)
+  const pending=await api(owner,'deleteBook',{...manager,identity})
+  await api(member,'access',{...secondAdmin,role:'member',wasAdmin:true})
+  await api(owner,'deleteBook',{...manager,identity,confirm:pending.confirm},403)
+  await api(member,'access',secondAdmin)
   assert.equal(await allowed(),true)
   assert.equal((await api(other,'resetMemberOtp',reset,403)).step,'reauth')
   await api(owner,'access',{...home,target,previous:profile,role:'admin',wasAdmin:false})
@@ -645,6 +739,8 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   await api(owner,'access',{...home,target,previous:profile,role:'member',wasAdmin:true})
   // The same app confirmation also covers the administrator's personal action.
   assert.equal((await api(owner,'otpRegenerate',{identity})).user.recoveryLeft,10)
+  const deletion=await api(owner,'deleteBook',trial.ctx)
+  assert.ok((await api(owner,'deleteBook',{...trial.ctx,confirm:deletion.confirm,allData:true})).deleted)
   const response=owner.waitForResponse(r=>r.url()===base+'api/resetMemberOtp')
   await click(owner,'Сбросить коды')
   assert.equal((await response).status(),200)
@@ -691,6 +787,7 @@ async function test(browser){
   await bookPage(owner,'Личный бюджет')
   const initial=await catalog(owner,'personal')
   assert.ok(initial.book.movements===9&&initial.viewer.admin&&initial.viewer.member==='me','Synthetic fixture required')
+  assert.equal((await api(owner,'deleteBook',{...context(initial),identity:(await api(owner,'session')).user.id},403)).step,'credentials')
   const ownerPass=randomUUID(), bobPass='🔑'.repeat(220)+randomUUID(), login='test-member'
   const loginForm=async(pg,login,password)=>{
     await fill(pg,'Логин',login)
@@ -835,6 +932,7 @@ async function test(browser){
   console.log('OK new account default, admin-only expiry, login characters, 256 Unicode characters, concurrent tabs and direct member navigation')
   await api(bob,'createBook',{identity:id,name:'Другой аккаунт',profile:'X'},401)
   const joined=await catalog(bob,family), member=context(joined)
+  await api(bob,'deleteBook',{...member,identity},403)
   assert.deepEqual([joined.viewer.admin,joined.viewer.name,joined.viewer.preferences],[false,'Вася',{}])
   await api(other,'inviteInfo',{token},410)
   await api(other,'register',{token,login:'replay',password:randomUUID(),profile:'Someone'},410)
@@ -1254,6 +1352,7 @@ async function test(browser){
   await loginForm(signedOut,'local-owner',ownerPass)
   await bookPage(signedOut,'Новый заголовок')
   assert.equal(new URL(signedOut.url()).searchParams.get('book'),'family-4')
+  await deleteBudgets(signedOut,owner,id,ownerPass)
   await twoFactor(signedOut,owner,page,id,ownerPass)
   assert.deepEqual(errors,[])
   console.log('OK password rotation, other sessions invalidated, reimport retains membership, atomic single-use race')
