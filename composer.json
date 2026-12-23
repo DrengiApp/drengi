@@ -6,7 +6,9 @@
     "require": {
         "php": "^8.5",
         "ext-bcmath": "*",
+        "ext-curl": "*",
         "ext-mbstring": "*",
+        "ext-openssl": "*",
         "ext-pdo_pgsql": "*",
         "ext-sodium": "*",
         "ext-xmlwriter": "*",
@@ -14,6 +16,7 @@
         "bacon/bacon-qr-code": "^3",
         "doctrine/dbal": "^4.3",
         "doctrine/migrations": "^3.9",
+        "firebase/php-jwt": "^7.3.1",
         "openspout/openspout": "^5.16.2",
         "spomky-labs/otphp": "^11",
         "symfony/console": "7.4.*",
