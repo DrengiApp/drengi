@@ -223,6 +223,18 @@ async function main(){
     const verify="SELECT u.login,u.theme,o.name,m.timezone,m.admin,a.code,c.name FROM server_setup s JOIN app_users u ON u.id=s.owner_id JOIN book_members m ON m.user_id=u.id JOIN objects o ON o.book=m.book AND o.id=m.member JOIN assets a ON a.book=m.book AND a.main JOIN objects c ON c.book=m.book AND c.kind='account' WHERE s.digest IS NULL AND NOT u.launcher"
     const expected='owner|light|Автор|Europe/Berlin|t|USD|Кошелёк'
     assert.equal(sql(verify),expected)
+    const changePassword=origin+'/.well-known/change-password'
+    const passwordDialog=page.getByRole('dialog',{name:'Логин и пароль'})
+    const redirect=await page.goto(changePassword+'?next=https://other.test/')
+    const first=await redirect.request().redirectedFrom().response()
+    assert.equal(first.status(),302)
+    assert.equal(first.headers().location,'/#change-password')
+    await passwordDialog.locator('[autocomplete=new-password]').waitFor()
+    assert.equal(new URL(page.url()).hash,'')
+    assert.equal(await page.evaluate(async()=>(
+      await fetch('/.well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200-ok')
+    ).status),404)
+    await page.keyboard.press('Escape')
     await click('Настройки')
     await click('API-ключи')
     await page.getByText('Адреса API',{exact:true}).click()
@@ -349,7 +361,9 @@ async function main(){
     reject('install',origin)
     reject('reset-password','owner')
     server('update')
-    await page.reload()
+    await page.goto(changePassword)
+    await page.locator('input[name=username]').waitFor()
+    assert.equal(await passwordDialog.count(),0)
     await input('username',credentials.login)
     await input('current-password',credentials.password)
     await click('Войти')
@@ -359,7 +373,11 @@ async function main(){
     const used=totp(secret,1)
     await input('otp',used)
     await click('Войти')
+    await passwordDialog.locator('[autocomplete=current-password]').waitFor()
+    assert.equal(await passwordDialog.locator('[autocomplete=username]').inputValue(),credentials.login)
+    await page.keyboard.press('Escape')
     await opened.waitFor()
+    console.log('OK change-password link before and after password + OTP sign-in')
     assert.equal(sql(failures),'0')
     const recent="SELECT verified_by FROM sessions WHERE verified_until-clock_timestamp() BETWEEN interval '9 minutes 30 seconds' AND interval '10 minutes'"
     assert.equal(sql(recent),'app')

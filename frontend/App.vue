@@ -24,7 +24,7 @@ import Month from './Month.vue'
 const path=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
 const installation=local?'Локально':location.host
 const page=ref<Page>(path())
-const settings=ref(false)
+const settings=ref<false|'menu'|'account'>(false)
 const reload=()=>location.reload()
 const menu=ref(false), logout=ref(false), problem=ref(''), saving=ref(false)
 let visits=0
@@ -84,7 +84,15 @@ async function checkAccess(){
 }
 setInterval(checkAccess,15000)
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#invite='))location.reload()})
+function openPasswordSettings(){
+  if(location.hash!=='#change-password' || !account.value || locked.value)return
+  history.replaceState(history.state,'',location.pathname+location.search)
+  settings.value='account'
+}
+window.addEventListener('hashchange',()=>{
+  if(location.hash.startsWith('#invite='))location.reload()
+  else openPasswordSettings()
+})
 const go:Go=(to,preset)=>{
   if(saving.value)return
   menu.value=false
@@ -116,7 +124,7 @@ async function exit(){
     await api('logout')
   }catch(e){problem.value=(e as Error).message}
 }
-if(!telegramCallback)bootstrap()
+if(!telegramCallback)bootstrap().then(openPasswordSettings)
 </script>
 <template>
   <template v-if="!locked && !replaced && state">
@@ -130,7 +138,7 @@ if(!telegramCallback)bootstrap()
         <div class="inline utilities">
           <button class="iconbtn" :aria-label="hidden?'Показать суммы':'Скрыть суммы'" :title="hidden?'Показать суммы':'Скрыть суммы'" @click="hidden=!hidden"><Icon :name="hidden?'mask':'eye'"/></button>
           <button class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" :title="dark?'Светлая тема':'Тёмная тема'" @click="setTheme(!dark)"><Icon :name="dark?'sun':'moon'"/></button>
-          <button class="iconbtn" aria-label="Настройки" title="Настройки" :disabled="saving" @click="settings=true"><Icon name="settings"/></button>
+          <button class="iconbtn" aria-label="Настройки" title="Настройки" :disabled="saving" @click="settings='menu'"><Icon name="settings"/></button>
           <button class="iconbtn" aria-label="Закрыть доступ" title="Закрыть доступ" @click="logout=true" :disabled="saving"><Icon name="lock" :size="17"/></button>
         </div>
       </div>
@@ -212,7 +220,7 @@ if(!telegramCallback)bootstrap()
       <template v-else-if="account && (unavailable||!books.length)">
         <div class="between">
           <h1>Мои бюджеты</h1>
-          <button class="iconbtn" aria-label="Настройки" title="Настройки" @click="settings=true"><Icon name="settings"/></button>
+          <button class="iconbtn" aria-label="Настройки" title="Настройки" @click="settings='menu'"><Icon name="settings"/></button>
         </div>
         <p v-if="unavailable && 'deleted' in unavailable" class="mint" role="status">Бюджет «{{unavailable.deleted}}» удалён.</p>
         <p v-else-if="unavailable" class="warn" role="alert">{{unavailable.error}}</p>
@@ -225,5 +233,5 @@ if(!telegramCallback)bootstrap()
     </section>
   </main>
   <div class="toast" role="status" v-if="notice && !locked && !settings"><Icon name="check"/>{{notice}}</div>
-  <Settings v-if="settings && account && !locked && !replaced" :go="go" @close="settings=false"/>
+  <Settings v-if="settings && account && !locked && !replaced" :go="go" :initial="settings" @close="settings=false"/>
 </template>

@@ -17,13 +17,13 @@ import Sessions from './Sessions.vue'
 import TelegramAccount from './TelegramAccount.vue'
 import TwoFactor from './TwoFactor.vue'
 
-defineProps<{go:Go}>()
+const props=defineProps<{go:Go;initial:'menu'|'account'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
   linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
-const screen=ref<Screen>('menu'), last=ref<Screen>()
+const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
 const name=ref(''),bookLogin=ref(''),category=ref('')

@@ -85,6 +85,12 @@ final class Api
         }
     }
 
+    public function changePassword(Request $request): Response
+    {
+        if (!$this->validHost($request)) return new Response('',403);
+        return new RedirectResponse('/#change-password',302);
+    }
+
     public function login(Request $request): Response
     {
         if (getenv('DRENGI_ORIGIN')) return new Response('',404);
