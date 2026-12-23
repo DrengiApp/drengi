@@ -190,7 +190,7 @@ final class Api
             'report' => $r->report($p),
             'history' => $r->history($p),
             'removalCheck' => CatalogTree::removal($db,$p),
-            'operation' => $r->operation($p['op']??''),
+            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false),
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
             'save','void','add','settings','asset','move','remove','bulk','icon' =>
                 (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($action,$p),

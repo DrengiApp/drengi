@@ -126,11 +126,12 @@ final readonly class Reports
         return $rows;
     }
 
-    public function operation(string $op): array
+    public function operation(string $op, bool $includeHistory=true): array
     {
         $rows = $this->lines($op);
         Problem::check((bool)$rows, 'Запись удалена или отсутствует.', 404);
-        return ['op'=>$op,'version'=>$this->version($op),'lines'=>$rows] + $this->history(['op'=>$op]);
+        return ['op'=>$op,'version'=>$this->version($op),'lines'=>$rows]
+            + ($includeHistory ? $this->history(['op'=>$op]) : []);
     }
 
     private function filter(array $q, bool $opening=false): array

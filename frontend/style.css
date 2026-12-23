@@ -308,6 +308,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .pair-amount .money,.pair-fee .money {white-space:normal;overflow-wrap:anywhere}
 .pair-fee {display:grid;gap:4px;background:var(--well);border-radius:9px;padding:10px 12px;margin:6px 0;font-size:.92rem}
 .pair-fee .between {gap:4px 10px}
+.history-toggle {align-self:flex-start}
 .subtotals,.reconcile {background:var(--well);display:grid;padding:14px;border-radius:10px;gap:6px}
 .operation-actions>.negative {margin-left:auto}
 .history>.muted {padding:0 0 16px}
@@ -768,7 +769,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
     min-height:44px;width:44px
   }
   .amount-shell .amount-input,.amount-shell .picker.small,.pick-list button,.searchbox,.extras .link {min-height:44px}
-  .operation-actions button {min-height:44px}
+  .operation-actions button,.history-toggle {min-height:44px}
   .extras {margin-block:3px 6px}
   .form-date :is(.iconbtn,.date-button,.go-today,.clock) {min-height:44px}
   .form-date :is(.iconbtn,.go-today) {min-width:clamp(30px,10cqi,44px)}

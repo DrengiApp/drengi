@@ -135,7 +135,8 @@ final class LedgerTest extends TestCase
             SELECT 'personal','0','2020-03-01 10:00','2020-03-01 10:00+01','archive','transfer',a,'eur',v,'','{}','me'
             FROM (VALUES ('bank',-400),('cash',400)) t(a,v)");
         $this->write(['lines'=>[$this->line()]]);
-        $op=$this->read->operation('0');
+        $op=$this->read->operation('0',false);
+        self::assertArrayNotHasKey('changes',$op);
         self::assertSame(0,$op['version']);
         self::assertSame(0,$this->read->history(['op'=>'0'])['changeCount']);
         $op['lines'][0]['note']='Проверка';

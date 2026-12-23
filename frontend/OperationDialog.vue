@@ -3,7 +3,7 @@ import {computed,ref,shallowRef} from 'vue'
 import {api,changes,kindOf,requestKey,singular,toast,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
-import Changes from './Changes.vue'
+import History from './History.vue'
 import Icon from './Icon.vue'
 import LineList from './LineList.vue'
 import Modal from './Modal.vue'
@@ -11,7 +11,8 @@ import Notice from './Notice.vue'
 
 const p=defineProps<{op:string}>()
 const emit=defineEmits<{close:[];saved:[d:string]}>()
-const {data,error,loading}=useData('operation',()=>({op:p.op}))
+const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false}))
+const showHistory=ref(false)
 const working=shallowRef<Operation>()
 const action=ref<'edit'|'copy'|'void'>()
 const busy=ref(false), problem=ref(''),reason=ref('')
@@ -51,11 +52,13 @@ async function remove(){
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
         <button class="link negative" @click="start('void')">Удалить</button>
       </div>
-      <small v-if="!data.changeCount && data.lines[0].zone==='archive'">Из архива · без правок</small>
-      <template v-if="data.changeCount">
-        <h3>История правок</h3>
-        <Changes :rows="data.changes"/>
+      <template v-if="data.version">
+        <button class="link history-toggle" :aria-expanded="showHistory" @click="showHistory=!showHistory">
+          <Icon name="history" :size="16"/>История правок<Icon :name="showHistory?'up':'down'" :size="14"/>
+        </button>
+        <History v-if="showHistory" :op="data.op"/>
       </template>
+      <small v-else-if="data.lines[0].zone==='archive'">Из архива · без правок</small>
     </template>
     <Notice v-else :error="error" :loading="loading" empty/>
   </Modal>
