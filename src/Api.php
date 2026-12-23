@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, R
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append','createApiKey','revokeApiKey'];
+        'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append','createServiceAccount','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -204,7 +204,7 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if (in_array($action,['invite','revoke','assignAuthor','renameBook','export','import','convert'],true)) {
+        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','renameBook','export','import','convert'],true)) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
         $personal = $viewer['timezone'];
@@ -225,7 +225,8 @@ final class Api
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin']),
-            'apiKeys' => (new ApiKeys($db))->listing($viewer['admin']) + [
+            'createServiceAccount' => $budgets->createServiceAccount($p),
+            'apiKeys' => (new ApiKeys($db))->listing($p['owner']??$viewer['member'],$viewer) + [
                 'root'=>$this->origin().ApiV1::PATHS['root'],
                 'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookLogin']??$p['book']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
 import {api,bootstrap,changes,icon,state,toast,type Go,type Invitation as Pending,type Person} from './model'
+import ApiKeys from './ApiKeys.vue'
 import Icon from './Icon.vue'
 import IconGallery from './IconGallery.vue'
 import Invitation from './Invitation.vue'
@@ -13,6 +14,7 @@ const emit=defineEmits<{close:[]}>()
 const viewer=computed(()=>state.value!.viewer)
 const people=ref<Person[]>([]), pending=ref<Pending[]>([])
 const selected=ref<Person>(), inviting=ref(false), target=ref<Person>()
+const creatingService=ref(false), serviceName=ref('')
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
 const listError=ref(''), loading=ref(true)
 const mine=computed(()=>selected.value?.id===viewer.value.member)
@@ -63,6 +65,19 @@ void refresh()
 function invite(person?:Person){
   target.value=person;inviting.value=true
 }
+async function createService(){
+  if(busy.value)return
+  busy.value=true;error.value=''
+  try{
+    const {id}=await api('createServiceAccount',{name:serviceName.value})
+    await refresh()
+    creatingService.value=false
+    const person=people.value.find(o=>o.id===id)
+    if(person)edit(person)
+    await bootstrap();changes.value++
+  }catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
+}
 async function revoke(id:string){
   if(busy.value)return
   busy.value=true
@@ -108,7 +123,10 @@ function entries(person:Person){
       <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
       <button class="link" @click="refresh" :disabled="busy">Обновить</button>
     </div>
-    <button v-if="viewer.admin&&!self" class="primary" @click="invite()"><Icon name="add"/>Пригласить участника</button>
+    <template v-if="viewer.admin&&!self">
+      <button class="primary" @click="invite()"><Icon name="add"/>Пригласить участника</button>
+      <button class="soft" @click="serviceName='';error='';creatingService=true"><Icon name="key"/>Создать сервисный аккаунт</button>
+    </template>
     <Notice :error="listError"/>
     <small v-if="loading" role="status">Загружаю участников…</small>
     <template v-if="pending.length && viewer.admin">
@@ -136,6 +154,16 @@ function entries(person:Person){
         </div>
       </template>
     </template>
+  </Modal>
+  <Modal v-if="creatingService&&viewer.admin" title="Новый сервисный аккаунт" :busy="busy" @close="creatingService=false">
+    <form class="stack" method="post" action="/api/createServiceAccount" @submit.prevent="createService">
+      <label class="field">Имя сервисного аккаунта
+        <input v-model.trim="serviceName" name="service" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Бот для чеков" :disabled="busy">
+      </label>
+      <small>Аккаунт для бота или скрипта в бюджете «{{state?.book.name}}». Входа по паролю нет. API-ключи можно создать в карточке аккаунта.</small>
+      <Notice :error="error"/>
+      <button type="submit" class="primary" :disabled="busy">Создать аккаунт</button>
+    </form>
   </Modal>
   <Modal v-if="selected" :key="selected.id" :title="mine?'Мой профиль':selected.name" :busy="busy" @close="close">
     <small>{{state?.book.name}} · {{status(selected)}}</small>
@@ -211,7 +239,7 @@ function entries(person:Person){
         </template>
       </template>
       <template v-if="selected.active">
-        <small v-if="viewer.admin&&selected.service">Для выдачи и отзыва отдельных ключей открой «Настройки → API-ключи».</small>
+        <ApiKeys v-if="editable" :person="selected"/>
         <button v-if="viewer.admin&&!onlyAdmin&&!selected.service" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
           {{selected.admin?'Снять права администратора':'Сделать администратором'}}
         </button>

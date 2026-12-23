@@ -163,7 +163,8 @@ module.exports=async function testApi(base,member,token,browser,owner){
 }
 
 async function writes({get,record,browser,owner,base,links,member,token}){
-  const bot=await owner('createApiKey',{serviceName:'Импорт чеков',name:'Загрузка',scope:'catalog',writes:['create']})
+  const service=await owner('createServiceAccount',{name:'Импорт чеков'})
+  const bot=await owner('createApiKey',{owner:service.id,name:'Загрузка',scope:'catalog',writes:['create']})
   const editor=await browser('createApiKey',{owner:member.member,name:'Сверка',scope:'ledger',writes:['create','update','void']})
   const headers=key=>({Authorization:'Bearer '+key.token})
   const read=(key,url,status=200)=>get(url,status,{headers:headers(key)})

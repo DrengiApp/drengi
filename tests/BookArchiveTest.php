@@ -97,12 +97,12 @@ final class BookArchiveTest extends TestCase
         $zip->close();
         $this->load($this->load()['confirm']);
         self::assertSame('personal',$db->fetchOne("SELECT resolve_book('family-first')"));
-        self::assertSame([],$keys->listing(true)['keys']);
+        self::assertSame([],$keys->listing('me',$identity)['keys']);
         self::assertSame('eur',$db->fetchOne('SELECT preferred FROM objects WHERE id=?',[$account['resourceId']]));
         $issue();
         $this->load($this->load(undo:true)['confirm'],true);
         self::assertSame(['personal','family-first','family-next'],$db->fetchFirstColumn('SELECT address FROM book_addresses ORDER BY slot'));
-        self::assertSame([],$keys->listing(true)['keys']);
+        self::assertSame([],$keys->listing('me',$identity)['keys']);
     }
 
     public function testRoundTripAndUndo(): void

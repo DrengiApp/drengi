@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import {computed,onUnmounted,ref,useId} from 'vue'
-import {api,bootstrap,state,type ApiKey,type KeyDirectory} from './model'
+import {computed,ref,useId} from 'vue'
+import {api,state,type ApiKey,type KeyDirectory,type Person} from './model'
+import ApiConnection from './ApiConnection.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 
-const emit=defineEmits<{close:[]}>()
-const viewer=computed(()=>state.value!.viewer)
+const p=defineProps<{person:Person}>()
+const canIssue=computed(()=>p.person.id===state.value!.viewer.member||(p.person.service&&state.value!.viewer.admin))
 const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref('')
-const titles={list:'API-ключи',issue:'Новый API-ключ',service:'Новый сервисный аккаунт',ready:'Ключ создан',revoke:'Отозвать ключ?'}
-const screen=ref<keyof typeof titles>('list')
-const owner=ref(''),profile=ref(''),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
-const addresses={root:'Корень API',endpoint:'Адрес API бюджета'}
+const titles={issue:'Новый API-ключ',ready:'Ключ создан',revoke:'Отозвать ключ?'}
+const screen=ref<keyof typeof titles>()
+const id=useId(),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
 const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 const scope=ref<ApiKey['scope']>('identity')
 const actions={create:'Создавать',update:'Редактировать',void:'Отменять'}
@@ -29,51 +29,36 @@ function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites']){
   if(catalog.length)list.push('Справочники — '+catalog.map(r=>catalogActions[r].toLowerCase()).join(', ')+(canMerge(catalog)?', объединять':''))
   return list.join(' · ')||'Без записи'
 }
-const owners=computed(()=>{
-  const {services,keys}=directory.value!
-  return [{id:viewer.value.member,name:viewer.value.name},...services]
-    .map(person=>({...person,keys:keys.filter(k=>k.member===person.id)}))
-})
-const id=useId(), commands='CommandEvent' in window
-let timer=0
-onUnmounted(()=>clearTimeout(timer))
-
-function show(next:keyof typeof titles){
-  clearTimeout(timer)
+function show(next?:keyof typeof titles){
   error.value=message.value=secret.value=''
   screen.value=next
 }
 async function refresh(){
   busy.value=true
   error.value=''
-  try{directory.value=await api('apiKeys')}
+  try{directory.value=await api('apiKeys',{owner:p.person.id})}
   catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
 void refresh()
 function back(){
-  if(screen.value==='list')return emit('close')
   const issued=screen.value==='ready'
-  show('list')
+  show()
   if(issued)void refresh()
 }
-function issue(person?:{id:string;name:string}){
-  owner.value=person?.id||''
-  profile.value=person?.name||''
+function issue(){
   name.value=''
   scope.value='identity'
   resetRights()
-  show(person?'issue':'service')
+  show('issue')
 }
 async function create(){
-  if(busy.value)return
+  if(busy.value||!canIssue.value)return
   busy.value=true;error.value=''
   try{
-    const target=owner.value?{owner:owner.value}:{serviceName:profile.value}
-    const result=await api('createApiKey',{name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value,...target})
+    const result=await api('createApiKey',{owner:p.person.id,name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value})
     show('ready')
     secret.value=result.token
-    if(!owner.value)void bootstrap()
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
@@ -83,96 +68,62 @@ async function revoke(){
   try{
     await api('revokeApiKey',{id:selected.value.id})
     directory.value!.keys=directory.value!.keys.filter(k=>k.id!==selected.value!.id)
-    show('list')
+    show()
     message.value='Ключ отозван'
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
-async function copy(what:keyof typeof addresses|'secret'){
-  clearTimeout(timer)
-  const target=document.getElementById(id+what)!
-  try{
-    await navigator.clipboard.writeText(target.textContent!)
-    message.value=what==='secret'?'Ключ скопирован':'Адрес скопирован'
-  }catch{
-    target.focus()
-    window.getSelection()?.selectAllChildren(target)
-    message.value='Скопируй выделенный текст вручную.'
-  }
-  timer=window.setTimeout(()=>message.value='',3500)
-}
 </script>
 <template>
-  <Modal :key="screen" :title="titles[screen]" :busy="busy&&screen!=='list'" @close="back">
-    <div class="between">
-      <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
-      <button v-if="screen==='list'" class="link" :disabled="busy" @click="refresh">Обновить</button>
+  <section class="people-list" aria-label="API-ключи">
+    <div class="between wrap">
+      <h3 class="inline"><Icon name="key"/>API-ключи</h3>
+      <button v-if="canIssue&&directory" class="link" :disabled="busy" @click="issue"><Icon name="add"/>Создать ключ</button>
     </div>
-    <template v-if="screen==='list'||screen==='ready'">
-      <template v-if="directory">
-        <div class="field" v-for="(label,kind) in addresses" :key="kind">
-          <span>{{label}}</span>
-          <div class="api-value between">
-            <code :id="id+kind" tabindex="-1" translate="no" @command="copy(kind)"><template
-              v-for="(part,i) in directory[kind].split('/')" :key="i">{{i?'/':''}}<wbr v-if="i>2">{{part}}</template></code>
-            <button type="button" class="iconbtn" :aria-label="kind==='root'?'Скопировать корень API':'Скопировать адрес API'"
-              :title="'Скопировать '+label.toLowerCase()" v-bind="{command:'--copy',commandfor:id+kind}"
-              @click="!commands && copy(kind)"><Icon name="copy"/></button>
-          </div>
-        </div>
-      </template>
-      <template v-if="screen==='ready'">
-        <p><strong>{{name}}</strong> · {{profile}}<br>{{scopes[scope]}}<br>{{summary(writes,catalogWrites)}}</p>
-        <small>Сохрани ключ сейчас. После закрытия окна получить его повторно нельзя.</small>
-        <code class="api-value" :id="id+'secret'" tabindex="-1" translate="no" @command="copy('secret')">{{secret}}</code>
-        <button type="button" class="primary" autofocus v-bind="{command:'--copy',commandfor:id+'secret'}"
-          @click="!commands && copy('secret')"><Icon name="copy"/>Скопировать ключ</button>
-        <small>Передавай ключ в заголовке <code>Authorization: Bearer &lt;ключ&gt;</code>. Не добавляй его в адрес.</small>
-        <button class="soft" @click="back">Готово</button>
-      </template>
-      <small class="mint" role="status">{{message}}</small>
-      <template v-if="screen==='list'&&directory">
-        <small>Ключ действует в одном бюджете. GET к корню API покажет владельца, права и ссылки на данные. Чтобы сменить права, выпусти новый ключ.</small>
-        <template v-for="(person,index) in owners" :key="person.id">
-          <h3 v-if="index===1">Сервисные аккаунты</h3>
-          <section class="people-list" :aria-labelledby="id+person.id">
-            <div class="between wrap">
-              <strong class="inline" :id="id+person.id"><Icon :name="index?'key':'person'"/>{{person.name}}{{index?'':' · Я'}}</strong>
-              <button class="link" :aria-describedby="id+person.id" :disabled="busy" @click="issue(person)"><Icon name="add"/>Создать ключ</button>
-            </div>
-            <small v-if="!person.keys.length">Нет действующих ключей</small>
-            <div v-for="key in person.keys" :key="key.id" class="identity between">
-              <span><strong :id="id+key.id">{{key.name}}</strong><small>{{scopes[key.scope]}} · {{new Date(key.created*1000).toLocaleDateString('ru')}}</small>
-                <small>{{summary(key.writes,key.catalogWrites)}}</small></span>
-              <button class="link negative" :aria-describedby="id+key.id+' '+id+person.id" :disabled="busy"
-                @click="selected=key;profile=person.name;show('revoke')">Отозвать</button>
-            </div>
-          </section>
-        </template>
-        <template v-if="viewer.admin">
-          <button class="soft" :disabled="busy" @click="issue()"><Icon name="add"/>Создать сервисный аккаунт</button>
-          <small>У бота или скрипта будет своё имя в бюджете. Его ключами управляют администраторы.</small>
-        </template>
-      </template>
-      <small v-else-if="busy" role="status">Загружаю ключи…</small>
+    <template v-if="directory">
+      <small v-if="!directory.keys.length">Нет действующих ключей</small>
+      <div v-for="key in directory.keys" :key="key.id" class="identity between">
+        <span>
+          <span class="inline wrap">
+            <strong :id="id+key.id">{{key.name}}</strong>
+            <small>от {{new Date(key.created*1000).toLocaleDateString('ru')}}</small>
+          </span>
+          <small>{{scopes[key.scope]}}</small>
+          <small>{{summary(key.writes,key.catalogWrites)}}</small>
+        </span>
+        <button class="link negative" :aria-describedby="id+key.id" :disabled="busy"
+          @click="selected=key;show('revoke')">Отозвать</button>
+      </div>
+      <details class="rules" v-if="canIssue">
+        <summary>Адреса API</summary>
+        <ApiConnection v-if="!screen" :directory="directory"/>
+      </details>
+    </template>
+    <small v-else-if="busy" role="status">Загружаю ключи…</small>
+    <small class="mint" role="status">{{message}}</small>
+    <template v-if="!screen&&error">
+      <Notice :error="error"/>
+      <button class="link" :disabled="busy" @click="refresh">Обновить ключи</button>
+    </template>
+  </section>
+  <Modal v-if="screen&&directory" :key="screen" :title="titles[screen]" :busy="busy" @close="back">
+    <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
+    <template v-if="screen==='ready'">
+      <p><strong>{{name}}</strong> · {{person.name}}<br>{{scopes[scope]}}<br>{{summary(writes,catalogWrites)}}</p>
+      <ApiConnection :directory="directory" :secret="secret"/>
+      <button class="soft" @click="back">Готово</button>
     </template>
     <template v-else-if="screen==='revoke'">
-      <p>Ключ «{{selected?.name}}» аккаунта «{{profile}}» сразу перестанет работать. Остальные ключи сохранят доступ.</p>
+      <p>Ключ «{{selected?.name}}» аккаунта «{{person.name}}» сразу перестанет работать. Остальные ключи сохранят доступ.</p>
       <div class="flex wrap">
         <button class="soft" autofocus :disabled="busy" @click="back">Отмена</button>
         <button class="danger" :disabled="busy" @click="revoke">Отозвать ключ</button>
       </div>
     </template>
     <form v-else class="stack" method="post" action="/api/createApiKey" @submit.prevent="create">
-      <template v-if="screen==='service'">
-        <small>Аккаунт получит доступ только по API, без логина и пароля. Первый ключ создадим сразу.</small>
-        <label class="field">Имя сервисного аккаунта
-          <input v-model.trim="profile" name="service" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Бот для чеков" :disabled="busy">
-        </label>
-      </template>
-      <p v-else>От имени «{{profile}}» только в этом бюджете.</p>
+      <p>От имени «{{person.name}}» только в этом бюджете. Чтобы сменить права, выпусти новый ключ.</p>
       <label class="field">Название ключа
-        <input v-model.trim="name" name="keyName" required :autofocus="screen==='issue'" autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
+        <input v-model.trim="name" name="keyName" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
       </label>
       <fieldset class="scopes" :disabled="busy">
         <legend>Что разрешить читать</legend>
@@ -206,18 +157,16 @@ async function copy(what:keyof typeof addresses|'secret'){
         </fieldset>
       </template>
       <small v-if="!writes.length&&!catalogWrites.length">Ключ сможет только читать данные.</small>
-      <button type="submit" class="primary" :disabled="busy">{{owner?'Создать ключ':'Создать аккаунт и ключ'}}</button>
+      <button type="submit" class="primary" :disabled="busy">Создать ключ</button>
     </form>
     <Notice :error="error"/>
   </Modal>
 </template>
 
 <style scoped>
-.api-value.between {background:var(--well);border:1px solid var(--edge);border-radius:10px;padding:5px 5px 5px 12px;color:var(--ink)}
-.api-value code,small code {display:inline;border:none;padding:0;background:none}
-small code {font-size:1em;color:var(--ink)}
+.people-list {border-top:1px solid var(--rule);padding-top:10px}
+.identity .inline {row-gap:0}
 .people-list strong {overflow-wrap:anywhere}
-code {user-select:all}
 [role=status]:empty {position:absolute}
 .people-list .link {min-height:40px}
 form.stack {gap:11px;overflow-wrap:anywhere}

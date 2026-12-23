@@ -151,6 +151,16 @@ final readonly class Budgets
         },true);
     }
 
+    public function createServiceAccount(array $p): array
+    {
+        $name = self::name($p['name']??null);
+        Problem::check(!$this->db->fetchOne('SELECT 1 FROM book_people WHERE active AND service AND lower(name)=lower(?)',[$name]),
+            'Сервисный аккаунт с таким именем уже есть. Выбери его в списке.',409);
+        $id = 'u'.bin2hex(random_bytes(12));
+        $this->db->fetchOne('SELECT create_service_account(?,?)',[$name,$id]);
+        return compact('id');
+    }
+
     public function invite(array $p): array
     {
         $hours = array_key_exists('hours',$p) ? $p['hours'] : 1;

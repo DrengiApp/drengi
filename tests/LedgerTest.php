@@ -50,6 +50,23 @@ final class LedgerTest extends TestCase
         }
     }
 
+    public function testAdminCanInspectAndRevokeButNotIssueAnotherMembersKey(): void
+    {
+        $db = $this->db;
+        $insert = "INSERT INTO api_keys(book,member,name,digest) VALUES ('personal','u2','Отчёт','fixture')";
+        $db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        $db->executeStatement($insert);
+        $db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        self::assertSame('Отчёт',$db->fetchOne("SELECT name FROM api_keys WHERE member='u2'"));
+        self::assertSame(1,$db->executeStatement("DELETE FROM api_keys WHERE member='u2'"));
+        try {
+            $db->executeStatement($insert);
+            self::fail('Администратор выпустил ключ за участника');
+        } catch (Doctrine\DBAL\Exception\DriverException $e) {
+            self::assertSame('42501',$e->getSQLState());
+        }
+    }
+
     public function testLoginLimitIsSharedAcrossDevicesAndLoginCase(): void
     {
         $accounts = new Accounts($this->db,'','192.0.2.1');

@@ -9,18 +9,17 @@ final readonly class ApiKeys
 {
     public function __construct(private Connection $db) {}
 
-    public function listing(bool $admin): array
+    public function listing(string $owner, array $viewer): array
     {
+        Problem::check($owner===$viewer['member'] || $viewer['admin'],'Нет доступа к ключам этого участника.',403);
         $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,array_to_json(writes) AS writes,
             array_to_json(catalog_writes) AS "catalogWrites",extract(epoch FROM created_at)::bigint AS created
-            FROM api_keys ORDER BY created_at DESC,id');
+            FROM api_keys WHERE member=? ORDER BY created_at DESC,id',[$owner]);
         foreach ($keys as &$key) {
             $key['writes'] = json_decode($key['writes']);
             $key['catalogWrites'] = json_decode($key['catalogWrites']);
         }
-        $services = $admin ? $this->db->fetchAllAssociative('SELECT id,name FROM book_people
-            WHERE active AND service ORDER BY lower(name),id') : [];
-        return compact('keys','services');
+        return compact('keys');
     }
 
     private static function rights(mixed $rights, array $allowed): string
@@ -42,15 +41,7 @@ final readonly class ApiKeys
         $writes = self::rights($p['writes']??[],$allowed);
         $catalog = self::rights($p['catalogWrites']??[],$scope==='identity'?[]:['create','update','delete']);
         $owner = $p['owner']??null;
-        if (array_key_exists('serviceName',$p)) {
-            Problem::check($viewer['admin'],'Создавать сервисные аккаунты может только администратор бюджета.',403);
-            Problem::check(!array_key_exists('owner',$p),'Выбери один аккаунт.');
-            $profile = Budgets::name($p['serviceName']);
-            Problem::check(!$this->db->fetchOne('SELECT 1 FROM book_people WHERE active AND service AND lower(name)=lower(?)',[$profile]),
-                'Сервисный аккаунт с таким именем уже есть. Выбери его в списке.',409);
-            $owner = 'u'.bin2hex(random_bytes(12));
-            $this->db->fetchOne('SELECT create_service_account(?,?)',[$profile,$owner]);
-        } elseif ($owner!==$viewer['member']) {
+        if ($owner!==$viewer['member']) {
             Problem::check(is_string($owner) && $viewer['admin'] && $this->db->fetchOne(
                 'SELECT 1 FROM book_people WHERE id=? AND active AND service',[$owner]),
                 'Нельзя выпустить ключ для этого аккаунта.',403);
