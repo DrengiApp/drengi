@@ -16,7 +16,6 @@ final class DrebedengiBackup
         $line = 0;
         $seen = $assets = $objects = $authors = $labels = $pending = $pairs = $inferred = [];
         $base = false;
-        $dateOnly = false;
         $dst = 0;
         $memory = ini_parse_quantity(ini_get('memory_limit'));
         try {
@@ -105,7 +104,6 @@ final class DrebedengiBackup
                     'Знак суммы не соответствует операции.');
                 Problem::check(preg_match('/^[a-zA-Z0-9_-]{0,64}$/D', $group) === 1
                     && preg_match('/^[a-zA-Z0-9_-]{0,64}$/D', $user) === 1, 'Проверь автора и группу.');
-                if ($kind==='opening' && strlen($wall)===10) $dateOnly = true;
                 try {
                     [$wall,$moment] = Clock::imported($wall,$timezone,null,$kind==='opening');
                 } catch (Problem) {
@@ -173,7 +171,6 @@ final class DrebedengiBackup
             'Теги взяты из [скобок]. В ZIP нет истории правок, изображений значков и признака криптовалюты.',
         ];
         if ($inferred) $warnings[] = 'Для операций с одинаковым временем пары определены по соседним строкам и совпадающим реквизитам. Таких групп — '.count($inferred).'.';
-        if ($dateOnly) $warnings[] = 'Для начальных остатков без времени выбрано начало указанного дня.';
         if ($dst) $warnings[] = "Проводки, попавшие на перевод часов ($dst), требуют проверки. Смещение определено по правилам $timezone.";
         return $warnings;
     }

@@ -28,14 +28,14 @@ final readonly class Reports
     {
         [,$until] = Clock::range($day,$day,$zone);
         return $db->fetchAllAssociative("SELECT account,asset,sum(minor)::text AS minor FROM entries
-                WHERE book=current_setting('drengi.book') AND moment<? GROUP BY account,asset", [$until]);
+                WHERE book=current_setting('drengi.book') AND (kind='opening' OR moment<?) GROUP BY account,asset", [$until]);
     }
 
     public function atCutoff(string $through): array
     {
         Clock::cutoff($through);
         return $this->db->fetchAllAssociative("SELECT account,asset,sum(minor)::text AS minor FROM entries
-            WHERE moment<=? GROUP BY account,asset", [$through]);
+            WHERE kind='opening' OR moment<=? GROUP BY account,asset", [$through]);
     }
 
     // A compact answer for callers that only need the value, without the full account list.
@@ -57,7 +57,7 @@ final readonly class Reports
                 SELECT id FROM visible WHERE kind='account' AND NOT excluded");
         }
         // Round each account's currency balance exactly as shown in the balance panel.
-        $rows="SELECT CAST(:day AS date) AS day,asset,sum(minor) AS minor FROM entries WHERE moment<:until
+        $rows="SELECT CAST(:day AS date) AS day,asset,sum(minor) AS minor FROM entries WHERE (kind='opening' OR moment<:until)
             AND account IN (SELECT jsonb_array_elements_text(CAST(:accounts AS jsonb))) GROUP BY account,asset HAVING sum(minor)<>0";
         $mode=$q['mode']??'historical';
         $sql=Rates::valued($this->db,$this->zone,$mode,$rows).'
@@ -130,9 +130,7 @@ final readonly class Reports
 
     public function openings(string $account): array
     {
-        $row = $this->db->fetchAssociative("SELECT through,
-            (SELECT timezone(?,min(moment))::date FROM entries WHERE account=o.id) AS first
-            FROM objects o WHERE id=? AND kind='account'",[$this->zone,$account]);
+        $row = $this->db->fetchAssociative("SELECT through FROM objects WHERE id=? AND kind='account'",[$account]);
         Problem::check((bool)$row,'Счёт не найден.',404);
         if ($row['through']) $row['through'] = Clock::utc($row['through']);
         return $row + ['rows'=>$this->entryRows("account=? AND kind='opening'",$account)];
@@ -155,7 +153,7 @@ final readonly class Reports
             + ($includeHistory ? $this->history(['op'=>$op]) : []);
     }
 
-    private function filter(array $q, bool $opening=false): array
+    private function filter(array $q, bool $openingsOnly=false): array
     {
         [$start,$stop] = Clock::range($q['from']??'', $q['to']??'', $this->zone);
         if (isset($q['after'])) {
@@ -168,11 +166,8 @@ final readonly class Reports
                 'Проверь начало периода после сверки.');
             $start=$next->format('c');
         }
-        $parts = ['moment >= :first', 'moment < :stop'];
-        $p = ['first'=>$start,'stop'=>$stop];
-        if (!$opening) {
-            $parts[] = "kind <> 'opening'";
-        }
+        $parts = $openingsOnly ? ["kind='opening'"] : ["kind<>'opening'",'moment >= :first','moment < :stop'];
+        $p = $openingsOnly ? [] : ['first'=>$start,'stop'=>$stop];
         foreach (['kind','asset'] as $key) {
             if (($q[$key]??'') !== '') {
                 $parts[] = "$key=:$key";
@@ -318,11 +313,12 @@ final readonly class Reports
     /** Seek by the last matching group, never by a single movement of a multi-line operation. */
     public function transactions(array $q, int $limit, ?array $before): array
     {
-        [$where,$p] = $this->filter($q,true);
+        $openings = ($q['type']??'')==='opening';
+        [$where,$p] = $this->filter($q,$openings);
         // Type belongs to the operation. A fee can match a category without turning a transfer into an expense.
         if (isset($q['category'])) $where .= " AND kind='expense'";
         if (isset($q['source'])) $where .= " AND kind='income'";
-        if (isset($q['type'])) {
+        if (isset($q['type']) && !$openings) {
             if (in_array($q['type'],['transfer','exchange'],true)) {
                 $where .= ' AND EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind=:type)';
             } else {
@@ -359,16 +355,20 @@ final readonly class Reports
         Problem::check(($q['account']??'')!=='','Выбери счёт для выписки.');
         Problem::check((bool)$this->db->fetchOne(
             "SELECT 1 FROM objects WHERE id=? AND kind='account'", [$q['account']]), 'Счёт не найден.',404);
-        [$where,$p] = $this->filter(array_intersect_key($q,array_flip(['from','to','account','asset','after'])),true);
+        [$where,$p] = $this->filter(array_intersect_key($q,array_flip(['from','to','account','asset','after'])));
         [$dir,$limit] = self::page($q,$size);
         $asset = isset($p['asset']) ? 'AND asset=:asset' : '';
-        $totals = $this->db->fetchAllAssociative("SELECT asset,
-            sum(CASE WHEN moment<:first THEN minor ELSE 0 END)::text initial,
-            sum(CASE WHEN moment>=:first THEN greatest(minor,0) ELSE 0 END)::text incoming,
-            sum(CASE WHEN moment>=:first THEN greatest(-minor,0) ELSE 0 END)::text outgoing,
+        // An opening precedes every period, including one entirely before the first payment.
+        $totals = $this->db->fetchAllAssociative("WITH amounts AS (
+            SELECT asset,minor,kind<>'opening' AND moment>=:first AS movement
+            FROM entries WHERE account=:account $asset AND (kind='opening' OR moment<:stop))
+            SELECT asset,
+            sum(CASE WHEN movement THEN 0 ELSE minor END)::text initial,
+            sum(CASE WHEN movement THEN greatest(minor,0) ELSE 0 END)::text incoming,
+            sum(CASE WHEN movement THEN greatest(-minor,0) ELSE 0 END)::text outgoing,
             sum(minor)::text closing
-            FROM entries WHERE account=:account $asset AND moment<:stop GROUP BY asset
-            HAVING sum(minor)<>0 OR bool_or(moment>=:first) ORDER BY asset", $p);
+            FROM amounts GROUP BY asset
+            HAVING sum(minor)<>0 OR bool_or(movement) ORDER BY asset", $p);
         $initial = array_column($totals,'initial','asset');
         $match = '';
         $text = trim($q['text']??'');
@@ -381,10 +381,10 @@ final readonly class Reports
         }
         // Apply text search after the window. A hidden payment still affects the running balance.
         $rows = $this->db->fetchAllAssociative("WITH s AS (SELECT {$this->fields()},moment AS at_stamp,
-            sum(minor) OVER(PARTITION BY asset ORDER BY moment,kind<>'opening',id ROWS UNBOUNDED PRECEDING)::text AS delta,
+            sum(minor) OVER(PARTITION BY asset ORDER BY moment,id ROWS UNBOUNDED PRECEDING)::text AS delta,
             (SELECT peer.account FROM entries peer WHERE e.kind='transfer' AND peer.op=e.op AND peer.kind='transfer' AND peer.id<>e.id LIMIT 1) peer
             FROM entries e WHERE $where)
-            SELECT s.*,count(*) OVER() AS total FROM s $match ORDER BY at_stamp $dir,(kind<>'opening') $dir,s.id::bigint $dir $limit", $p);
+            SELECT s.*,count(*) OVER() AS total FROM s $match ORDER BY at_stamp $dir,s.id::bigint $dir $limit", $p);
         $total = (int)($rows[0]['total']??0);
         foreach ($rows as &$r) {
             $r['running'] = bcadd($initial[$r['asset']], $r['delta'], 0);

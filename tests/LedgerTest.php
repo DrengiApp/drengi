@@ -252,12 +252,11 @@ final class LedgerTest extends TestCase
         $account = $this->write(['kind'=>'account','name'=>'Кошелёк'],'add')['op'];
         $day = '2020-02-29';
         $this->write(['lines'=>[['when'=>$day.' 00:00:00']+$this->line($account,'-50')]]);
-        self::assertSame($day,$this->read->openings($account)['first']);
-        $eur = ['asset'=>'eur','scale'=>2,'minor'=>'12345','day'=>$day];
-        $btc = ['asset'=>'btc','scale'=>8,'minor'=>'-9007199254740993','day'=>$day];
+        $eur = ['asset'=>'eur','scale'=>2,'minor'=>'12345'];
+        $btc = ['asset'=>'btc','scale'=>8,'minor'=>'-9007199254740993'];
         $q = compact('account')+['revision'=>$this->read->version()];
         foreach ([$eur,['minor'=>'-9223372036854775808']+$btc,['minor'=>1]+$btc,['scale'=>2]+$btc,
-            ['day'=>'2020-02-30']+$btc,['asset'=>'unknown']+$btc] as $wrong) {
+            ['day'=>$day]+$btc,['asset'=>'unknown']+$btc] as $wrong) {
             $this->reject(['rows'=>[$eur,$wrong]]+$q,422,'saveOpenings');
         }
         self::assertSame([],$this->read->openings($account)['rows']);
@@ -270,18 +269,23 @@ final class LedgerTest extends TestCase
         $rows = array_column($this->read->openings($account)['rows'],null,'asset');
         self::assertSame($btc['minor'],$rows['btc']['minor']);
         self::assertSame('me',$rows['btc']['author']);
-        self::assertSame('2020-02-28T23:00:00Z',Clock::utc($rows['btc']['moment']));
         self::assertSame('create',$this->read->history(['op'=>$rows['eur']['op']])['changes'][0]['action']);
         $period = compact('account')+['from'=>$day,'to'=>$day];
         self::assertSame(1,$this->read->journal($period)['total']);
         self::assertSame('0',$this->read->summary($period)[0]['income']);
-        self::assertSame(['12345','12295'],array_column($this->read->statement($period+['asset'=>'eur','asc'=>true])['rows'],'running'));
+        $statement = $this->read->statement($period+['asset'=>'eur','target'=>'eur']);
+        self::assertSame(['12295'],array_column($statement['rows'],'running'));
+        self::assertSame(['asset'=>'eur','initial'=>'12345','incoming'=>'0','outgoing'=>'50','closing'=>'12295'],$statement['totals'][0]);
+        self::assertSame('12345',$statement['valuation']['initial']);
+        self::assertSame('0',$statement['valuation']['incoming']);
+        self::assertSame('12295',$statement['valuation']['closing']);
         $balances = fn($date)=>array_column(array_filter(Reports::balances($this->db,$date,'Europe/Berlin'),
             fn($r)=>$r['account']===$account),'minor','asset');
-        self::assertSame([],$balances('2020-02-28'));
+        self::assertSame($btc['minor'],$balances('1900-01-01')['btc']);
+        self::assertSame('12345',$balances('2020-02-28')['eur']);
         self::assertSame('12295',$balances($day)['eur']);
         $this->write(compact('account')+['revision'=>$saved['version'],'rows'=>[
-            ['id'=>$rows['eur']['id'],'minor'=>'54321','day'=>'2020-02-28']+$eur,
+            ['id'=>$rows['eur']['id'],'minor'=>'54321']+$eur,
             ['id'=>$rows['btc']['id'],'remove'=>true],
         ]],'saveOpenings');
         self::assertSame(['eur'=>'54321'],$balances('2020-02-28'));
@@ -290,18 +294,46 @@ final class LedgerTest extends TestCase
         self::assertSame('void',$this->read->history(['op'=>$rows['btc']['op']])['changes'][0]['action']);
     }
 
+    public function testImportedOpeningsPrecedeEveryPeriodAndNeverCountAsMovements(): void
+    {
+        // The archive puts both balances in 2001. Test before, during and after that year.
+        foreach (['America/New_York','Asia/Tokyo'] as $zone) {
+            $reports = new Reports($this->db,$zone);
+            $account = 'friend';
+            $expected = ['eur'=>'4550','usd'=>'-6030'];
+            $byAsset = fn($rows)=>array_column(array_filter($rows,fn($r)=>$r['account']===$account),'minor','asset');
+            self::assertEquals($expected,$byAsset($reports->atCutoff('1999-01-01T00:00:00Z')));
+            self::assertEquals($expected,$byAsset(Drengi\BookData::sourceBalances($this->db,'1999-01-01')));
+            foreach (['1900-01-01','2000-12-31','2001-01-01','2020-02-29'] as $date) {
+                $q = compact('account')+['from'=>$date,'to'=>$date];
+                $s = $reports->statement($q);
+                self::assertSame(0,$s['total']);
+                self::assertSame($expected,array_column($s['totals'],'initial','asset'));
+                self::assertSame($expected,array_column($s['totals'],'closing','asset'));
+                self::assertSame(['0','0'],array_column($s['totals'],'incoming'));
+                self::assertSame(['0','0'],array_column($s['totals'],'outgoing'));
+            }
+        }
+        $value = $this->read->balanceValue(['accounts'=>['bank'],'day'=>'1999-01-01','target'=>'eur']);
+        self::assertSame('234000',$value['minor']);
+        // A change of exchange rate on the archive date is revaluation, not a payment.
+        $this->db->executeStatement("INSERT INTO manual_rates VALUES ('personal','usd','2000-12-31',0.5),('personal','usd','2001-01-01',1)");
+        $v = $this->read->statement(['account'=>'friend','asset'=>'usd','from'=>'2001-01-01','to'=>'2001-01-01','target'=>'eur'])['valuation'];
+        self::assertSame(['-3015','0','0','-6030','-3015'],[$v['initial'],$v['incoming'],$v['outgoing'],$v['closing'],$v['difference']]);
+    }
+
     public function testOpeningEditKeepsArchiveDataAndRespectsAccountFreeze(): void
     {
         $request = fn($rows,$account='friend')=>compact('account','rows')+['revision'=>$this->read->version()];
         $this->db->executeStatement("UPDATE entries SET note='Из архива',tags=ARRAY['t1'] WHERE op='o11'");
         [$old,$other] = $this->read->openings('friend')['rows'];
-        $edit = ['id'=>$old['id'],'asset'=>'eur','scale'=>2,'minor'=>'-100','day'=>'2000-12-31'];
+        $edit = ['id'=>$old['id'],'asset'=>'eur','scale'=>2,'minor'=>'-100'];
         $this->reject($request([$edit],'secret'),404,'saveOpenings');
         $this->reject($request([$edit],'family'),404,'saveOpenings');
         $this->reject($request([$edit],'cash'),409,'saveOpenings');
         $this->reject($request([['id'=>$this->read->lines('d1')[0]['id']]+$edit],'cash'),409,'saveOpenings');
         $this->reject($request([$edit,$edit]),409,'saveOpenings');
-        $add = ['asset'=>'btc','scale'=>8,'minor'=>'1','day'=>'2020-02-29'];
+        $add = ['asset'=>'btc','scale'=>8,'minor'=>'1'];
         self::assertTrue($this->reject($request([$add],'cash'),409,'saveOpenings')->fields['allowOnce']);
         (new Editor($this->db,'America/New_York','u2'))->run('saveOpenings',$request([$edit])+
             ['request'=>'0e01273b-9127-42e4-9fc8-e057ea9fccdf']);
@@ -312,7 +344,10 @@ final class LedgerTest extends TestCase
         $through = '1999-01-01T00:00:00Z';
         $this->write(['account'=>'friend','through'=>$through,'revision'=>$this->read->version()],'settings');
         self::assertSame($through,$this->read->openings('friend')['through']);
-        foreach ([$add,['id'=>$now['id']]+$edit,['id'=>$now['id'],'remove'=>true]] as $change) {
+        $after = $this->read->statement(['account'=>'friend','asset'=>'eur','after'=>$through,'from'=>'1999-01-01','to'=>'2002-01-01']);
+        self::assertSame('-100',$after['totals'][0]['initial']);
+        self::assertSame([],$after['rows']);
+        foreach ([$add,['minor'=>'500']+$edit,['id'=>$now['id'],'remove'=>true]] as $change) {
             $rejected = $this->reject($request([$change])+['once'=>true,'through'=>null],409,'saveOpenings');
             self::assertSame('account_reconciled',$rejected->fields['code']);
         }
@@ -328,9 +363,9 @@ final class LedgerTest extends TestCase
             VALUES('personal','0','old-1','2001-01-01','2001-01-01','archive','opening','reserve','eur',0,'','{}')");
         [$first,$second] = $this->read->openings('reserve')['rows'];
         $save = fn($rows)=>['revision'=>$this->read->version(),'account'=>'reserve','rows'=>$rows];
-        $edit = ['id'=>$second['id'],'day'=>substr($second['when'],0,10),'minor'=>'100','asset'=>'eur','scale'=>2];
+        $edit = ['id'=>$second['id'],'minor'=>'100','asset'=>'eur','scale'=>2];
         $this->write($save([$edit]),'saveOpenings');
-        $this->reject($save([['day'=>'2019-01-01','minor'=>'25','asset'=>'eur','scale'=>2]]),422,'saveOpenings');
+        $this->reject($save([['minor'=>'25','asset'=>'eur','scale'=>2]]),422,'saveOpenings');
         $this->write($save([['asset'=>'usd']+$edit]),'saveOpenings');
         self::assertSame([$first],$this->read->lines($first['op']));
         self::assertSame(array_replace($second,['minor'=>'100','asset'=>'usd']),$this->read->lines('0')[0]);

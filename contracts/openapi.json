@@ -1052,7 +1052,7 @@
       "get": {
         "operationId": "listTransactions",
         "summary": "Целые операции с совпавшими позициями, от новых к старым",
-        "description": "Требуется право transactions:read.",
+        "description": "Требуется право transactions:read. Начальные остатки возвращаются отдельно по type=opening. У них нет даты, границы периода к ним не применяются.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/from"},
@@ -1162,7 +1162,7 @@
       "get": {
         "operationId": "getStatement",
         "summary": "Выписка за период с остатком после каждого движения",
-        "description": "Требуется право transactions:read.",
+        "description": "Требуется право transactions:read. Начальные остатки входят в initialMinor и не считаются движениями.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
@@ -1865,7 +1865,7 @@
         ],
         "properties": {
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
-          "occurredAt": {"type":"string","format":"date-time"},
+          "occurredAt": {"type":["string","null"],"format":"date-time","description":"Для начального остатка всегда null."},
           "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "categoryId": {"type":["string","null"]},
           "sourceId": {"type":["string","null"]},
@@ -1932,7 +1932,7 @@
           "id"
         ],
         "properties": {
-          "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
+          "type": {"type":"string","enum":["expense","income","transfer","exchange"]},
           "occurredAt": {"type":"string","format":"date-time"},
           "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "categoryId": {"type":["string","null"]},

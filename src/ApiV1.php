@@ -422,7 +422,8 @@ final class ApiV1
     private function line(array $row): array
     {
         return [
-            'id'=>$row['id'],'type'=>$row['kind'],'occurredAt'=>Clock::utc($row['moment']),'accountId'=>$row['account'],
+            'id'=>$row['id'],'type'=>$row['kind'],'occurredAt'=>$row['kind']==='opening' ? null : Clock::utc($row['moment']),
+            'accountId'=>$row['account'],
             'categoryId'=>$row['kind']==='expense'?$row['ref']:null,
             'sourceId'=>$row['kind']==='income'?$row['ref']:null,
             'authorId'=>$row['author'],'tagIds'=>$row['tags'],'note'=>$row['note'],

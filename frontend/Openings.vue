@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
-import {allowed,api,bootstrap,changes,cutLabel,Failure,hidden,iso,mainAsset,path,preferred,requestKey,
-  toast,today,unitOptions,units,zone,zoneName,type Line} from './model'
+import {allowed,api,bootstrap,changes,cutLabel,Failure,hidden,mainAsset,path,preferred,requestKey,
+  toast,unitOptions,units,type Line} from './model'
 import {amount,decimal} from './money'
 import {useData} from './useData'
+import History from './History.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
 import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 
-const p=defineProps<{account:string;op?:string}>()
+const p=defineProps<{account:string}>()
 const emit=defineEmits<{close:[];saved:[version:number,previous:number]}>()
-type Row={key:number;old?:Line;day:string;asset:string;value:string;remove?:boolean;error?:string}
+type Row={key:number;old?:Line;asset:string;value:string;remove?:boolean;error?:string}
 const {data,error,loading}=useData('openings',()=>({account:p.account}))
 const rows=ref<Row[]>([]),revision=ref<number>()
 const busy=ref(false),problem=ref(''),exception=ref(false),reveal=ref(false)
-const request=requestKey(),prefix=useId(),openedZone=zone.value
-const stale=computed(()=>zone.value!==openedZone||revision.value!==data.value?.revision)
+const request=requestKey(),prefix=useId(),history=ref('')
+const stale=computed(()=>revision.value!==data.value?.revision)
 const missing=computed(()=>revision.value===undefined||rows.value.some(r=>!units.value[r.asset]))
 const masked=computed(()=>hidden.value&&!reveal.value)
 const used=computed(()=>new Set(rows.value.map(r=>r.asset)))
@@ -31,9 +32,7 @@ function add(){
   const list=available.value
   const favorite=preferred(p.account)||mainAsset.value
   const asset=(list.find(u=>u.id===favorite)||list.find(u=>!u.hidden)||list[0]).id
-  const first=data.value?.first
-  const day=rows.value.at(-1)?.day||(first&&first<today.value?first:today.value)
-  const row={key:++key,day,asset,value:''}
+  const row={key:++key,asset,value:''}
   rows.value.push(row)
   focus(row)
 }
@@ -42,11 +41,9 @@ watch(data,v=>{
   revision.value=v.revision
   for(const old of v.rows){
     const unit=units.value[old.asset]
-    rows.value.push({key:++key,old,asset:old.asset,day:old.when.slice(0,10),
+    rows.value.push({key:++key,old,asset:old.asset,
       value:(old.minor.startsWith('-')?'-':'')+decimal(old.minor,unit.scale)})
   }
-  const selected=rows.value.find(r=>r.old?.op===p.op)
-  if(selected)focus(selected)
   if(!v.through&&!rows.value.length&&available.value.length)add()
 })
 function sign(row:Row){
@@ -56,14 +53,14 @@ function sign(row:Row){
   focus(row)
 }
 function change(row:Row){
-  const {old,asset,day}=row
+  const {old,asset}=row
   if(row.remove)return {id:old!.id,remove:true}
   const scale=units.value[asset].scale
   const text=row.value.trim()
   if(!/^[+−-]?[\d  \u202f]+([.,]\d+)?$/.test(text))throw Error('Введи сумму цифрами. Для долга можно поставить минус.')
   const minor=String(amount(text.replace(/^[+−-]/,''),scale,true)*(/^[-−]/.test(text)?-1n:1n))
-  if(old&&old.asset===asset&&old.minor===minor&&old.when.slice(0,10)===day)return
-  return {id:old?.id,day,asset,scale,minor}
+  if(old&&old.asset===asset&&old.minor===minor)return
+  return {id:old?.id,asset,scale,minor}
 }
 async function save(once=false){
   if(busy.value||loading.value||!data.value||stale.value||missing.value||data.value.through||masked.value)return
@@ -96,14 +93,15 @@ async function save(once=false){
 }
 </script>
 <template>
-  <Modal title="Начальные остатки" wide :busy="busy" @close="emit('close')">
+  <Modal title="Начальные остатки" :busy="busy" @close="emit('close')">
     <h3 class="inline"><Icon name="wallet"/>{{path(account)}}</h3>
     <Notice v-if="error" :error="error"/>
     <small v-else-if="!data">Загрузка…</small>
     <template v-else-if="data.through||masked">
       <div class="between wrap opening-summary" v-for="line in data.rows" :key="line.id">
-        <small>{{iso(line.when)}} · {{line.when.slice(11)}}</small>
-        <Money :n="line.minor" :asset="line.asset"/>
+        <span class="inline wrap"><small>{{units[line.asset]?.code}}</small><Money :n="line.minor" :asset="line.asset"/></span>
+        <button class="link muted" aria-haspopup="dialog" :aria-label="'История остатка · '+units[line.asset]?.code"
+          @click="history=line.op"><Icon name="history" :size="16"/>История</button>
       </div>
       <small v-if="!data.rows.length">Начальные остатки не заданы.</small>
       <p v-if="data.through" class="inline muted"><Icon name="lock"/>Счёт сверён по {{cutLabel(data.through)}}. Для правки сначала сними отсечку и сохрани настройки.</p>
@@ -112,11 +110,11 @@ async function save(once=false){
     <Notice v-else-if="missing" error="Список валют изменился. Обнови страницу."/>
     <form v-else class="stack openings" method="post" autocomplete="off" aria-label="Начальные остатки"
       @submit.prevent="save()" @input="problem='';exception=false">
-      <small>На начало дня · {{zoneName(openedZone)}}. Кнопка ± меняет знак суммы.</small>
+      <small>Суммы учитываются на любую дату. Кнопка ± меняет знак.</small>
       <fieldset class="opening" v-for="(row,i) of rows" :key="row.key" :disabled="busy">
         <legend>Остаток {{i+1}}</legend>
         <div v-if="row.remove" class="between wrap opening-summary">
-          <span>Будет удалён <Money :n="row.old!.minor" :asset="row.old!.asset"/> от {{iso(row.old!.when)}}</span>
+          <span>Будет удалён <Money :n="row.old!.minor" :asset="row.old!.asset"/></span>
           <button type="button" class="link" @click="row.remove=false"><Icon name="undo"/>Вернуть</button>
         </div>
         <template v-else>
@@ -133,17 +131,12 @@ async function save(once=false){
               <span>Валюта</span>
               <Picker v-model="row.asset" :options="options(row)" :label="'Валюта остатка '+(i+1)" @pick="row.error='';exception=false"/>
             </div>
-            <div class="field">
-              <label :for="prefix+'-day-'+row.key">Дата</label>
-              <input v-model="row.day" :id="prefix+'-day-'+row.key" name="day" type="date" required min="1900-01-01" max="2100-12-31">
-            </div>
+            <button v-if="row.old" type="button" class="link muted" aria-haspopup="dialog" :aria-label="'История остатка · '+units[row.old.asset]?.code"
+              @click="history=row.old.op"><Icon name="history" :size="16"/>История</button>
             <button type="button" class="link muted" :aria-label="'Убрать остаток '+(i+1)"
               @click="row.old?row.remove=true:rows.splice(i,1)"><Icon name="close"/>Убрать</button>
           </div>
           <small v-if="row.old&&row.old.asset!==row.asset">Сумма будет записана в {{units[row.asset].code}} без пересчёта.</small>
-          <small v-if="row.old&&row.day===row.old.when.slice(0,10)&&row.old.when.slice(11)!=='00:00:00'">
-            Исходное время сохранится · {{row.old.when.slice(11)}}
-          </small>
           <small v-if="row.old?.note" class="note">{{row.old.note}}</small>
           <p class="warn" v-if="row.error" :id="prefix+'-error-'+row.key">{{row.error}}</p>
         </template>
@@ -154,5 +147,8 @@ async function save(once=false){
       <button v-if="exception&&!stale" class="soft" type="button" :disabled="busy" @click="save(true)">Разрешить валюту один раз</button>
       <button type="submit" class="primary" :disabled="busy||loading||stale||!rows.length">Сохранить остатки</button>
     </form>
+    <Modal v-if="history" title="История правок" wide @close="history=''">
+      <History :op="history"/>
+    </Modal>
   </Modal>
 </template>

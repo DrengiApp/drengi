@@ -255,7 +255,7 @@ final class DrebedengiBackupTest extends TestCase
             CSV);
         self::assertSame(['2001-01-01 00:00:00','2024-10-27 02:30:00','2024-03-31 02:30:00'],
             array_column($data['entries'], 'wall'));
-        self::assertStringContainsString('без времени', implode(' ', $data['warnings']));
+        self::assertStringNotContainsString('начальных остатков', implode(' ', $data['warnings']));
         self::assertStringContainsString('перевод часов', implode(' ', $data['warnings']));
     }
 

@@ -132,7 +132,7 @@ class BookData
     {
         $stop = Clock::day($day==='current'?'2100-12-31':$day)->modify('+1 day')->format('Y-m-d');
         return $db->fetchAllAssociative("SELECT account,asset,sum(minor)::text AS minor FROM entries
-            WHERE book=current_setting('drengi.book') AND wall<? GROUP BY account,asset",[$stop]);
+            WHERE book=current_setting('drengi.book') AND (kind='opening' OR wall<?) GROUP BY account,asset",[$stop]);
     }
 
     public function check(bool $native, ?string $fee, bool $legacy=false, bool $partial=false): int

@@ -335,7 +335,7 @@ type Answers = {
   catalog:Catalog; balances:{balances:Balance[];quotes:Quotes}; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
   statement:Statement; journal:Journal; report:{groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string}
-  openings:{through:string|null;first:string|null;rows:Line[]}
+  openings:{through:string|null;rows:Line[]}
   operation:Operation; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
   bulkPreview:BulkPlan

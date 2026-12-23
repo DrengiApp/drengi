@@ -171,9 +171,12 @@ final class Editor
         $used = array_column($existing,'asset','id');
         $added = [];
         $rules = new PostingRules($this->db,$this->zone);
+        // The archive format requires timestamps. Record creation only, never an effective date.
+        $created = new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
         $changes = [];
         foreach ($rows as $row) {
             Problem::check(is_array($row));
+            Problem::check(!array_key_exists('day',$row),'У начального остатка нет даты. Обнови страницу.');
             $old = null;
             if (array_key_exists('id',$row)) {
                 Problem::check(is_string($row['id']) && isset($existing[$row['id']]),'Проверь начальный остаток и счёт.',409);
@@ -188,27 +191,18 @@ final class Editor
             } else {
                 $asset = $row['asset']??null;
                 $minor = $row['minor']??null;
-                $day = $row['day']??null;
                 Problem::check(is_string($asset) && isset($rules->assets[$asset])
                     && $rules->assets[$asset]['scale']===($row['scale']??null),'Проверь валюту и её точность.');
                 if (!$old || $asset!==$old['asset']) {
                     if ($old) unset($used[$old['id']]);
                     $added[] = $asset;
                 }
-                Problem::check(is_string($day) && ($minor==='0' || self::validMinor($minor)),'Проверь сумму и дату остатка.');
-                if ($old && $day===substr($old['when'],0,10)) {
-                    if ($minor===$old['minor'] && $asset===$old['asset']) continue;
-                    ['wall'=>$wall,'moment'=>$moment,'zone'=>$zone] = $old;
-                } else {
-                    $zone = $this->zone;
-                    [$moment] = Clock::range($day,$day,$zone);
-                    $wall = (new \DateTimeImmutable($moment))->format(Clock::FORMAT);
-                    Problem::check(substr($wall,0,10)===$day,'В этом часовом поясе нет выбранной даты.');
-                }
-                $after[] = compact('account','asset','minor','wall','moment','zone') + [
-                    'kind'=>'opening','ref'=>null,'original'=>$old['original']??null,'author'=>$old ? $old['author'] : $this->member,
-                    'note'=>$old['note']??'','tags'=>json_encode($old['tags']??[],JSON_THROW_ON_ERROR),
-                ];
+                Problem::check($minor==='0' || self::validMinor($minor),'Проверь сумму остатка.');
+                if ($old && $minor===$old['minor'] && $asset===$old['asset']) continue;
+                $after[] = compact('account','asset','minor') + ($old ?? [
+                    'kind'=>'opening','ref'=>null,'original'=>null,'author'=>$this->member,'note'=>'','tags'=>'[]',
+                    'wall'=>$created->format(Clock::FORMAT),'moment'=>$created->format('c'),'zone'=>'UTC',
+                ]);
             }
             $rules->check($before,$after,($data['once']??false)===true);
             $changes[] = [$old['op']??'n'.bin2hex(random_bytes(12)),$before,$after];
@@ -219,7 +213,7 @@ final class Editor
         Problem::check((bool)$changes,'Начальные остатки не изменились.');
         // The last history row identifies the whole transaction on retry.
         foreach ($changes as $i=>[$op,$before,$after]) {
-            if ($before && $after && $before[0]['moment']===$after[0]['moment']) {
+            if ($before && $after) {
                 $this->db->executeStatement('UPDATE entries SET asset=?,minor=? WHERE id=?',
                     [$after[0]['asset'],$after[0]['minor'],$before[0]['id']]);
                 $result = $this->read->lines($op);

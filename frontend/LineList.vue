@@ -16,7 +16,7 @@ function display(r:Line,to?:Line,fee?:Line){
   const feeCategory=fee&&path(fee.ref)
   const rate=to&&to.asset!==r.asset&&p.detail&&!hidden.value&&units.value[r.asset]&&units.value[to.asset]
     ?exchangeRate(-BigInt(r.minor),units.value[r.asset],BigInt(to.minor),units.value[to.asset]):''
-  return {...r,to,fee,note,tags,authors,rate,sourceTime:p.detail?originalTime(r):'',
+  return {...r,to,fee,note,tags,authors,rate,sourceTime:p.detail&&r.kind!=='opening'?originalTime(r):'',
     feeAuthor:feeAuthor&&!authors.includes(feeAuthor)?label(feeAuthor):'',
     feeCategory:feeCategory==='Комиссия'?'':feeCategory}
 }
@@ -63,7 +63,7 @@ const grouped=computed(()=>{
         </template>
         <span v-if="r.note" class="note">{{r.note}}</span>
         <small v-if="r.tags.length" class="metatags">{{r.tags.map(label).join(' · ')}}</small>
-        <small class="inline wrap">{{operationTime(r.when)}}
+        <small class="inline wrap">{{r.kind==='opening'?'':operationTime(r.when)}}
           <span v-for="id in r.authors" :key="id" class="inline">
             <img v-if="items[id]?.icon" class="avatar" :src="icon(items[id].icon)" alt="">{{label(id)}}
           </span>

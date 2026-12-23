@@ -7,6 +7,7 @@ import {decimal} from './money'
 import RateMode from './RateMode.vue'
 import Picker from './Picker.vue'
 import Account from './Account.vue'
+import Openings from './Openings.vue'
 import AccountName from './AccountName.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
@@ -18,8 +19,9 @@ const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{open:[id:string]}>()
 const f=ref<Filters>({...period(),account:defaultAccount(),...p.initial})
 const offset=ref(0),settings=ref(false),exporting=ref(false),failure=ref(''),top=ref<HTMLElement>()
+const openings=ref(false)
 const account=computed(()=>items.value[f.value.account!])
-watch(account,(next,old)=>{if(old&&!next){settings.value=false;f.value.account=defaultAccount()}})
+watch(account,(next,old)=>{if(old&&!next){settings.value=false;openings.value=false;f.value.account=defaultAccount()}})
 const filters=useFilters(f)
 const target=computed(()=>prefs.statementUnit?displayAsset(prefs.statementUnit):'')
 const query=computed(()=>account.value&&filters.value.value?{...filters.value.value,target:target.value,mode:prefs.statementCurrent?'current':'historical'}:null)
@@ -75,6 +77,7 @@ async function download(){
         <RateMode v-if="target" v-model="prefs.statementCurrent"/>
       </div>
       <div class="flex wrap">
+        <button class="link muted" :disabled="!account" aria-haspopup="dialog" @click="openings=true"><Icon name="wallet" :size="16"/>Начальные остатки</button>
         <button class="link muted" :disabled="!account" @click="settings=true"><Icon name="settings" :size="16"/>Сверка и настройки</button>
         <button class="soft" :disabled="!data?.total||exporting||hidden" @click="download"><Icon name="download" :size="16"/>{{exporting?'Сохраняю…':'CSV'}}</button>
       </div>
@@ -142,5 +145,6 @@ async function download(){
     </template>
     <Notice v-if="!filters.error&&!error" error="" :loading="loading" :empty="!data?.total"/>
     <Account v-if="settings" :account="f.account!" :date="f.to" @close="settings=false"/>
+    <Openings v-if="openings" :account="f.account!" @close="openings=false" @saved="openings=false"/>
   </section>
 </template>

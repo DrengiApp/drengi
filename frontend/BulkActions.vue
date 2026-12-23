@@ -154,7 +154,7 @@ function describe(row:Line){
         </div>
         <div v-if="plan.lines" class="bulk-preview" :key="offset" tabindex="0" role="region" aria-label="Было и станет">
           <div v-for="([a,b],i) in plan.rows" :key="a.id" class="bulk-row">
-            <small>{{offset+i+1}}. {{iso(a.when)}} · {{a.when.slice(11,16)}} · {{singular[a.kind]}}
+            <small>{{offset+i+1}}. <template v-if="a.kind!=='opening'">{{iso(a.when)}} · {{a.when.slice(11,16)}} · </template>{{singular[a.kind]}}
               <template v-if="kind!=='account'"> · {{label(a.account)}}</template>
               <template v-if="a.ref&&kind!=='category'&&kind!=='source'"> · {{path(a.ref)}}</template>
               <template v-if="kind!=='asset'"> · <Money :n="a.minor" :asset="a.asset" signed/></template>

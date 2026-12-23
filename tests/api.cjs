@@ -133,6 +133,29 @@ module.exports=async function testApi(base,member,token,browser,owner){
   assert.equal((await get(links.summary+range+'&asset=btc')).items[0].income,'90071992.54740993')
   await browser('void',{request:randomUUID(),...income,reason:'Проверка точности'})
   await browser('void',{request:randomUUID(),...charged,reason:'Проверка комиссии'})
+  const account=cash.id, opening=await browser('openings',{account})
+  const saved=await browser('saveOpenings',{account,request:randomUUID(),revision:opening.revision,
+    rows:[{asset:'eur',minor:'10000',scale:2},{asset:'btc',minor:'-1',scale:8}]})
+  const old='from=1900-01-01&to=1900-01-01'
+  const early=await get(cash.links.statement+'?'+old+'&asset=eur')
+  assert.deepEqual(early.totals,[{assetId:'eur',initialMinor:'10000',incomingMinor:'0',outgoingMinor:'0',closingMinor:'10000'}])
+  assert.deepEqual(early.items,[])
+  const withOpening=await get(cash.links.statement+'?'+period+'&asset=eur')
+  assert.equal(withOpening.items[0].runningMinor,'13750')
+  assert.equal((await get(cash.links.balances+'&date=1900-01-01&target=eur')).items.length,2)
+  assert.ok((await get(cash.links.transactions)).items.every(row=>row.type!=='opening'))
+  const firstOpening=await get(cash.links.transactions+'&type=opening&limit=1&'+old)
+  const secondOpening=await get(firstOpening.links.next)
+  assert.equal(secondOpening.links.next,null)
+  const records=[...firstOpening.items,...secondOpening.items]
+  assert.deepEqual(records.map(r=>r.lines[0].minor).sort(),['-1','10000'])
+  for(const r of records){
+    assert.equal(r.type,'opening')
+    assert.equal(r.lines[0].occurredAt,null)
+    assert.equal((await get(r.links.self)).lines[0].occurredAt,null)
+  }
+  await browser('saveOpenings',{account,request:randomUUID(),revision:saved.version,
+    rows:records.map(r=>({id:r.lines[0].id,remove:true}))})
   await writes({get,record,browser,owner,base,links,member,token})
   const documented=Object.entries(spec.paths).flatMap(([path,methods])=>Object.keys(methods).map(m=>m.toUpperCase()+' '+path))
   assert.deepEqual([...visited].sort(),documented.sort())
