@@ -33,7 +33,7 @@ const view=computed(()=>{
   const showZero=prefs.zeros||!!q.value
   for(const o of objects){
     if(o.kind!=='account'||(o.debt&&!prefs.debts)||q.value&&!clean(path(o.id)).includes(q.value))continue
-    const list=(rows.get(o.id)||[]).filter(r=>prefs.zeros||BigInt(r.minor)!==0n)
+    const list=(rows.get(o.id)||[]).filter(r=>BigInt(r.minor)!==0n||prefs.zeros&&(prefs.archive||!units.value[r.asset]?.hidden))
     if(!list.length&&!showZero)continue
     const section=o.excluded?'excluded':'money'
     if(!to){
@@ -109,7 +109,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
         <DateNav small v-model="asof"/>
         <div class="flex">
           <TableExport view="balances" :data="data" :loading="loading" :error="error"
-            :query="{from:asof,to:asof,accounts:view.accounts,zeros:prefs.zeros,target:target?.id}">
+            :query="{from:asof,to:asof,accounts:view.accounts,zeros:prefs.zeros,archive:prefs.archive,target:target?.id}">
             <strong>На {{iso(asof)}} · счетов в выборке — {{view.accounts.length}}</strong>
             <p>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}} · {{prefs.zeros||q?'с нулевыми остатками':'без нулевых остатков'}}</p>
             <p v-if="q">Поиск по счетам · «{{search.trim()}}»</p>
@@ -126,7 +126,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
       <div v-if="prefs.balanceFilters" class="balance-options stack">
         <div class="searchbox"><Icon name="search"/><input v-model="search" type="search" aria-label="Найти счёт" placeholder="Найти счёт"></div>
         <label class="inline"><input type="checkbox" v-model="prefs.debts">С долгами</label>
-        <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами</label>
+        <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>
         <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
         <div class="valuation between wrap">
           <label class="inline"><input type="checkbox" v-model="prefs.balanceConvert">Пересчитать в валюту</label>
@@ -150,7 +150,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
           @click="o.account?open(o.account.id):toggleFold(prefs.folded,o.key)">
           <span v-if="o.account" class="account-label">
             <img v-if="icon(o.account.icon)" :src="icon(o.account.icon)" alt=""><Icon v-else name="wallet" :size="16"/>
-            <span>{{o.label}} <small v-if="o.account.hidden">архив</small><small v-if="o.account.through" class="mint">Сверено по {{cutLabel(o.account.through)}}</small></span>
+            <span>{{o.label}} <small v-if="archivedBy.has(o.account.id)">архив</small><small v-if="o.account.through" class="mint">Сверено по {{cutLabel(o.account.through)}}</small></span>
           </span>
           <span v-else class="folder-label">
             <Icon :name="o.folded?'next':'down'" :size="14"/>

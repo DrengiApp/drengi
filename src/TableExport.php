@@ -32,7 +32,7 @@ final readonly class TableExport
             && ($this->target==='' || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
             'Операции или курсы изменились. Обнови данные и повтори экспорт.',409);
         $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to,debt,excluded,hidden,through FROM objects');
-        $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,
+        $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,hidden,
             CASE WHEN count(*) OVER (PARTITION BY code)>1 THEN code||' · '||name ELSE code END AS label FROM assets
             ORDER BY main DESC,position,id");
     }
@@ -80,7 +80,8 @@ final readonly class TableExport
     {
         $accounts = $q['accounts']??[];
         $zeros = $q['zeros']??false;
-        Problem::check($q['from']===$q['to'] && is_bool($zeros) && is_array($accounts) && array_is_list($accounts)
+        $archive = $q['archive']??false;
+        Problem::check($q['from']===$q['to'] && is_bool($zeros) && is_bool($archive) && is_array($accounts) && array_is_list($accounts)
             && $accounts!==[],'Выбери дату и счета для остатков.');
         $byAccount = [];
         foreach ($accounts as $id) {
@@ -92,7 +93,7 @@ final readonly class TableExport
         $totals = $missing = $net = [];
         foreach ($this->reports->balanceRows($q['from'],$accounts,$target) as $r) {
             $id = $r['account'];
-            if (!$zeros && $r['minor']==='0') continue;
+            if ($r['minor']==='0' && (!$zeros || (!$archive && $this->assets[$r['asset']]['hidden']))) continue;
             $byAccount[$id][$r['asset']] = $r;
             if ($target==='') continue;
             if ($r['missing']!==null) $missing[$id][$this->assets[$r['missing']]['label']] = true;

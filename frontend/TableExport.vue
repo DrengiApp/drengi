@@ -7,7 +7,7 @@ import Money from './Money.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
-type Query=Filters&{step?:string;byAccount?:boolean;accounts?:string[];zeros?:boolean}
+type Query=Filters&{step?:string;byAccount?:boolean;accounts?:string[];zeros?:boolean;archive?:boolean}
 const p=defineProps<{view:'journal'|'statement'|'report'|'balances';query?:Query|null;data?:(Journal|Statement|ReportData|BalanceData)&Reply;loading:boolean;error?:string}>()
 const statement=p.view==='statement'
 const balances=p.view==='balances'

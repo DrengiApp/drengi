@@ -258,6 +258,24 @@ final class TableExportTest extends TestCase
         self::assertSame('—',$this->table(['target'=>'']+$empty)[0]['Остаток']);
     }
 
+    public function testOnlyZeroBalancesInArchivedCurrenciesNeedBothSwitches(): void
+    {
+        $edit=new Editor($this->db,self::ZONE);
+        $q=['view'=>'balances','from'=>'2020-02-29','to'=>'2020-02-29','accounts'=>['bank'],'layout'=>'summary','zeros'=>true];
+        foreach (['-1234','1234'] as $i=>$amount) {
+            $edit->run('save',['request'=>'11223344-aaaa-bbbb-cccc-aabbccddeef'.$i,'lines'=>[[
+                'when'=>'2020-02-29 10:30:00','account'=>'bank','asset'=>'gel2','minor'=>$amount,
+                'kind'=>$i?'income':'expense','ref'=>$i?'wage':'food',
+            ]]]);
+            self::assertSame($i?['EUR']:['EUR','GEL · лр'],array_column($this->table($q),'Валюта'));
+            self::assertSame($i?'2340.00':'Нет курса',$this->table($q+['target'=>'eur'])[0]['Остаток']);
+            $all=$this->table($q+['archive'=>true]);
+            self::assertSame(['EUR','GEL · лр'],array_column($all,'Валюта'));
+            self::assertSame($i?'0.00':'-12.34',$all[1]['Остаток']);
+        }
+        self::assertSame(['EUR'],array_column($this->table(['archive'=>true,'zeros'=>false]+$q),'Валюта'));
+    }
+
     public function testRejectsInvalidBalanceSelection(): void
     {
         foreach ([[],['secret'],['family'],['cash','cash'],['bank',[]]] as $accounts) {

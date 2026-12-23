@@ -226,7 +226,7 @@ bootstrap()
       <label class="inline"><input type="checkbox" v-model="prefs.tags">Теги в форме ввода</label>
       <h3>Остатки</h3>
       <label class="inline"><input type="checkbox" v-model="prefs.debts">Учитывать долги</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами</label>
+      <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>
       <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
       <h3>Общие настройки бюджета</h3>
       <div class="field">
