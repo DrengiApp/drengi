@@ -12,11 +12,11 @@ use OTPHP\TOTP;
 
 final class TwoFactor
 {
-    private static function key(string $id): string
+    private static function key(string $id, string $purpose='totp'): string
     {
         $key = @file_get_contents('/run/secrets/login');
         Problem::check(is_string($key) && strlen($key)===64,'Проверь ключ установки Дреньги.',503);
-        return hash_hkdf('sha256',$key,SODIUM_CRYPTO_SECRETBOX_KEYBYTES,'drengi:totp:'.$id);
+        return hash_hkdf('sha256',$key,SODIUM_CRYPTO_SECRETBOX_KEYBYTES,'drengi:'.$purpose.':'.$id);
     }
 
     public static function setup(Connection $db, string $digest, array $user): array
@@ -53,9 +53,34 @@ final class TwoFactor
         throw new Problem('Код не подошёл. Проверь время на устройстве и введи новый код.');
     }
 
+    public static function issueRecovery(Connection $db, string $id): array
+    {
+        // 24 symbols from a 32-character alphabet give 120 random bits. Omit 0, O, 1 and I.
+        $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $key = self::key($id,'recovery');
+        $codes = [];
+        while (count($codes)<10) {
+            $raw = '';
+            for ($i=0;$i<24;$i++) $raw .= $alphabet[random_int(0,31)];
+            $codes[hash_hmac('sha256',$raw,$key)] = implode('-',str_split($raw,6));
+        }
+        $db->executeStatement('UPDATE app_users SET otp_recovery=? WHERE id=?',
+            ['{'.implode(',',array_keys($codes)).'}',$id]);
+        return array_values($codes);
+    }
+
+    public static function useRecovery(Connection $db, string $id, string $code): void
+    {
+        $raw = strtoupper(preg_replace('/[\s-]+/u','',$code));
+        $digest = hash_hmac('sha256',$raw,self::key($id,'recovery'));
+        Problem::check(strlen($raw)===24 && $db->executeStatement('UPDATE app_users
+            SET otp_recovery=array_remove(otp_recovery,?) WHERE id=? AND ?=ANY(otp_recovery)',[$digest,$id,$digest])===1,
+            'Резервный код не подходит или уже использован.');
+    }
+
     public static function reset(Connection $db, string $id): void
     {
-        $db->executeStatement('UPDATE app_users SET otp_secret=NULL,otp_step=NULL WHERE id=?',[$id]);
+        $db->executeStatement("UPDATE app_users SET otp_secret=NULL,otp_step=NULL,otp_recovery='{}' WHERE id=?",[$id]);
         $db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$id]);
     }
 }

@@ -159,7 +159,7 @@ final class Api
                 }
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            $otp = in_array($action,['otpSetup','otpEnable','otpDisable'],true);
+            $otp = in_array($action,['otpSetup','otpEnable','otpDisable','otpRegenerate'],true);
             if ($otp || in_array($action,['credentials','theme','join','createBook','logout','resetMemberOtp'],true)) {
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }

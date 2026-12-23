@@ -56,7 +56,7 @@ async function submit(){
       <label for="join-name">Имя в этом бюджете</label>
       <input id="join-name" name="profile" v-model="profile" autocomplete="nickname" required maxlength="80">
     </div>
-    <p v-if="challenge">Введи код из приложения для входа в аккаунт <strong>{{login}}</strong>.</p>
+    <p v-if="challenge">Введи код для входа в аккаунт <strong>{{login}}</strong>.</p>
     <div v-else class="field">
       <label for="username">Логин</label>
       <small v-if="newPassword" id="login-help">Начни с буквы или цифры. Дальше можно добавить точку, дефис и подчёркивание.</small>
@@ -84,8 +84,8 @@ async function submit(){
       </div>
       <small v-if="longPassword" id="pass-error" class="warn" role="alert">{{limitMessage}}</small>
     </div>
-    <OtpField v-if="challenge || (editing && account?.otp)" v-model="otp" :focus="challenge"/>
-    <small v-if="challenge">Если нет доступа к приложению, обратись к администратору бюджета или установки.</small>
+    <OtpField v-if="challenge || (editing && account?.otp)" v-model="otp" :focus="challenge" :allow-recovery="challenge||!!account?.recoveryLeft"/>
+    <small v-if="challenge">Если нет доступа к приложению и резервных кодов, обратись к администратору бюджета или установки.</small>
     <small v-if="editing">После сохранения остальные сеансы этого аккаунта завершатся.</small>
     <Notice :error="error"/>
     <button type="submit" class="primary" :disabled="busy||longPassword||longPrevious">
