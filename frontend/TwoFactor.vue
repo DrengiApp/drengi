@@ -4,6 +4,7 @@ import {account,api,Failure,useSession,type Person} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
+import Reauthenticate from './Reauthenticate.vue'
 import RecoveryCodes from './RecoveryCodes.vue'
 
 const props=defineProps<{person?:Person}>()
@@ -12,11 +13,13 @@ const busy=defineModel<boolean>('busy',{required:true})
 const draft=ref<{qr:string;secret:string}>()
 const password=ref(''),otp=ref(''),error=ref('')
 const action=ref<'disable'|'regenerate'>()
+const reauth=ref<{appOnly:boolean}>()
 const codes=ref<string[]>()
 const disabled=ref(false)
 function cancel(){
   password.value=otp.value=error.value=''
   action.value=undefined
+  reauth.value=undefined
 }
 watch(()=>account.value?.otp,()=>{
   draft.value=undefined
@@ -27,23 +30,26 @@ watch(()=>account.value?.otp,()=>{
 async function submit(){
   if(busy.value)return
   busy.value=true;error.value=''
-  const data={currentPassword:password.value,otp:otp.value||undefined}
   try{
     if(props.person){
-      await api('resetMemberOtp',{...data,target:props.person.id,previous:props.person.name})
+      await api('resetMemberOtp',{target:props.person.id,previous:props.person.name})
       emit('done')
     }else if(draft.value || action.value==='regenerate'){
-      const result=draft.value?await api('otpEnable',{otp:otp.value}):await api('otpRegenerate',data)
+      const result=draft.value?await api('otpEnable',{otp:otp.value}):await api('otpRegenerate')
       useSession(result)
       codes.value=result.recoveryCodes
     }else if(action.value==='disable'){
-      useSession(await api('otpDisable',data))
+      useSession(await api('otpDisable'))
       disabled.value=true
     }else{
       draft.value=await api('otpSetup',{currentPassword:password.value})
     }
     password.value=''
   }catch(e){
+    if(e instanceof Failure && e.extras.step==='reauth'){
+      reauth.value={appOnly:e.extras.appOnly!==false}
+      return
+    }
     if(e instanceof Failure && e.status===410)draft.value=undefined
     error.value=(e as Error).message
   }finally{otp.value='';busy.value=false}
@@ -78,7 +84,8 @@ async function submit(){
         <h3>Резервные коды</h3>
         <small :class="{warn:account.recoveryLeft<2}">Осталось {{account.recoveryLeft}} из 10</small>
       </div>
-      <small>Если потеряешь телефон, используй при входе один из сохранённых кодов.</small>
+      <small v-if="account.recoveryLeft">Если потеряешь телефон, используй при входе один из сохранённых кодов.</small>
+      <small v-else>Резервных кодов нет. Создай и сохрани новый набор на случай потери телефона.</small>
       <button class="soft" @click="action='regenerate'">{{account.recoveryLeft?'Заменить резервные коды':'Создать резервные коды'}}</button>
     </section>
     <button class="link negative" @click="action='disable'">Отключить двухфакторную защиту</button>
@@ -98,7 +105,7 @@ async function submit(){
       <template v-if="person">
         <h3>Сбросить одноразовые коды?</h3>
         <p>Защита аккаунта «{{person.name}}» отключится во всех бюджетах. Резервные коды перестанут работать, все сеансы завершатся.</p>
-        <small>Убедись, что о сбросе просит сам участник. Введи свой пароль и код из своего приложения.</small>
+        <small>Убедись, что о сбросе просит сам участник.</small>
       </template>
       <template v-else-if="action==='regenerate'">
         <h3>Создать 10 новых резервных кодов?</h3>
@@ -114,18 +121,25 @@ async function submit(){
         <small>Подтверди пароль, чтобы получить QR-код. После подключения остальные сеансы завершатся.</small>
       </template>
       <small v-if="!person && account.launcher && action!=='regenerate'">{{account.otp?'После отключения файл Drengi.html снова откроет аккаунт без пароля.':'После подключения файл Drengi.html будет открывать форму входа.'}}</small>
-      <input type="hidden" name="username" autocomplete="username" :value="account.login">
-      <label class="field">Текущий пароль
-        <input v-model="password" type="password" name="current-password" autocomplete="current-password" required>
-      </label>
+      <template v-if="!account.otp">
+        <input type="hidden" name="username" autocomplete="username" :value="account.login">
+        <label class="field">Текущий пароль
+          <input v-model="password" type="password" name="current-password" autocomplete="current-password" required>
+        </label>
+      </template>
     </template>
-    <OtpField v-if="draft || account.otp" v-model="otp" :allow-recovery="!person && account.recoveryLeft>0"/>
+    <OtpField v-if="draft" v-model="otp"/>
     <Notice :error="error"/>
     <button type="submit" :class="person||action==='disable'?'danger':'primary'" :disabled="busy">
       {{busy?'Подожди…':person?'Сбросить коды':action==='regenerate'?'Создать новые коды':action==='disable'?'Отключить коды':draft?'Подключить коды':'Показать QR-код'}}
     </button>
     <button v-if="person||action" type="button" class="soft" :disabled="busy" @click="person?emit('cancel'):cancel()">Отмена</button>
   </form>
+  <Reauthenticate v-if="reauth" :app-only="reauth.appOnly" @cancel="reauth=undefined" @verified="reauth=undefined;submit()">
+    <template v-if="person">Чтобы сбросить коды участника «{{person.name}}», введи свой пароль и код из своего приложения.</template>
+    <template v-else-if="action==='regenerate'">Подтверди вход, чтобы создать новые резервные коды.</template>
+    <template v-else>Подтверди вход, чтобы отключить двухфакторную защиту.</template>
+  </Reauthenticate>
 </template>
 
 <style scoped>

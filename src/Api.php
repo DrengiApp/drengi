@@ -160,16 +160,14 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             $otp = in_array($action,['otpSetup','otpEnable','otpDisable','otpRegenerate'],true);
-            if ($otp || in_array($action,['credentials','theme','join','createBook','logout','resetMemberOtp'],true)) {
+            if ($otp || in_array($action,['credentials','theme','join','createBook','logout','resetMemberOtp','reauthenticate'],true)) {
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
-            if ($otp || $action==='resetMemberOtp') {
+            if ($otp || $action==='reauthenticate') {
                 Problem::check($user['login']!==null,'Сначала задай логин и пароль в настройках аккаунта.',403);
-                $accounts->limit($user);
-                if ($otp) {
-                    $out = $db->transactional(fn()=>$accounts->changeOtp($action,$p));
-                    return $accounts->cookie(new JsonResponse($out),$this->cookie());
-                }
+                if (in_array($action,['otpSetup','otpEnable','reauthenticate'],true)) $accounts->limit($user);
+                $out = $db->transactional(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
+                return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             if ($action==='credentials') {
                 if ($user['login']!==null) $accounts->limit($user);

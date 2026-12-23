@@ -244,10 +244,9 @@ final readonly class Budgets
     {
         $target = $p['target']??null;
         Problem::check(is_string($target) && is_string($p['previous']??null));
-        $actor = $accounts->confirm($p);
-        Problem::check($actor['otp_secret']!==null,'Для сброса сначала подключи одноразовые коды в своём аккаунте.',403);
         $id = $this->db->fetchOne('SELECT u.id FROM app_users u JOIN resettable_otp r ON r.user_id=u.id
             WHERE r.member=? FOR UPDATE OF u',[$target]);
+        $accounts->requireRecent($p);
         // Take a fresh snapshot after waiting for any concurrent invitation or budget creation.
         Problem::check($id && $this->db->fetchOne('SELECT 1 FROM resettable_otp r JOIN book_people p ON p.id=r.member
             WHERE r.user_id=? AND r.member=? AND p.name=?',[$id,$target,$p['previous']]),

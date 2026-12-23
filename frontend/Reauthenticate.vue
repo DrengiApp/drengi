@@ -1,0 +1,38 @@
+<script setup lang="ts">
+import {ref} from 'vue'
+import {account,api,useSession} from './model'
+import Modal from './Modal.vue'
+import Notice from './Notice.vue'
+import OtpField from './OtpField.vue'
+
+const props=defineProps<{appOnly:boolean}>()
+const emit=defineEmits<{verified:[];cancel:[]}>()
+const password=ref(''),otp=ref(''),busy=ref(false),error=ref('')
+async function submit(){
+  if(busy.value)return
+  busy.value=true;error.value=''
+  try{
+    useSession(await api('reauthenticate',{currentPassword:password.value,otp:otp.value,appOnly:props.appOnly}))
+    password.value=''
+    emit('verified')
+  }catch(e){error.value=(e as Error).message}
+  finally{otp.value='';busy.value=false}
+}
+</script>
+
+<template>
+  <Modal title="Обновление авторизации" :busy="busy" @close="emit('cancel')">
+    <form class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+      <p><slot/></p>
+      <small>Подтверждение действует 10 минут в этом сеансе.</small>
+      <input type="hidden" name="username" autocomplete="username" :value="account?.login">
+      <label class="field">Текущий пароль
+        <input v-model="password" type="password" name="current-password" autocomplete="current-password" required autofocus enterkeyhint="next">
+      </label>
+      <OtpField v-model="otp" :allow-recovery="!appOnly && !!account?.recoveryLeft"/>
+      <Notice :error="error"/>
+      <button type="submit" class="primary" :disabled="busy">{{busy?'Подожди…':'Подтвердить вход'}}</button>
+      <button type="button" class="soft" :disabled="busy" @click="emit('cancel')">Отмена</button>
+    </form>
+  </Modal>
+</template>

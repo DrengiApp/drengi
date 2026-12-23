@@ -42,13 +42,14 @@ final class Accounts
         return compact('user','books');
     }
 
-    public function start(string $id): void
+    public function start(string $id, ?string $factor=null): void
     {
         $this->cookieValue = bin2hex(random_bytes(32));
         $this->db->executeStatement('DELETE FROM sessions WHERE expires<=now() OR digest=?',[$this->digest]);
         $this->digest = hash('sha256',$this->cookieValue);
-        $this->db->executeStatement("INSERT INTO sessions(digest,expires,user_id) VALUES (?,now()+interval '30 days',?)",
-            [$this->digest,$id]);
+        $this->db->executeStatement("INSERT INTO sessions(digest,expires,user_id,verified_by,verified_until)
+            VALUES (?,now()+interval '30 days',?,?,CASE WHEN ?::text IS NOT NULL THEN clock_timestamp()+interval '10 minutes' END)",
+            [$this->digest,$id,$factor,$factor]);
         $this->db->fetchOne("SELECT set_config('drengi.session',?,false)",[$this->digest]);
     }
 
@@ -112,24 +113,28 @@ final class Accounts
         $user = $this->db->fetchAssociative('SELECT id,login,password_hash,otp_secret,otp_step FROM app_users WHERE login=? FOR UPDATE',[$login]);
         if (!$user) password_hash($password,PASSWORD_ARGON2ID);
         Problem::check($user && password_verify($password,$user['password_hash']),'Неверный логин или пароль.',401);
-        $this->finishVerification($user,$p,true);
-        if (!$current) $this->start($user['id']);
+        $factor = $this->finishVerification($user,$p,true);
+        if (!$current || $factor!==null) $this->start($user['id'],$factor);
     }
 
-    private function finishVerification(array $row, array $p, bool $allowRecovery): void
+    private function finishVerification(array $row, array $p, bool $allowRecovery): ?string
     {
+        $factor = null;
         if ($row['otp_secret']!==null) {
             if (!isset($p['otp'])) throw new Problem('Введи одноразовый код из приложения.',422,['step'=>'otp']);
             if ($allowRecovery && is_string($p['otp']) && strlen($p['otp'])>6) {
                 TwoFactor::useRecovery($this->db,$row['id'],$p['otp']);
+                $factor = 'recovery';
             } else {
                 $step = TwoFactor::step($row['id'],$row['otp_secret'],$p['otp'],$row['otp_step']);
                 $this->db->executeStatement('UPDATE app_users SET otp_step=? WHERE id=?',[$step,$row['id']]);
+                $factor = 'app';
             }
         }
         if ($row['login']!==null) {
             $this->db->executeStatement('DELETE FROM login_limits WHERE bucket=?',[hash('sha256','login:'.$row['login'])]);
         }
+        return $factor;
     }
 
     private function lockedAccount(array $p): array
@@ -141,35 +146,60 @@ final class Accounts
         return $row;
     }
 
-    public function confirm(array $p, bool $allowRecovery=false): array
+    private function confirm(array $p, bool $allowRecovery=false): array
     {
         $this->reservePasswordCheck();
         $row = $this->lockedAccount($p);
         Problem::check($row['password_hash']===null && $row['launcher'] || $row['password_hash']!==null
             && password_verify(self::passwordInput($p['currentPassword']??''),$row['password_hash']),'Неверный текущий пароль.',403);
-        $this->finishVerification($row,$p,$allowRecovery);
+        $row['factor'] = $this->finishVerification($row,$p,$allowRecovery);
         return $row;
+    }
+
+    public function reauthenticate(array $p): array
+    {
+        $row = $this->confirm($p,allowRecovery:($p['appOnly']??true)===false);
+        Problem::check($row['factor']!==null,'Сначала подключи одноразовые коды в своём аккаунте.',403);
+        $this->start($row['id'],$row['factor']);
+        return $this->overview();
+    }
+
+    // Check inside the protected write. A successful action never extends the session's verification.
+    public function requireRecent(array $p, bool $allowRecovery=false): void
+    {
+        $row = $this->lockedAccount($p);
+        Problem::check($row['otp_secret']!==null,'Сначала подключи одноразовые коды в своём аккаунте.',403);
+        $factor = $this->db->fetchOne('SELECT verified_by FROM sessions WHERE digest=? AND user_id=?
+            AND expires>clock_timestamp() AND verified_until>clock_timestamp() FOR SHARE',[$this->digest,$row['id']]);
+        if ($factor!=='app' && !($allowRecovery && $factor==='recovery')) {
+            throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery]);
+        }
     }
 
     public function changeOtp(string $action, array $p): array
     {
-        $row = $action==='otpEnable' ? $this->lockedAccount($p) : $this->confirm($p,allowRecovery:true);
-        $enabled = $action==='otpDisable' || $action==='otpRegenerate';
-        Problem::check(($row['otp_secret']!==null)===$enabled,'Настройки уже изменились. Обнови страницу.',409);
-        if ($action==='otpSetup') return TwoFactor::setup($this->db,$this->digest,$row);
-        if ($action==='otpEnable') {
+        $id = $p['identity'];
+        if ($action==='otpDisable' || $action==='otpRegenerate') {
+            $this->requireRecent($p,allowRecovery:true);
+            if ($action==='otpDisable') {
+                TwoFactor::reset($this->db,$id);
+                $this->start($id);
+                return $this->overview();
+            }
+        } else {
+            $row = $action==='otpEnable' ? $this->lockedAccount($p) : $this->confirm($p);
+            Problem::check($row['otp_secret']===null,'Настройки уже изменились. Обнови страницу.',409);
+            if ($action==='otpSetup') return TwoFactor::setup($this->db,$this->digest,$row);
             $box = $this->db->fetchOne('SELECT otp_draft FROM sessions WHERE digest=? AND otp_until>clock_timestamp() FOR UPDATE',
                 [$this->digest]);
             Problem::check(is_string($box),'Время настройки истекло. Получи новый QR-код.',410);
-            $step = TwoFactor::step($row['id'],$box,$p['otp']??null,null);
-            $this->db->executeStatement('UPDATE app_users SET otp_secret=?,otp_step=? WHERE id=?',[$box,$step,$row['id']]);
-            $this->db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$row['id']]);
-        } elseif ($action==='otpDisable') {
-            TwoFactor::reset($this->db,$row['id']);
+            $step = TwoFactor::step($id,$box,$p['otp']??null,null);
+            $this->db->executeStatement('UPDATE app_users SET otp_secret=?,otp_step=? WHERE id=?',[$box,$step,$id]);
+            $this->db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$id]);
+            $this->start($id);
         }
-        if ($action!=='otpRegenerate') $this->start($row['id']);
-        $result = $action==='otpDisable' ? [] : ['recoveryCodes'=>TwoFactor::issueRecovery($this->db,$row['id'])];
-        return $this->overview()+$result;
+        $codes = TwoFactor::issueRecovery($this->db,$id);
+        return $this->overview()+['recoveryCodes'=>$codes];
     }
 
     public function theme(array $p, array $user): void

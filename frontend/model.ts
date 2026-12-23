@@ -329,7 +329,7 @@ export type ArchivePreview = {format:string;before:Counts;after:Counts;warnings:
   replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createdBook:string|null}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
-  session:Overview; signIn:Overview; credentials:Overview; theme:{ok:boolean}
+  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
   otpSetup:{qr:string;secret:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
@@ -349,7 +349,7 @@ type Answers = {
   bulkPreview:BulkPlan
 } & Record<'save'|'void'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
-  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
+  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){
@@ -380,7 +380,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const write=catalog||action==='save'||action==='void'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
-  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','register','setup','theme','createBook','inviteInfo','join','logout'].includes(action)
+  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData
   if(data instanceof FormData){
