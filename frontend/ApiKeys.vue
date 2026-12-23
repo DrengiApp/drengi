@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {computed,ref,useId} from 'vue'
-import {api,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
+import {account,api,Failure,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
 import ApiConnection from './ApiConnection.vue'
+import Credentials from './Credentials.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
+import Reauthenticate from './Reauthenticate.vue'
 
 const p=defineProps<{person?:Person}>()
 const person=computed(()=>p.person??{id:state.value!.viewer.member,name:state.value!.viewer.name,service:false})
@@ -13,6 +15,7 @@ const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref(''
 const timestamp=(seconds:number)=>new Date(seconds*1000).toLocaleString('ru',{timeZone:zone.value})
 const titles={issue:'Новый API-ключ',ready:'Ключ создан',revoke:'Отозвать ключ?'}
 const screen=ref<keyof typeof titles>()
+const reauth=ref<{passwordOnly:boolean}>()
 const id=useId(),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
 const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 const scope=ref<ApiKey['scope']>('identity')
@@ -56,12 +59,15 @@ function issue(){
 }
 async function create(){
   if(busy.value||!canIssue.value)return
-  busy.value=true;error.value=''
+  busy.value=true;error.value='';reauth.value=undefined
   try{
     const result=await api('createApiKey',{owner:person.value.id,name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value})
     show('ready')
     secret.value=result.token
-  }catch(e){error.value=(e as Error).message}
+  }catch(e){
+    if(e instanceof Failure && e.extras.step==='reauth')reauth.value={passwordOnly:!!e.extras.passwordOnly}
+    else error.value=(e as Error).message
+  }
   finally{busy.value=false}
 }
 async function revoke(){
@@ -129,6 +135,9 @@ async function revoke(){
         <button class="danger" :disabled="busy" @click="revoke">Отозвать ключ</button>
       </div>
     </template>
+    <Credentials v-else-if="!account?.login" mode="credentials" @busy="busy=$event">
+      <p>Для выпуска ключей задай логин и пароль своего аккаунта. Личный файл Drengi.html продолжит работать.</p>
+    </Credentials>
     <form v-else class="stack" method="post" action="/api/createApiKey" @submit.prevent="create">
       <p>От имени «{{person.name}}» только в этом бюджете. Чтобы сменить права, выпусти новый ключ.</p>
       <label class="field">Название ключа
@@ -170,6 +179,9 @@ async function revoke(){
     </form>
     <Notice :error="error"/>
   </Modal>
+  <Reauthenticate v-if="reauth" app-only :password-only="reauth.passwordOnly" @verified="create" @cancel="reauth=undefined">
+    Подтверди вход, чтобы создать ключ «{{name}}» для «{{person.name}}» в бюджете «{{state?.book.name}}».
+  </Reauthenticate>
 </template>
 
 <style scoped>

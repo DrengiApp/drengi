@@ -255,6 +255,10 @@ final class Api
         if ($action==='renameBook' && array_key_exists('feeCategory',$p)) {
             $edit('settings',['feeCategory'=>$p['feeCategory'],'previous'=>$p['previousFee']??null,'request'=>$p['request']??null]);
         }
+        if ($action==='createApiKey') {
+            Problem::check(isset($p['identity']),'Обнови страницу перед созданием ключа.',409);
+            $accounts->requireRecent($p,allowPassword:true);
+        }
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),

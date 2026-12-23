@@ -55,7 +55,7 @@ async function keyPage(pg,book){
   await wait(pg,endpoint(book))
   await layout(pg)
 }
-async function apiKeys(owner,bob,home,member){
+async function apiKeys(owner,bob,home,member,ownerPass,bobPass){
   await keyPage(bob,home.book)
   assert.equal(await button(bob,'Создать сервисный аккаунт').count(),0)
   await click(bob,'Скопировать корень API')
@@ -100,6 +100,14 @@ async function apiKeys(owner,bob,home,member){
   await layout(bob)
   await fill(bob,'Название ключа','Личный отчёт')
   await bob.keyboard.press('Enter')
+  await wait(bob,'Обновление авторизации')
+  await layout(bob)
+  await click(bob,'Отмена')
+  assert.equal((await api(bob,'apiKeys',member)).keys.length,0)
+  assert.equal(await field(bob,'Название ключа').inputValue(),'Личный отчёт')
+  await click(bob,'Создать ключ')
+  await fill(bob,'Текущий пароль',bobPass)
+  await click(bob,'Подтвердить вход')
   await wait(bob,'Ключ создан')
   const secret=await bob.locator('code.api-value').innerText()
   assert.ok(/^drg_[a-f0-9]{64}$/.test(secret))
@@ -152,6 +160,11 @@ async function apiKeys(owner,bob,home,member){
   await api(bob,'renameBook',{...member,request:randomUUID(),name:'Другое',feeCategory:'fee',previousFee:null},403)
   await api(owner,'createServiceAccount',{...home,name:' '},422)
   await api(owner,'createServiceAccount',{...home,name:'Чеки',generation:randomUUID()},409)
+  const blocked=await api(owner,'createApiKey',{...home,owner:home.member,name:'Выгрузка',verified:true},403)
+  assert.equal(blocked.step,'reauth')
+  assert.equal(blocked.passwordOnly,true)
+  await api(owner,'reauthenticate',{identity:home.identity,currentPassword:ownerPass,passwordOnly:true})
+  await api(owner,'createApiKey',{...home,identity:undefined,owner:home.member,name:'Выгрузка'},409)
   await api(owner,'createApiKey',{...home,owner:member.member,name:'От чужого имени'},403)
   assert.equal((await api(owner,'apiKeys',home)).keys.length,0)
   const account=await api(owner,'createApiKey',{...home,owner:home.member,name:'Выгрузка'})
@@ -173,7 +186,7 @@ async function apiKeys(owner,bob,home,member){
   assert.ok(!admin.links.accounts && !admin.mainAsset)
   assert.equal((await fetch(endpoint(home.book)+'/balances',{headers:{Authorization:'Bearer '+account.token}})).status,403)
   await checkKey('personal',account.token,401)
-  const elsewhere=context(await catalog(owner,'personal'))
+  const elsewhere={...context(await catalog(owner,'personal')),identity:home.identity}
   await api(owner,'revokeApiKey',{...elsewhere,id:account.id},409)
   assert.deepEqual((await api(owner,'apiKeys',{...elsewhere,owner:member.member})).keys,[])
   await checkKey(home.book,'drg_'+'0'.repeat(64),401)
@@ -369,7 +382,7 @@ async function createInvite(pg,profile,hours){
   await close(pg)
   return link
 }
-async function bookAddresses(owner){
+async function bookAddresses(owner,identity){
   await owner.setViewportSize({width:320,height:780})
   const name='Бюджет с адресом', first='family-1', last='family-4'
   const login=field(owner,'Логин бюджета')
@@ -388,7 +401,7 @@ async function bookAddresses(owner){
   assert.equal(new URL(owner.url()).searchParams.get('book'),first)
   const ctx=context(await catalog(owner,first))
   assert.match(ctx.book,/^b[a-f0-9]{24}$/)
-  const key=await api(owner,'createApiKey',{...ctx,owner:ctx.member,scope:'catalog',name:'Адрес',catalogWrites:['create']})
+  const key=await api(owner,'createApiKey',{...ctx,identity,owner:ctx.member,scope:'catalog',name:'Адрес',catalogWrites:['create']})
   const edit={...ctx,name,previous:name,previousLogin:first}
   for(const bookLogin of ['','_a','проект','a/b','a'.repeat(65),ctx.book,null]){
     await api(owner,'renameBook',{...edit,bookLogin},422)
@@ -508,7 +521,10 @@ async function deleteBudgets(owner,other,identity,password){
     await layout(owner)
   }
   const {ctx}=await trialBook(owner,identity,'trial-small')
-  const key=await api(owner,'createApiKey',{...ctx,owner:ctx.member,name:'Отчёты'})
+  const key=await api(other,'createApiKey',{...ctx,owner:ctx.member,name:'Отчёты'})
+  // Start the deletion checks with two independent sessions without recent password verification.
+  await other.goto(local)
+  await button(other,/^Мои бюджеты/).waitFor()
   const invite=await api(owner,'invite',ctx)
   const review=await api(owner,'deleteBook',ctx)
   assert.ok(!review.deleted&&!review.sensitive&&review.entries===20)
@@ -658,6 +674,10 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.equal(recoveryLogin.user.recoveryLeft,9)
   const trial=await trialBook(owner,identity,'trial-otp')
   await trial.add(owner)
+  const bot=await api(owner,'createServiceAccount',{...trial.ctx,name:'Автоматизация'})
+  const grant={...trial.ctx,owner:bot.id,name:'Загрузка'}
+  assert.equal((await api(other,'createApiKey',{...grant,appOnly:false},403)).appOnly,true)
+  assert.equal((await api(owner,'createApiKey',grant,403)).passwordOnly,false)
   assert.equal((await api(other,'deleteBook',trial.ctx,403)).appOnly,true)
   assert.equal((await api(owner,'deleteBook',trial.ctx,403)).passwordOnly,false)
   await api(owner,'reauthenticate',{...setup,passwordOnly:true},422)
@@ -739,6 +759,7 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   await api(owner,'access',{...home,target,previous:profile,role:'member',wasAdmin:true})
   // The same app confirmation also covers the administrator's personal action.
   assert.equal((await api(owner,'otpRegenerate',{identity})).user.recoveryLeft,10)
+  await api(owner,'createApiKey',grant)
   const deletion=await api(owner,'deleteBook',trial.ctx)
   assert.ok((await api(owner,'deleteBook',{...trial.ctx,confirm:deletion.confirm,allData:true})).deleted)
   const response=owner.waitForResponse(r=>r.url()===base+'api/resetMemberOtp')
@@ -787,7 +808,9 @@ async function test(browser){
   await bookPage(owner,'Личный бюджет')
   const initial=await catalog(owner,'personal')
   assert.ok(initial.book.movements===9&&initial.viewer.admin&&initial.viewer.member==='me','Synthetic fixture required')
-  assert.equal((await api(owner,'deleteBook',{...context(initial),identity:(await api(owner,'session')).user.id},403)).step,'credentials')
+  const noPassword={...context(initial),identity:(await api(owner,'session')).user.id}
+  assert.equal((await api(owner,'deleteBook',noPassword,403)).step,'credentials')
+  assert.equal((await api(owner,'createApiKey',{...noPassword,owner:'me',name:'Выгрузка'},403)).step,'credentials')
   const ownerPass=randomUUID(), bobPass='🔑'.repeat(220)+randomUUID(), login='test-member'
   const loginForm=async(pg,login,password)=>{
     await fill(pg,'Логин',login)
@@ -801,6 +824,11 @@ async function test(browser){
   await close(owner)
   await click(owner,'Настройки')
   await layout(owner)
+  await click(owner,'API-ключи')
+  await click(owner,'Создать ключ')
+  await field(owner,'Новый пароль').waitFor()
+  await close(owner)
+  await click(owner,'Назад к настройкам')
   await click(owner,'Логин и пароль')
   assert.ok(!(await owner.locator('.credentials').innerText()).includes('256'))
   await fill(owner,'Логин','local-owner')
@@ -978,7 +1006,7 @@ async function test(browser){
   await api(bob,'access',{...member,target:member.member,role:'admin',previous:'Вася',wasAdmin:false},403)
   for(const action of ['invite','export','renameBook','revoke'])await api(bob,action,member,403)
   await archive(bob,member,null,403)
-  const familyKey=await apiKeys(owner,bob,home,member)
+  const familyKey=await apiKeys(owner,bob,{...home,identity:id},{...member,identity},ownerPass,bobPass)
   await appendOperations(bob,member)
   const table={...member,from:'2025-01-12',to:'2025-01-14',view:'journal',layout:'analysis',format:'csv',
     revision:(await catalog(bob,family)).revision}
@@ -991,8 +1019,8 @@ async function test(browser){
   await api(bob,'exportTable',{...table,generation:randomUUID()},409)
   await api(bob,'exportTable',{...table,book:'personal'},403)
   await checkKey(family,familyKey)
-  await require('./api.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,...data}),
-    (action,data)=>api(owner,action,{...home,...data}))
+  await require('./api.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}),
+    (action,data)=>api(owner,action,{...home,identity:id,...data}))
   await api(bob,'profile',{...member,target:'me',name:'Подмена'},403)
   const directory=await api(bob,'people',member)
   assert.ok(!JSON.stringify(directory).includes('local-owner')&&!JSON.stringify(directory).includes(id))
@@ -1016,7 +1044,7 @@ async function test(browser){
   const before=context(await catalog(owner,project))
   const noLinks=await archive(owner,before)
   assert.ok(!noLinks.replacementWarnings.some(text=>text.includes('приглашени')))
-  const oldKey=await api(owner,'createApiKey',{...before,owner:before.member,name:'Прежние данные'})
+  const oldKey=await api(owner,'createApiKey',{...before,identity:id,owner:before.member,name:'Прежние данные'})
   await archive(owner,before,noLinks.confirm,409)
   const oldInvite=await api(owner,'invite',before)
   await archive(owner,before,noLinks.confirm,409)
@@ -1189,7 +1217,7 @@ async function test(browser){
   await api(owner,'assignAuthor',linkAuthor,409)
   assert.equal((await catalog(bob,project)).objects.find(o=>o.id==='srcm1').assigned_to,shift.member)
   const remove={...team,target:shift.member,previous:named.name,wasAdmin:false,role:'leave'}
-  const oldMember=await api(bob,'createApiKey',{...shift,owner:shift.member,name:'Для проекта'})
+  const oldMember=await api(bob,'createApiKey',{...shift,identity,owner:shift.member,name:'Для проекта'})
   await checkKey(project,oldMember.token)
   await checkKey(project,familyKey,401)
   await click(bob,'Настройки')
@@ -1383,7 +1411,7 @@ async function test(browser){
   await bookPage(owner,'Из файла')
   assert.equal(await owner.getByText('Импорт завершён').count(),0)
   console.log('OK mobile import, self selection, one-time people prompt, profile reassignment and archive round trip')
-  await bookAddresses(owner)
+  await bookAddresses(owner,id)
   const signedOut=await page(375)
   await signedOut.goto(base+'?book=family-1')
   await loginForm(signedOut,'local-owner',ownerPass)

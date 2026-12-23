@@ -238,6 +238,8 @@ async function main(){
     await page.getByRole('checkbox',{name:'Удалять элементы справочников'}).check()
     assert.ok(await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)))
     await click('Создать ключ')
+    await input('current-password',credentials.password)
+    await click('Подтвердить вход')
     await page.getByRole('heading',{name:'Ключ создан'}).waitFor()
     const result=await page.evaluate(async ()=>{
       const token=document.querySelector('code.api-value').textContent
