@@ -97,6 +97,21 @@ async function main(){
       await page.keyboard.press('Enter')
     }
     await page.goto(origin)
+    const client=await page.context().newCDPSession(page)
+    const manifest=await client.send('Page.getAppManifest')
+    assert.deepEqual(manifest.errors,[])
+    const {display,start_url,scope,id,icons}=JSON.parse(manifest.data)
+    assert.deepEqual([display,start_url,scope,id],['standalone','/','/','/'])
+    assert.ok(icons.some(icon=>icon.purpose==='maskable'))
+    const sizes=await page.evaluate(({url,icons})=>Promise.all(icons.map(async icon=>{
+      const img=new Image()
+      img.src=new URL(icon.src,url)
+      await img.decode()
+      return img.naturalWidth+'x'+img.naturalHeight
+    })),{url:manifest.url,icons})
+    assert.deepEqual(sizes,icons.map(icon=>icon.sizes))
+    assert.ok(sizes.includes('192x192')&&sizes.includes('512x512'))
+    console.log('OK standalone manifest and application icons from the server bundle')
     await input('code',valid)
     await input('username',credentials.login)
     await input('new-password',credentials.password)

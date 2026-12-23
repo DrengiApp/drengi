@@ -56,7 +56,12 @@ export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invi
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref('')
 export const dark=ref(true)
-watch(dark,v=>document.documentElement.dataset.theme=v?'dark':'light',{immediate:true})
+watch(dark,v=>{
+  const root=document.documentElement
+  root.dataset.theme=v?'dark':'light'
+  document.querySelector<HTMLMetaElement>('meta[name=color-scheme]')!.content=root.dataset.theme
+  document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content=getComputedStyle(root).getPropertyValue('--bar').trim()
+},{immediate:true})
 const defaults={defaultAccount:'',masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,
@@ -112,6 +117,14 @@ export const notice = ref('')
 const requested=new URLSearchParams(location.search).get('book')
 let book=requested||'personal'
 export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:id})
+function startBook(){
+  if(requested)return requested
+  try {
+    const last=localStorage.getItem('drengi:lastBook:'+account.value!.id)
+    if(last && books.value.some(b=>b.book===last))return last
+  } catch { /* Storage can be disabled. */ }
+  return books.value[0].book
+}
 export const items = computed<Record<string,Item>>(()=>Object.fromEntries((state.value?.objects||[]).map(o=>[o.id,o])))
 // Inherit visibility without changing a child's own archive flag.
 export const archivedBy=computed(()=>{
@@ -474,7 +487,7 @@ export async function bootstrap() {
     }
     if(inviteToken!==null || !books.value.length || unavailable.value)return
     if(!state.value){
-      book=requested||books.value[0].book
+      book=startBook()
       if(!requested && (book!=='personal'||books.value.length>1))
         history.replaceState(history.state,'',bookUrl(book)+location.hash)
     }
@@ -488,6 +501,9 @@ export async function bootstrap() {
     }
     if(!state.value)await legacySettings(next)
     if(id!==reloadId || !account.value || unavailable.value)return
+    if(!state.value){
+      try { localStorage.setItem('drengi:lastBook:'+account.value.id,next.book.book) } catch { /* Optional. */ }
+    }
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
     state.value=next;ratesVersion.value=next.ratesVersion;locked.value=false
   }

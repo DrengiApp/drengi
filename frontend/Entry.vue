@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,common,currencies as assets,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  now,prefs,preferred,requestKey,singular,state,today,toast,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
+  now,prefs,preferred,requestKey,singular,state,toast,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
 import Picker from './Picker.vue'
@@ -116,7 +116,9 @@ function focus(selector?:string){
 }
 onMounted(focus)
 function tick(){
-  if(dateText.value===null && !manualTime.value && chosen.value===today.value && !saving.value && !error.value) time.value=currentTime()
+  if(dateText.value!==null || manualTime.value || saving.value || error.value)return
+  const stamp=now()
+  if(chosen.value===stamp.slice(0,10))time.value=stamp.slice(11,16)
 }
 const timer=window.setInterval(tick,15000)
 onBeforeUnmount(()=>window.clearInterval(timer))

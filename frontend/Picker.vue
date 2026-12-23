@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,ref,useId} from 'vue'
+import {computed,nextTick,ref,useId,watch} from 'vue'
 import {clean,excludedFolder,icon,items,prefs,toggleFold,type Choice} from './model'
 import {treeRows,type TreeRow} from './tree'
 import Icon from './Icon.vue'
@@ -48,6 +48,12 @@ const rows=computed<TreeRow[]>(()=>{
 function scroll(){
   nextTick(()=>document.getElementById(id+'-'+current.value)?.scrollIntoView({block:'nearest'}))
 }
+// Autofocus opens the keyboard after the list has already positioned its selection.
+watch(open,(shown,_,cleanup)=>{
+  if(!shown)return
+  window.visualViewport?.addEventListener('resize',scroll)
+  cleanup(()=>window.visualViewport?.removeEventListener('resize',scroll))
+})
 function position(){
   searchFolds.value=[]
   const target=query.value?visible.value[0]?.id:model.value
@@ -117,7 +123,7 @@ function pick(row?:TreeRow, keyboard=false){
     <img v-if="icon(selected?.icon)" :src="icon(selected?.icon)" alt=""><Icon v-else-if="glyph" :name="model===excludedFolder.id?'mask':glyph" :size="17"/>
     <span>{{caption}}</span><Icon name="down" :size="15"/>
   </button>
-  <Modal v-if="open" :title="label" @close="open=false">
+  <Modal v-if="open" class="choice-modal" :title="label" @close="open=false">
     <div class="searchbox"><Icon name="search"/><input type="search" ref="input" autofocus autocomplete="off" :aria-label="'Найти · '+label"
        role="combobox" aria-expanded="true" :aria-haspopup="tree?'tree':'listbox'" :aria-controls="id" :aria-activedescendant="rows.length&&(keyboard||rows[current]?.id===model)?id+'-'+current:undefined" placeholder="Начни вводить название" v-model="text"
        @input="all=false;position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"

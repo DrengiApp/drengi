@@ -8,6 +8,53 @@ assert.equal(DRENGI_PORT,'43188')
 const base='http://127.0.0.1:43188/'
 const file=pathToFileURL(DRENGI_HOME+'/Drengi.html').href
 
+async function mobileEntry(browser,storageState){
+  const viewport={width:384,height:760}
+  const phone=await browser.newPage({storageState,viewport,hasTouch:true,isMobile:true,locale:'ru-RU',timezoneId:'Europe/Berlin'})
+  phone.setDefaultTimeout(6000)
+  await phone.clock.install({time:new Date('2026-12-22T22:59:45Z')})
+  await phone.goto(base)
+  const amount=phone.getByLabel('Сумма',{exact:true}).first()
+  await amount.tap()
+  await amount.fill('12,50')
+  await phone.setViewportSize({...viewport,height:310})
+  await phone.locator('.dock').waitFor({state:'hidden'})
+  assert.ok(await phone.evaluate(()=>['.amount-shell','.pick-row .picker','.create'].every(selector=>{
+    const {top,bottom}=document.querySelector(selector).getBoundingClientRect()
+    return top>=0 && bottom<=innerHeight
+  })))
+  const category=phone.locator('.pick-row .picker').first()
+  const label=await phone.locator('.pick-row .field>span').first().boundingBox()
+  await phone.touchscreen.tap(label.x+8,label.y+label.height/2)
+  const search=phone.getByRole('combobox')
+  assert.ok(await search.evaluate(el=>el===document.activeElement))
+  assert.ok(await phone.locator('.pick-list').evaluate(el=>el.clientHeight>=44 && el.getBoundingClientRect().bottom<=innerHeight))
+  await search.fill('Для дома')
+  await search.press('Enter')
+  await phone.setViewportSize(viewport)
+  await phone.locator('.dock').waitFor({state:'visible'})
+  await category.tap()
+  await phone.setViewportSize({...viewport,height:310})
+  await phone.locator('.dock').waitFor({state:'hidden'})
+  await phone.waitForFunction(()=>{
+    const list=document.querySelector('.pick-list')
+    return list.querySelector('[aria-selected=true]').getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom
+  })
+  await phone.setViewportSize({width:787,height:112})
+  await phone.waitForFunction(()=>{
+    const list=document.querySelector('.pick-list')
+    return list.clientHeight>=88 && list.getBoundingClientRect().bottom<=innerHeight
+  })
+  await phone.keyboard.press('Escape')
+  await phone.setViewportSize(viewport)
+  await phone.clock.fastForward(35000)
+  assert.equal(await amount.inputValue(),'12,50')
+  assert.equal(await phone.getByLabel('Дата операции',{exact:true}).inputValue(),'2026-12-22')
+  assert.equal(await phone.getByLabel('Время',{exact:true}).inputValue(),'23:59')
+  await phone.close()
+  console.log('OK touch entry, keyboard resize, picker autofocus and dismissal')
+}
+
 async function test(browser) {
   const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Berlin',viewport:{width:1440,height:900}})
   const errors=[]
@@ -42,9 +89,22 @@ async function test(browser) {
   }
   const res=await pg.goto(base)
   assert.match(res.headers()['content-security-policy'],/frame-ancestors 'none'/)
+  assert.match(res.headers()['content-security-policy'],/manifest-src 'self'/)
   assert.match(res.headers()['cache-control'],/no-store/)
+  const manifest=await ctx.request.get(await pg.locator('link[rel=manifest]').evaluate(el=>el.href))
+  assert.match(manifest.headers()['content-type'],/^application\/manifest\+json/)
+  assert.match(manifest.headers()['cache-control'],/no-store/)
+  for(const url of await pg.locator('script[src],link[rel=stylesheet]').evaluateAll(els=>els.map(e=>e.src||e.href))){
+    const asset=await ctx.request.get(url)
+    assert.match(asset.headers()['cache-control'],/immutable/)
+    assert.doesNotMatch(asset.headers()['cache-control'],/no-store/)
+  }
+  const missing=await ctx.request.get(base+'build/assets/missing-abcdefgh.js')
+  assert.match(missing.headers()['cache-control'],/no-store/)
   const call=(params,headers={})=>ctx.request.post(base+'api/catalog',{headers:{Origin:base.slice(0,-1),'X-Drengi':'1',...headers},data:params})
-  assert.equal((await call({book:'personal'})).status(),401)
+  const denied=await call({book:'personal'})
+  assert.equal(denied.status(),401)
+  assert.match(denied.headers()['cache-control'],/no-store/)
   await waitText('Вход в Дреньги')
   await pg.goto(file)
   await pg.waitForURL(base)
@@ -58,6 +118,7 @@ async function test(browser) {
     const t=await r.json()
     return t.book.movements===9&&t.objects.some(o=>o.id==='cash')&&!t.objects.some(o=>o.id==='secret')
   }),true,'Refusing to exercise writes outside synthetic fixture')
+  await mobileEntry(browser,await ctx.storageState())
   assert.equal(await pg.evaluate(()=>document.cookie),'')
   const sections=['Отчёты','Журнал операций','Выписка']
   assert.deepEqual((await pg.locator('.rail nav button').allTextContents()).slice(1,4),sections)

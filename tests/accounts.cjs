@@ -155,6 +155,9 @@ async function test(browser){
   await click(owner,'Создать и открыть')
   await bookPage(owner,'Семейный тест')
   const family=new URL(owner.url()).searchParams.get('book')
+  await owner.goto(base)
+  await bookPage(owner,'Семейный тест')
+  assert.equal(new URL(owner.url()).searchParams.get('book'),family)
   const first=await catalog(owner,family), home=context(first)
   assert.equal(first.viewer.name,'Папа')
   assert.equal(first.assets.find(a=>a.main).code,'USD')
@@ -363,6 +366,8 @@ async function test(browser){
   await owner.goto(base+'?book='+project)
   await bookPage(owner,'Тестовый проект')
   await click(owner,'Светлая тема')
+  assert.deepEqual(await owner.evaluate(()=>['color-scheme','theme-color'].map(name=>
+    document.querySelector('meta[name="'+name+'"]').content)),['light','#fff'])
   await click(owner,'Настройки')
   await click(owner,'Участники и приглашения')
   await click(owner,/^И?Из импорта 1|^И\s+Из импорта 1/)

@@ -67,7 +67,7 @@ function refreshDay(){
   refreshDeviceZone()
   const d=now().slice(0,10)
   if (today.value===d)return
-  if(day.value===today.value) day.value=d
+  if(day.value===today.value && !entry.value?.hasDraft) day.value=d
   if(asof.value===today.value) asof.value=d
   today.value=d
 }
