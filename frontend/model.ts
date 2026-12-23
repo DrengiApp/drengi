@@ -8,7 +8,7 @@ export const pages = {home:'Ввод операций',report:'Отчёты',jou
 export type Page = keyof typeof pages
 export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'sheet',report:'graph',catalog:'catalog',history:'history'}
 export type ObjKind = 'category'|'account'|'folder'|'source'|'tag'|'author'
-export type Choice = {id:string;name:string;hint?:string;icon?:string;hidden?:boolean;disabled?:boolean}
+export type Choice = {id:string;name:string;hint?:string;keywords?:string;icon?:string;hidden?:boolean;disabled?:boolean}
 export type Item = Choice & {position:number;kind:ObjKind;parent:string|null;debt:boolean;excluded:boolean;preferred:string|null;allowed:string[];through:string|null;assigned_to?:string|null}
 export type Instrument = Choice & {code:string;kind:'fiat'|'native'|'token'|'metal'|'unit';scale:number;series:string|null;archived:boolean;bank:string|null}
 export const methods={market:'Автоматически',bank:'Центральный банк',manual:'Вручную',peg:'Привязка к валюте',none:'Без оценки'}
@@ -50,8 +50,8 @@ export const account = shallowRef<User>()
 export const books = shallowRef<Overview['books']>([])
 export const local = location.protocol==='http:' && location.hostname==='127.0.0.1'
 export const setupZones = shallowRef<string[]>()
-export const currencyList=[{id:'eur',name:'€ · EUR'},{id:'usd',name:'$ · USD'},{id:'rub',name:'₽ · RUB'},
-  {id:'btc',name:'₿ · BTC'},{id:'eurmtl',name:'EURMTL'}]
+export const currencyList=[{id:'eur',name:'€',keywords:'EUR'},{id:'usd',name:'$',keywords:'USD'},{id:'rub',name:'₽',keywords:'RUB'},
+  {id:'btc',name:'₿',keywords:'BTC'},{id:'eurmtl',name:'EURMTL'}]
 export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invite')
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref('')
@@ -154,8 +154,13 @@ export const instruments=computed(()=>(state.value?.instruments||[]).map(i=>{
   const hint=[title!==name?title:'',i.archived?'Историческая':'',i.series?'':'Ручная оценка'].filter(Boolean).join(' · ')
   return {...i,name,hint}
 }))
-export const unitOptions = computed(()=>(state.value?.assets||[]).map(c=>({...c,
-  hint:[c.code!==c.name?c.code:'',unitTitle(c)].filter(Boolean).join(' · ')})))
+export const unitOptions = computed(()=>{
+  const assets=state.value?.assets||[]
+  const byName=Map.groupBy(assets,c=>c.name)
+  return assets.map(c=>({...c,
+    hint:c.code!==c.name && byName.get(c.name)!.length>1?c.code:'',
+    keywords:[c.code!==c.name?c.code:'',unitTitle(c)].filter(Boolean).join(' · ')}))
+})
 export function displayAsset(id:string){
   if(id&&!units.value[id])for(const o of state.value?.merged||[])if(o.kind==='asset'&&o.id===id)id=o.into
   return units.value[id]?id:mainAsset.value
@@ -186,7 +191,6 @@ export function path(id?:string|null): string {
 }
 
 export type Go = (page:Page,preset?:Partial<Filters>)=>void
-export const currencies = computed(()=>unitOptions.value.map(c=>({...c,name:c.name===c.code?c.code:c.name+' · '+c.code,hint:unitTitle(c)})))
 export function list(kind:ObjKind, folders=false):Choice[] {
   return (state.value?.objects||[]).filter(o=>o.kind===kind || (kind==='account'&&folders&&o.kind==='folder'))
     .map(o=>({...o,hidden:archivedBy.value.has(o.id),hint:[o.excluded?'Скрытые суммы':o.debt?'Долги':'',path(o.parent)].filter(Boolean).join(' / ')}))

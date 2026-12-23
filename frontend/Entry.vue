@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
-import {accounts,allowed,api,archivedBy,bootstrap,changes,common,currencies as assets,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
+import {accounts,allowed,api,archivedBy,bootstrap,changes,common,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
   now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
@@ -362,7 +362,7 @@ function enter(e:KeyboardEvent){
               <div class="flex">
                 <input class="amount-input" v-model="p.n" :aria-label="i?'Сумма позиции '+(i+1):'Сумма'" inputmode="decimal" placeholder="0,00" maxlength="100" required @keydown="amountKey">
                 <button v-if="!split && !d.convert" class="iconbtn" title="Калькулятор" aria-label="Калькулятор" type="button" @click="calc=!calc"><Icon name="cal" :size="19"/></button>
-                <Picker v-model="p.asset" label="Валюта" :options="assets" :preferred="[mainAsset,preferred(p.account)]" @pick="p.manual=true" small/>
+                <Picker v-model="p.asset" label="Валюта" :options="unitOptions" :preferred="[mainAsset,preferred(p.account)]" @pick="p.manual=true" small/>
               </div>
             </div>
             <template v-if="d.convert">
@@ -371,7 +371,7 @@ function enter(e:KeyboardEvent){
                 <span class="caption">{{mode==='exchange'?'Купили':'Зачислить'}}</span>
                 <div class="flex">
                   <input class="amount-input received" aria-label="Сумма зачисления" v-model="d.received" inputmode="decimal" required placeholder="0,00" maxlength="100">
-                  <Picker v-model="d.second" label="Валюта зачисления" :options="assets" small/>
+                  <Picker v-model="d.second" label="Валюта зачисления" :options="unitOptions" small/>
                 </div>
               </div>
             </template>
@@ -426,7 +426,7 @@ function enter(e:KeyboardEvent){
         <div v-if="d.hasFee" class="fee">
           <div class="flex">
             <input type="text" inputmode="decimal" required v-model="d.commission.n" maxlength="100" placeholder="Сумма комиссии" aria-label="Комиссия">
-            <Picker :model-value="fee.asset" @pick="d.commission.asset=$event" :options="assets" label="Валюта комиссии" small
+            <Picker :model-value="fee.asset" @pick="d.commission.asset=$event" :options="unitOptions" label="Валюта комиссии" small
               :preferred="[mainAsset,first.asset,d.convert?d.second:'',preferred(fee.account)]"/>
           </div>
           <div class="pick-row">

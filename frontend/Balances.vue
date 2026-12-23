@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import {archivedBy,asof,cutLabel,day,today,formatDay,monthStart,clean,icon,path,prefs,state,toggleFold,units,
-  currencies,displayAsset,type Go,type Item,type MoneyRow} from './model'
+  unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {convert,sums} from './money'
 import Money from './Money.vue'
@@ -116,7 +116,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
         <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
         <div class="valuation between wrap">
           <label class="inline"><input type="checkbox" v-model="prefs.balanceConvert">Пересчитать в валюту</label>
-          <Picker :model-value="balanceUnit" @pick="prefs.balanceUnit=$event" :options="currencies" label="Валюта остатков" :disabled="!prefs.balanceConvert" small/>
+          <Picker :model-value="balanceUnit" @pick="prefs.balanceUnit=$event" :options="unitOptions" label="Валюта остатков" :disabled="!prefs.balanceConvert" small/>
         </div>
       </div>
       <div class="flex wrap" v-if="asof!==today || day!==asof">

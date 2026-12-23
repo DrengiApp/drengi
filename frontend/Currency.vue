@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {zone,api,bootstrap,changes,currencies,iso,methods,quoteSource,requestKey,ruleText,state,toast,today,units,type RatePreview,type Rule} from './model'
+import {zone,api,bootstrap,changes,iso,methods,quoteSource,requestKey,ruleText,state,toast,today,unitOptions,units,type RatePreview,type Rule} from './model'
 import {useData} from './useData'
 import {ratio} from './money'
 import Modal from './Modal.vue'
@@ -13,7 +13,7 @@ const emit=defineEmits<{close:[]}>()
 const original=units.value[p.asset]
 const item=state.value?.instruments.find(i=>i.id===original.instrument)
 const euro=item?.id==='iso:EUR'
-const others=computed(()=>currencies.value.filter(a=>a.id!==p.asset))
+const others=computed(()=>unitOptions.value.filter(a=>a.id!==p.asset))
 const name=ref(original.name),code=ref(original.code),scale=ref(original.scale)
 const crypto=ref(original.crypto),main=ref(original.main),hidden=ref(!!original.hidden)
 const day=ref(p.day||today.value),price=ref(''),remove=ref(false)

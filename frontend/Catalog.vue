@@ -36,7 +36,7 @@ const unchanged=computed(()=>editing.value && name.value===editing.value.name &&
   && picture.value===(editing.value.icon||'') && hidden.value===!!editing.value.hidden)
 const q=computed(()=>clean(search.value))
 const candidates=computed<Choice[]>(()=>tab.value==='asset'
-  ?unitOptions.value.map(a=>({...a,hint:[a.hint,assetKind(a),'знаков — '+a.scale].filter(Boolean).join(' · ')}))
+  ?unitOptions.value.map(a=>({...a,hint:[a.keywords,assetKind(a),'знаков — '+a.scale].filter(Boolean).join(' · ')}))
   :list(tab.value,tab.value==='account'))
 const matches=(o:Choice)=>clean(o.name+' '+(o.hint||'')).includes(q.value)
 const hiddenCount=computed(()=>candidates.value.filter(o=>o.hidden&&matches(o)).length)

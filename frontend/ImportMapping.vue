@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {clean,currencies,list,type Choice,type ImportChoice,type ImportField,type ImportItem} from './model'
+import {clean,list,unitOptions,type Choice,type ImportChoice,type ImportField,type ImportItem} from './model'
 import Picker from './Picker.vue'
 import Pager from './Pager.vue'
 
@@ -21,7 +21,7 @@ const block=computed(()=>visible.value.slice(offset.value,offset.value+60))
 const options=computed<Choice[]>(()=>[
   {id:'@new',name:'Создать',hint:'Добавится при импорте выбранных операций'},
   {id:'@skip',name:kind.value==='tag'?'Без тега':'Пропустить',hint:kind.value==='tag'?'Операции останутся':'Исключить операцию целиком'},
-  ...kind.value==='asset'?currencies.value:list(kind.value).map(({id,name,hint,hidden,icon})=>({id,name,hint,hidden,icon}))
+  ...kind.value==='asset'?unitOptions.value:list(kind.value).map(({id,name,hint,hidden,icon})=>({id,name,hint,hidden,icon}))
 ])
 const matched=computed(()=>p.items.filter(i=>!target(i).startsWith('@')).length)
 const added=computed(()=>p.items.filter(i=>target(i)==='@new').length)

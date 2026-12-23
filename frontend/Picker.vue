@@ -15,7 +15,8 @@ const selected=computed(()=>p.options.find(o=>o.id===model.value))
 const caption=computed(()=>selected.value?.name||p.empty||p.placeholder||'Выбрать')
 const id=useId(), open=ref(false), text=ref(''), current=ref(0), all=ref(false)
 const query=computed(()=>clean(text.value))
-const matches=computed(()=>query.value?p.options.filter(o=>clean(o.name+' '+(o.hint||'')).includes(query.value)):p.options)
+const terms=(o:Choice)=>o.keywords||o.hint||''
+const matches=computed(()=>query.value?p.options.filter(o=>clean(o.name+' '+terms(o)).includes(query.value)):p.options)
 const hidden=(o:Choice)=>o.hidden&&!p.showAll&&!selection.value?.includes(o.id)
 const hiddenCount=computed(()=>matches.value.filter(hidden).length)
 const keyboard=ref(false)
@@ -29,7 +30,7 @@ const visible=computed(()=>{
     const score=(o:Choice)=>{
       const names=clean(o.name).split(' · ')
       if(names.includes(search))return 3
-      if(o.hint && clean(o.hint).split(' · ').includes(search))return 2
+      if(clean(terms(o)).split(' · ').includes(search))return 2
       return names.some(t=>t.startsWith(search))?1:0
     }
     rest.sort((a,b)=>score(b)-score(a))
@@ -126,7 +127,7 @@ function pick(row?:TreeRow, keyboard=false){
 </script>
 <template>
   <button type="button" ref="trigger" class="picker" :class="{small,placeholder:!selected}" :disabled="disabled"
-    :aria-label="label+' · '+caption" aria-haspopup="dialog" :title="selected?.hint?label+' · '+selected.hint:label"
+    :aria-label="label+' · '+caption" :aria-description="selected?.keywords||undefined" aria-haspopup="dialog" :title="selected?.hint?label+' · '+selected.hint:label"
     @click="start()" @keydown="type" @blur="accepted=false">
     <img v-if="icon(selected?.icon)" :src="icon(selected?.icon)" alt=""><Icon v-else-if="glyph" :name="model===excludedFolder.id?'mask':glyph" :size="17"/>
     <span>{{caption}}</span><Icon name="down" :size="15"/>
@@ -138,7 +139,7 @@ function pick(row?:TreeRow, keyboard=false){
        @keydown.enter.stop.prevent="!$event.isComposing && pick(rows[current],true)"/></div>
     <div class="pick-list" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
       <button v-for="(r,i) of rows" type="button" :key="r.id" :id="id+'-'+i" :class="{cursor:keyboard&&i===current}" :disabled="r.disabled"
-        :aria-selected="r.group?undefined:chosen.includes(r.id)" :role="tree?'treeitem':'option'" tabindex="-1" @mousedown.prevent @click="pick(r)"
+        :aria-selected="r.group?undefined:chosen.includes(r.id)" :aria-description="r.keywords||undefined" :role="tree?'treeitem':'option'" tabindex="-1" @mousedown.prevent @click="pick(r)"
         :aria-level="tree?(r.guides?.length||0)+1:undefined" :aria-expanded="r.branch?!r.folded:undefined">
         <template v-if="tree">
           <span v-if="r.guides?.length" class="twigs" aria-hidden="true"><i v-for="g of r.guides" :key="g.id" :class="{trunk:g.trunk}"></i></span>

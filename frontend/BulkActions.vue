@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef} from 'vue'
-import {api,archivedBy,bootstrap,changes,currencies,cutLabel,Failure,iso,items,kinds,label,list,path,requestKey,singular,toast,today,units,
+import {api,archivedBy,bootstrap,changes,cutLabel,Failure,iso,items,kinds,label,list,path,requestKey,singular,toast,today,unitOptions,units,
   type Asset,type BulkPlan,type Filters,type Item,type Kind,type Line,type ObjKind} from './model'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -48,7 +48,7 @@ function title(o?:Item|Asset){
 }
 const options=computed(()=>{
   const from=source.value
-  if(kind.value==='asset')return currencies.value.filter(c=>!from||('code' in from&&c.id!==from.id&&
+  if(kind.value==='asset')return unitOptions.value.filter(c=>!from||('code' in from&&c.id!==from.id&&
     c.crypto===from.crypto&&(!c.instrument||!from.instrument||c.instrument===from.instrument)))
   return list(kind.value).filter(row=>{
     if(!from||!('kind' in from))return true

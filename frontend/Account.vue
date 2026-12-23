@@ -132,7 +132,7 @@ async function submit(){
             <input type="checkbox" v-model="allowed" :value="k">{{name}}
           </label>
           <label class="inline" v-for="u of currencies" :key="u.id">
-            <input type="checkbox" v-model="allowed" :value="u.id">{{u.code}} <small>{{u.hint?u.name:''}}</small>
+            <input type="checkbox" v-model="allowed" :value="u.id" :aria-description="u.keywords||undefined">{{u.name}} <small v-if="u.hint">{{u.hint}}</small>
           </label>
         </div>
         <label class="inline muted micro" v-if="unitOptions.some(u=>u.hidden)"><input type="checkbox" v-model="showHidden">Показать скрытые</label>

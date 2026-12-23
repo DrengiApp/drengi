@@ -1,11 +1,11 @@
 import {computed,ref,type Ref} from 'vue'
-import {api,bootstrap,canNest,changes,currencies,items,parentKind,parentsFor,requestKey,state,toast} from './model'
+import {api,bootstrap,canNest,changes,items,parentKind,parentsFor,requestKey,state,toast,unitOptions} from './model'
 
 type Drop={id:string;edge:'inside'|'before'|'after';parent:string|null}
 
 // A move describes a single gap in the tree. Hidden siblings keep their relative order.
 export function useOrder(reveal:(id:string)=>void,assetTab:()=>boolean,archive:Ref<boolean>){
-  const assets=computed(()=>currencies.value.filter(c=>!c.main).map(c=>({...c,kind:'asset' as const,parent:null})))
+  const assets=computed(()=>unitOptions.value.filter(c=>!c.main).map(c=>({...c,kind:'asset' as const,parent:null})))
   const find=(id:string)=>assetTab()?assets.value.find(c=>c.id===id):items.value[id]
   const source=ref<ReturnType<typeof find>>(), dragging=ref(false), drop=ref<Drop>()
   const parent=ref(''), before=ref(''), busy=ref(false), error=ref('')
@@ -18,7 +18,7 @@ export function useOrder(reveal:(id:string)=>void,assetTab:()=>boolean,archive:R
     return archive.value?rows:rows.filter(o=>!o.hidden||o.id===item.id)
   }
   const neighbors=computed(()=>source.value?siblings(parent.value||null).filter(o=>o.id!==source.value!.id)
-    .map(({id,name,icon,hidden,hint})=>({id,name,icon,hidden,hint})):[])
+    .map(({id,name,icon,hidden,hint,keywords})=>({id,name,icon,hidden,hint,keywords})):[])
   function start(id:string,event?:DragEvent){
     const item=find(id)
     if(busy.value||!item||(event&&!(event.currentTarget as HTMLElement).draggable))return
