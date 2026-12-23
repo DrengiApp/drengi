@@ -37,9 +37,9 @@ export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;in
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
-export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
+export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean}
 type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
-export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null}
+export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
@@ -330,6 +330,7 @@ export type ArchivePreview = {format:string;before:Counts;after:Counts;warnings:
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   session:Overview; signIn:Overview; credentials:Overview; theme:{ok:boolean}
+  otpSetup:{qr:string;secret:string}; otpEnable:Overview; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
   people:{people:Person[];invitations:Invitation[]}; peopleTotals:{totals:Record<string,number>}
   invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
@@ -362,6 +363,8 @@ export function lock(){
 sync.onmessage=({data})=>{
   if(data==='logout' || (data?.identity && account.value && data.identity!==account.value.id))lock()
   else if(data?.theme && account.value)dark.value=data.theme==='dark'
+  else if(account.value && data?.identity===account.value.id && typeof data.otp==='boolean' && account.value.otp!==data.otp)
+    account.value={...account.value,otp:data.otp}
   else if(data?.replaced===book && state.value && data.generation===state.value.book.generation) replaced.value=true
   else if(state.value && data?.book===book){
     if(data.action==='catalog') void bootstrap().then(()=>changes.value++)
@@ -375,7 +378,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const write=catalog||action==='save'||action==='void'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
-  const global=['session','credentials','signIn','register','setup','theme','createBook','inviteInfo','join','logout'].includes(action)
+  const global=['session','credentials','otpSetup','otpEnable','otpDisable','signIn','register','setup','theme','createBook','inviteInfo','join','logout'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData
   if(data instanceof FormData){
@@ -449,7 +452,7 @@ export function useSession(info:Overview){
   books.value=info.books
   locked.value=false
   dark.value=info.user.theme!=='light'
-  sync.postMessage({identity:info.user.id})
+  sync.postMessage({identity:info.user.id,otp:info.user.otp})
 }
 export async function setTheme(value:boolean){
   const previous=dark.value

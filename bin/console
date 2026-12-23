@@ -22,6 +22,20 @@ $factory = DependencyFactory::fromConnection($config, new ExistingConnection($db
 $app = new Application('Drengi', trim(file_get_contents(dirname(__DIR__).'/VERSION')));
 $app->addCommand(new MigrateCommand($factory));
 $app->addCommand(new Drengi\RateCommand($db));
+$app->addCommand((new Command('reset-2fa'))->addArgument('login',InputArgument::REQUIRED)
+    ->setDescription('Отключить одноразовые коды аккаунта и завершить все его сеансы.')
+    ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
+        $login = mb_strtolower(trim($input->getArgument('login')));
+        $db->transactional(static function () use ($db,$login) {
+            $user = $db->fetchAssociative('SELECT id,otp_secret IS NOT NULL AS enabled FROM app_users
+                WHERE login=? AND NOT service FOR UPDATE',[$login]);
+            Drengi\Problem::check((bool)$user,'Аккаунт с таким логином не найден.');
+            Drengi\Problem::check($user['enabled'],'Одноразовые коды уже отключены.');
+            Drengi\TwoFactor::reset($db,$user['id']);
+        });
+        $output->writeln('Одноразовые коды отключены. Все сеансы аккаунта завершены.');
+        return Command::SUCCESS;
+    }));
 $app->addCommand((new Command('server'))->addArgument('action',InputArgument::REQUIRED)
     ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
         $output->writeln((new Drengi\Installation($db))->console($input->getArgument('action')));

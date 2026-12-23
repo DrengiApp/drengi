@@ -124,6 +124,9 @@ case "${1:-}" in
     start ;;
   start) start ;;
   stop) compose --profile prices stop ;;
+  reset-2fa)
+    [[ $# == 2 ]] || { echo 'bin/drengi [sandbox] reset-2fa ЛОГИН' >&2; exit 2; }
+    admin php bin/console reset-2fa -- "$2" ;;
   rates)
     shift
     compose run -T --rm --no-deps rates php bin/console rates "$@" ;;
@@ -153,6 +156,6 @@ case "${1:-}" in
       node tests/accounts.cjs
     fi ;;
   *) echo 'bin/drengi version | bundle
-bin/drengi server install https://домен [порт] | start | stop | check | code | backup | update
-bin/drengi [sandbox] setup | start | open | rates [--full] | backup | stop | update | test [ui|accounts]' >&2; exit 2 ;;
+bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | backup | update
+bin/drengi [sandbox] setup | start | open | rates [--full] | reset-2fa ЛОГИН | backup | stop | update | test [ui|accounts]' >&2; exit 2 ;;
 esac

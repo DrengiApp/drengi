@@ -187,7 +187,7 @@ bootstrap()
     </Modal>
     <People v-if="people" :go="go" @close="people=false"/>
     <Modal v-if="logout" title="Закрыть доступ?" @close="logout=false">
-      <p>Сеанс завершится во всех вкладках этого браузера. Для повторного входа {{local&&!account?.login?'открой личный файл Drengi.html.':'используй логин и пароль.'}}</p>
+      <p>Сеанс завершится во всех вкладках этого браузера. Для повторного входа {{account?.otp?'введи логин, пароль и одноразовый код.':local&&!account?.login?'открой личный файл Drengi.html.':'используй логин и пароль.'}}</p>
       <p class="warn" v-if="problem">{{problem}}</p>
       <div class="flex wrap"><button class="soft" @click="logout=false">Остаться</button><button class="primary" @click="exit">Закрыть доступ</button></div>
     </Modal>

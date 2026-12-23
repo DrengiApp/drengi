@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, R
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append','createServiceAccount','createApiKey','revokeApiKey'];
+        'preferences','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','append','createServiceAccount','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -98,9 +98,12 @@ final class Api
         }
         $db = Database::open();
         $accounts = new Accounts($db,$this->digest($request));
-        $id = $db->fetchOne('SELECT id FROM app_users WHERE launcher');
-        if (!$id) return new Response('',403);
-        $accounts->start($id);
+        $launcher = $db->transactional(function () use ($db,$accounts) {
+            $user = $db->fetchAssociative('SELECT id,otp_secret IS NOT NULL AS otp FROM app_users WHERE launcher FOR SHARE');
+            if ($user && !$user['otp']) $accounts->start($user['id']);
+            return $user;
+        });
+        if (!$launcher) return new Response('',403);
         return $accounts->cookie(new RedirectResponse('/',303),$this->cookie());
     }
 
@@ -156,8 +159,17 @@ final class Api
                 }
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            if (in_array($action,['credentials','theme','join','createBook','logout'],true)) {
+            $otp = in_array($action,['otpSetup','otpEnable','otpDisable'],true);
+            if ($otp || in_array($action,['credentials','theme','join','createBook','logout','resetMemberOtp'],true)) {
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
+            }
+            if ($otp || $action==='resetMemberOtp') {
+                Problem::check($user['login']!==null,'Сначала задай логин и пароль в настройках аккаунта.',403);
+                $accounts->limit($user);
+                if ($otp) {
+                    $out = $db->transactional(fn()=>$accounts->changeOtp($action,$p));
+                    return $accounts->cookie(new JsonResponse($out),$this->cookie());
+                }
             }
             if ($action==='credentials') {
                 if ($user['login']!==null) $accounts->limit($user);
@@ -179,7 +191,7 @@ final class Api
             $book = $p['book']??null;
             Problem::check(is_string($book) && $book!=='' && strlen($book)<=128 && !str_contains($book,"\0"),'Недоступный бюджет.',403);
             $out = Database::inBook($db,$book,
-                fn() => $this->execute($db,$budgets,$action,$p,$request), in_array($action,self::WRITE,true));
+                fn() => $this->execute($db,$budgets,$accounts,$action,$p,$request), in_array($action,self::WRITE,true));
             if ($out instanceof Response) return $out;
             if ($action==='export' || $action==='convert') {
                 return new Response($out,200,['Content-Type'=>'application/zip',
@@ -196,7 +208,7 @@ final class Api
         }
     }
 
-    private function execute(Connection $db, Budgets $budgets, string $action, array $p, Request $request): array|string|Response
+    private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|string|Response
     {
         $viewer = $budgets->viewer($p);
         $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable'],true);
@@ -208,7 +220,7 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','renameBook','export','import','convert'],true)
+        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','export','import','convert'],true)
             || ($action==='settings' && array_key_exists('feeCategory',$p))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
@@ -236,6 +248,7 @@ final class Api
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin']),
+            'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),
             'peopleTotals' => $budgets->peopleTotals(),
             'createServiceAccount' => $budgets->createServiceAccount($p),
             'apiKeys' => (new ApiKeys($db))->listing($p['owner']??$viewer['member'],$viewer) + [

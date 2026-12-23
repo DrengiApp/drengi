@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,bookUrl,inviteToken,useSession,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,inviteToken,useSession,type InviteInfo} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
+import OtpField from './OtpField.vue'
 
 const p=defineProps<{mode:'signIn'|'register'|'credentials'|'setup';invite?:InviteInfo}>()
 const emit=defineEmits<{done:[];busy:[value:boolean];prepare:[data:{login:string;password:string}]}>()
@@ -12,6 +13,7 @@ const current=editing&&!!account.value?.login
 const login=ref(editing?account.value?.login||'':'')
 const password=ref(''), previous=ref(''), profile=ref(p.invite?.profile||'')
 const visible=ref(false), busy=ref(false), error=ref('')
+const challenge=ref(false),otp=ref('')
 const newPassword=editing||signup||p.mode==='setup'
 const field=newPassword?'new-password':'current-password'
 const loginPattern='[\\p{L}\\p{N}][\\p{L}\\p{N}._\\-]{0,63}'
@@ -33,11 +35,17 @@ async function submit(){
       const result=await api('register',{...data,token:inviteToken,profile:profile.value})
       location.replace(bookUrl(result.book))
     }else{
-      useSession(editing?await api('credentials',{...data,currentPassword:previous.value}):await api('signIn',data))
-      password.value=previous.value=''
+      useSession(editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):
+        await api('signIn',{...data,otp:otp.value||undefined}))
+      password.value=previous.value=otp.value=''
       emit('done')
     }
-  }catch(e){error.value=(e as Error).message}
+  }catch(e){
+    otp.value=''
+    if(p.mode==='signIn' && e instanceof Failure && e.extras.step==='otp'){
+      challenge.value=true;visible.value=false
+    }else error.value=(e as Error).message
+  }
   finally{busy.value=false;emit('busy',false)}
 }
 </script>
@@ -48,7 +56,8 @@ async function submit(){
       <label for="join-name">Имя в этом бюджете</label>
       <input id="join-name" name="profile" v-model="profile" autocomplete="nickname" required maxlength="80">
     </div>
-    <div class="field">
+    <p v-if="challenge">Введи код из приложения для входа в аккаунт <strong>{{login}}</strong>.</p>
+    <div v-else class="field">
       <label for="username">Логин</label>
       <small v-if="newPassword" id="login-help">Начни с буквы или цифры. Дальше можно добавить точку, дефис и подчёркивание.</small>
       <input type="text" id="username" name="username" v-model="login" required autocomplete="username" autocapitalize="none"
@@ -61,7 +70,7 @@ async function submit(){
         :aria-invalid="longPrevious||undefined" :aria-describedby="longPrevious?'current-error':undefined">
       <small v-if="longPrevious" id="current-error" class="warn" role="alert">{{limitMessage}}</small>
     </div>
-    <div class="field">
+    <div v-if="!challenge" class="field">
       <label :for="field">{{editing?'Новый пароль':'Пароль'}}</label>
       <small v-if="newPassword" id="pass-help">Минимум 15 символов. Можно использовать фразу с пробелами.</small>
       <div class="password-field">
@@ -75,10 +84,13 @@ async function submit(){
       </div>
       <small v-if="longPassword" id="pass-error" class="warn" role="alert">{{limitMessage}}</small>
     </div>
+    <OtpField v-if="challenge || (editing && account?.otp)" v-model="otp" :focus="challenge"/>
+    <small v-if="challenge">Если нет доступа к приложению, обратись к администратору бюджета или установки.</small>
     <small v-if="editing">После сохранения остальные сеансы этого аккаунта завершатся.</small>
     <Notice :error="error"/>
     <button type="submit" class="primary" :disabled="busy||longPassword||longPrevious">
       {{busy?'Подожди…':mode==='setup'?'Настроить бюджет':signup?'Создать аккаунт и присоединиться':editing?'Сохранить логин и пароль':'Войти'}}
     </button>
+    <button v-if="challenge" type="button" class="link" :disabled="busy" @click="challenge=false;otp=password=error=''">Вернуться к логину и паролю</button>
   </form>
 </template>

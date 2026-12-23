@@ -11,19 +11,19 @@ import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import People from './People.vue'
 import Picker from './Picker.vue'
+import TwoFactor from './TwoFactor.vue'
 
 defineProps<{go:Go}>()
 const emit=defineEmits<{close:[]}>()
-const titles={menu:'Настройки',account:'Логин и пароль',profile:'Мой профиль',preferences:'Предпочтения',
+const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт'}
 type Screen=keyof typeof titles
-const screen=ref<Screen>(state.value?'menu':'account'), last=ref<Screen>()
+const screen=ref<Screen>('menu'), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
 const name=ref(''),bookLogin=ref(''),category=ref('')
 let previous='',previousLogin:string|null=null,initialLogin='',previousFee:string|null=null,request=requestKey()
 function back(){
-  if(!state.value){emit('close');return}
   last.value=screen.value
   screen.value='menu'
   error.value=''
@@ -58,15 +58,19 @@ async function save(){
 <template>
   <People v-if="screen==='profile'||screen==='people'" :self="screen==='profile'" :go="go" :back="back" @close="emit('close')"/>
   <Archive v-else-if="screen==='archive'" :to-settings="back" @close="emit('close')"/>
-  <Modal v-else :key="screen" :class="{'settings-menu':screen==='menu'}" :title="titles[screen]" :back="screen!=='menu' && state?back:undefined" :busy="busy" @close="emit('close')">
-    <template v-if="screen==='menu' && state">
+  <Modal v-else :key="screen" :class="{'settings-menu':screen==='menu'}" :title="titles[screen]" :back="screen!=='menu'?back:undefined" :busy="busy" @close="emit('close')">
+    <template v-if="screen==='menu'">
       <section class="settings-group">
         <h3>Мой аккаунт</h3>
         <button :autofocus="last==='account'" @click="screen='account'">
           <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><Icon name="next" :size="16"/>
         </button>
+        <button :aria-label="titles.otp" aria-describedby="otp-status" :autofocus="last==='otp'" @click="screen='otp'">
+          <Icon name="shield"/><span>{{titles.otp}}</span>
+          <small id="otp-status" :class="{mint:account?.otp}">{{account?.otp?'Включены':'Выключены'}}</small><Icon name="next" :size="16"/>
+        </button>
       </section>
-      <section class="settings-group">
+      <section v-if="state" class="settings-group">
         <h3>Я в бюджете «{{state.book.name}}»</h3>
         <button :autofocus="last==='profile'" @click="screen='profile'">
           <img v-if="state.viewer.icon" class="avatar" width="20" height="20" :src="icon(state.viewer.icon)" alt="">
@@ -79,7 +83,7 @@ async function save(){
           <Icon name="key"/><span>API-ключи</span><Icon name="next" :size="16"/>
         </button>
       </section>
-      <section class="settings-group">
+      <section v-if="state" class="settings-group">
         <h3>{{admin?'Управление бюджетом':'Бюджет'}}</h3>
         <button v-if="admin" :aria-label="titles.properties" aria-describedby="properties-hint" :autofocus="last==='properties'" @click="properties">
           <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, логин и категория комиссии</small></span><Icon name="next" :size="16"/>
@@ -98,9 +102,10 @@ async function save(){
     </template>
     <template v-else-if="screen==='account'">
       <small>Один вход для всех твоих бюджетов.</small>
-      <small v-if="local && account?.launcher">Твой личный файл Drengi.html продолжит открывать этот аккаунт. Не пересылай файл.</small>
+      <small v-if="local && account?.launcher && !account.otp">Твой личный файл Drengi.html продолжит открывать этот аккаунт. Не пересылай файл.</small>
       <Credentials mode="credentials" @busy="busy=$event" @done="back();toast('Логин и пароль сохранены')"/>
     </template>
+    <TwoFactor v-else-if="screen==='otp'" v-model:busy="busy" @done="back" @credentials="screen='account'"/>
     <ApiKeys v-else-if="screen==='keys'"/>
     <template v-else-if="screen==='preferences'">
       <MemberZone v-model:busy="busy"/>

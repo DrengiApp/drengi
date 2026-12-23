@@ -102,7 +102,8 @@ final readonly class Budgets
 
     public function people(bool $admin): array
     {
-        $people = $this->db->fetchAllAssociative("SELECT * FROM book_people
+        $reset = $admin ? ',EXISTS(SELECT FROM resettable_otp WHERE member=book_people.id) AS "canResetOtp"' : '';
+        $people = $this->db->fetchAllAssociative("SELECT *$reset FROM book_people
             ORDER BY admin DESC,active DESC,linked DESC,lower(name),id");
         $invitations = $admin ? $this->db->fetchAllAssociative("SELECT i.id,i.target,coalesce(p.name,i.suggested_name) AS name,
             extract(epoch FROM i.expires)::bigint AS expires FROM book_invitations i LEFT JOIN book_people p ON i.target=p.id
@@ -149,6 +150,8 @@ final readonly class Budgets
             $invitation = $this->invitation($p);
             Problem::check(!$register || !$invitation['returning_member'],'Войди в прежний аккаунт этого участника.',409);
             if ($register) $accounts->credentials($p,null);
+            // Reactivating a former membership must take the same lock as inserting a new user_id.
+            else $this->db->fetchOne('SELECT 1 FROM app_users WHERE id=? FOR KEY SHARE',[$p['identity']]);
             $accounts->current($register ? [] : $p);
             $name = $invitation['target']!==null || $invitation['returning_member'] ? $invitation['profile']
                 : self::name($p['profile']??$invitation['profile']);
@@ -234,6 +237,21 @@ final readonly class Budgets
             INSERT INTO public.history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint)
             VALUES(current_setting('drengi.book'),?,'assign',?,?,'',?,?,gen_random_uuid(),'')
             SQL,[$op,$viewer['name'],$viewer['member'],$describe($ghost['assigned_name']),$describe($name)]);
+        return ['ok'=>true];
+    }
+
+    public function resetMemberOtp(array $p, Accounts $accounts): array
+    {
+        $target = $p['target']??null;
+        Problem::check(is_string($target) && is_string($p['previous']??null));
+        $accounts->confirm($p);
+        $id = $this->db->fetchOne('SELECT u.id FROM app_users u JOIN resettable_otp r ON r.user_id=u.id
+            WHERE r.member=? FOR UPDATE OF u',[$target]);
+        // Take a fresh snapshot after waiting for any concurrent invitation or budget creation.
+        Problem::check($id && $this->db->fetchOne('SELECT 1 FROM resettable_otp r JOIN book_people p ON p.id=r.member
+            WHERE r.user_id=? AND r.member=? AND p.name=?',[$id,$target,$p['previous']]),
+            'Сброс недоступен. Обнови список или обратись к администратору установки.',403);
+        TwoFactor::reset($this->db,$id);
         return ['ok'=>true];
     }
 

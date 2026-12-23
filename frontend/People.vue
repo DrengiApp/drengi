@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
-import {api,bootstrap,changes,icon,state,toast,type Go,type Invitation as Pending,type Person} from './model'
+import {api,bootstrap,changes,icon,notice,state,toast,type Go,type Invitation as Pending,type Person} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Icon from './Icon.vue'
@@ -9,6 +9,7 @@ import Invitation from './Invitation.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import Picker from './Picker.vue'
+import TwoFactor from './TwoFactor.vue'
 
 const p=defineProps<{go:Go;self?:boolean;back?:()=>void}>()
 const emit=defineEmits<{close:[]}>()
@@ -20,7 +21,7 @@ function total(person:Person){
   if(totals)return Object.hasOwn(totals,person.id)?totals[person.id]:0
 }
 const selected=ref<Person>(), inviting=ref(false), target=ref<Person>()
-const creatingService=ref(false), serviceName=ref('')
+const creatingService=ref(false), serviceName=ref(''), resetting=ref(false)
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
 const listError=ref(''), loading=ref(true)
 const mine=computed(()=>selected.value?.id===viewer.value.member)
@@ -49,7 +50,7 @@ const action=computed(()=>confirm.value==='admin'?'Сделать админис
   mine.value?'Покинуть бюджет':'Закрыть доступ к бюджету')
 function edit(person:Person){
   selected.value=person;name.value=person.name;avatar.value=person.icon||''
-  confirm.value=undefined;assignment.value=undefined;error.value=''
+  confirm.value=undefined;assignment.value=undefined;error.value='';resetting.value=false
 }
 function close(){
   selected.value=undefined
@@ -133,6 +134,7 @@ function entries(person:Person){
       <button class="primary" @click="invite()"><Icon name="add"/>Пригласить участника</button>
       <button class="soft" @click="serviceName='';error='';creatingService=true"><Icon name="key"/>Создать сервисный аккаунт</button>
     </template>
+    <small v-if="notice" role="status" class="mint">{{notice}}</small>
     <Notice :error="listError||countError"/>
     <small v-if="loading" role="status">Загружаю участников…</small>
     <template v-if="pending.length && viewer.admin">
@@ -173,7 +175,9 @@ function entries(person:Person){
   </Modal>
   <Modal v-if="selected" :back="self?back:undefined" :key="selected.id" :title="mine?'Мой профиль':selected.name" :busy="busy" @close="close">
     <small>{{state?.book.name}} · {{status(selected)}}</small>
-    <template v-if="assignment!==undefined && viewer.admin">
+    <TwoFactor v-if="resetting && viewer.admin" :person="selected" v-model:busy="busy" @cancel="resetting=false"
+      @done="close();refresh();toast('Одноразовые коды участника отключены')"/>
+    <template v-else-if="assignment!==undefined && viewer.admin">
       <h3 ref="assignmentTitle" tabindex="-1">{{assignment?'Привязать профиль?':'Отвязать профиль?'}}</h3>
       <p v-if="assignment">В операциях профиля «{{selected.name}}» будут видны имя и аватар участника «{{assignment.name}}».</p>
       <p v-else>Вместо имени и аватара участника «{{assignedName(selected)}}» в операциях снова будет виден профиль «{{selected.name}}».</p>
@@ -246,6 +250,9 @@ function entries(person:Person){
       </template>
       <template v-if="selected.active">
         <ApiKeys v-if="editable&&!self" :person="selected"/>
+        <button v-if="viewer.admin && selected.canResetOtp" class="soft" :disabled="busy||dirty" @click="resetting=true;error=''">
+          <Icon name="shield"/>Сбросить одноразовые коды
+        </button>
         <button v-if="viewer.admin&&!onlyAdmin&&!selected.service" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
           {{selected.admin?'Снять права администратора':'Сделать администратором'}}
         </button>
