@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,common,currencies as assets,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  now,prefs,preferred,requestKey,singular,state,toast,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
+  now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
 import Picker from './Picker.vue'
@@ -17,10 +17,11 @@ const openedZone=zone.value
 const mode=origin?ref<Kind>(kindOf(origin.lines) as Kind):entryKind
 const date=ref(editing?origin!.lines[0].when.slice(0,10):day.value)
 const chosen=computed({get:()=>origin?date.value:day.value,set:(d:string)=>{if(origin)date.value=d;else day.value=d}})
-const currentTime=()=>now().slice(11,16)
+const currentTime=ref(now().slice(11,16))
 const clockTime=(stamp:string)=>stamp.slice(11,stamp.slice(17,19)==='00'?16:19)
-const time=ref(editing?clockTime(origin!.lines[0].when):currentTime())
+const time=ref(editing?clockTime(origin!.lines[0].when):currentTime.value)
 const fullTime=computed(()=>time.value.length===5?time.value+':00':time.value)
+const offTime=computed(()=>fullTime.value!==currentTime.value+':00')
 const dateText=ref<string|null>(null), dateInput=ref<HTMLInputElement>(), dateError=ref('')
 const dateErrorId=useId()
 const dateAction=computed(()=>dateText.value===null?'Ввести дату и время текстом':'Применить дату и время')
@@ -61,7 +62,10 @@ function draft(k:Kind,lines:Line[]=[]){
 const drafts=reactive<Record<Kind,ReturnType<typeof draft>>>(Object.fromEntries(
   (Object.keys(kinds) as Kind[]).map(k=>[k,draft(k,k===mode.value?origin?.lines:[])])) as Record<Kind,ReturnType<typeof draft>>)
 const started=(row:ReturnType<typeof draft>)=>row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
-defineExpose({hasDraft:computed(()=>Object.values(drafts).some(started))})
+const hasDraft=computed(()=>Object.values(drafts).some(started))
+const paused=computed(()=>dateText.value!==null || saving.value || !!error.value)
+const keepDay=computed(()=>manualTime.value || hasDraft.value || paused.value)
+defineExpose({hasDraft,keepDay,tick})
 watch(()=>prefs.defaultAccount,()=>{
   if(!origin)for(const k of Object.keys(kinds) as Kind[])if(!started(drafts[k]))drafts[k]=draft(k)
 })
@@ -115,14 +119,36 @@ function focus(selector?:string){
     nextTick(()=>form.value?.querySelector<HTMLInputElement>(selector||'.amount-input')?.focus({preventScroll:!selector}))
 }
 onMounted(focus)
+const idleLimit=10*60*1000
+const canExpire=computed(()=>!origin && !hasDraft.value && !paused.value && (manualTime.value || chosen.value!==today.value))
+let expiresAt=0, idleTimer:number|undefined
+function scheduleReset(){
+  window.clearTimeout(idleTimer)
+  expiresAt=canExpire.value?Date.now()+idleLimit:0
+  if(expiresAt)idleTimer=window.setTimeout(tick,idleLimit)
+}
+watch([canExpire,chosen,time],scheduleReset,{immediate:true})
+function activity(){
+  if(!expiresAt)return
+  // The first tap after sleep can arrive before the suspended timer.
+  if(Date.now()>=expiresAt)tick()
+  else scheduleReset()
+}
+function goNow(stamp=now()){
+  chosen.value=stamp.slice(0,10)
+  time.value=currentTime.value=stamp.slice(11,16)
+  manualTime.value=editing
+  foldChoice.value=undefined
+}
 function tick(){
-  if(dateText.value!==null || manualTime.value || saving.value || error.value)return
   const stamp=now()
-  if(chosen.value===stamp.slice(0,10))time.value=stamp.slice(11,16)
+  currentTime.value=stamp.slice(11,16)
+  if(expiresAt && Date.now()>=expiresAt && canExpire.value)goNow(stamp)
+  else if(!paused.value && !manualTime.value && chosen.value===stamp.slice(0,10))time.value=currentTime.value
 }
 const timer=window.setInterval(tick,15000)
-onBeforeUnmount(()=>window.clearInterval(timer))
-watch(zone,tick)
+onBeforeUnmount(()=>{window.clearInterval(timer);window.clearTimeout(idleTimer)})
+watch([zone,today,chosen,paused],tick)
 function resetMessages(){error.value='';exception.value=false;offsets.value=[]}
 watch([mode,chosen,time,d,zone],resetMessages,{deep:true})
 watch([chosen,time,zone],()=>foldChoice.value=undefined,{flush:'sync'})
@@ -292,7 +318,7 @@ async function submit(once=false,fold?:number){
       fresh.dest=archivedBy.value.has(d.value.dest)||d.value.dest===fresh.parts[0].account?destination(fresh.parts[0].account):d.value.dest
       fresh.second=d.value.second
       drafts[mode.value]=fresh
-      manualTime.value=false;foldChoice.value=undefined;time.value=currentTime();calc.value=false;focus()
+      calc.value=false;focus()
     }
     changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
     emit('saved',date)
@@ -307,7 +333,7 @@ function enter(e:KeyboardEvent){
 </script>
 
 <template>
-  <section class="composer" :class="{panel:!origin}">
+  <section class="composer" :class="{panel:!origin}" @pointerdown.capture="activity" @keydown.capture="activity" @beforeinput.capture="activity">
     <nav v-if="!origin" class="modes" aria-label="Вид операции">
       <button v-for="(name,k) in kinds" :key="k" type="button" :aria-pressed="mode===k" :disabled="saving" @click="switchKind(k)">
         <Icon :name="k"/>{{name}}
@@ -317,8 +343,8 @@ function enter(e:KeyboardEvent){
       <fieldset :disabled="saving">
         <div class="between form-date">
           <template v-if="dateText===null">
-            <DateNav v-model="chosen"/>
-            <label class="clock" :title="zone"><Icon name="time" :size="16"/><input type="time" v-model="time" :step="time.length>5?1:60" aria-label="Время" required @input="manualTime=true"></label>
+            <DateNav v-model="chosen" :off-time="offTime" @now="goNow()"/>
+            <label class="clock" :class="{pinned:!origin && manualTime && offTime}" :title="zone"><Icon name="time" :size="16"/><input type="time" v-model="time" :step="time.length>5?1:60" aria-label="Время" required @input="manualTime=true"></label>
           </template>
           <input v-else ref="dateInput" v-model="dateText" class="date-text" aria-label="Дата и время операции"
             :aria-invalid="!!dateError" :aria-describedby="dateError?dateErrorId:undefined" :title="zone"

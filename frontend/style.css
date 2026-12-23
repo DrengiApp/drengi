@@ -170,7 +170,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .modes button[aria-pressed=true] {border-color:var(--mint-text);color:var(--mint-text)}
 .composer.panel form {padding:15px clamp(16px,1.55vw,25px) clamp(16px,1.5vw,25px)}
 .form-date {gap:4px;margin-bottom:12px;color:var(--muted);container:entry-date / inline-size}
-.form-date .date-nav {margin-right:auto}
+.form-date .date-nav {flex:1}
 .form-date .date-toggle {width:30px;height:34px;min-height:34px}
 .form-date .date-text {flex:1;min-height:34px;padding:5px 10px;color:var(--ink);font-variant-numeric:tabular-nums}
 .form-date .date-text+.date-toggle {color:var(--mint-text);background:var(--soft)}
@@ -183,13 +183,14 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .date-button .icon {color:var(--muted)}
 .date-button input {position:absolute;inset:0;opacity:0;min-height:0;max-width:none;padding:0;height:100%;cursor:pointer}
 .date-button input::-webkit-calendar-picker-indicator {position:absolute;inset:0;padding:0;margin:0;width:100%;height:100%}
-.go-today {margin:0 5px;flex:none}
+.go-today {container:date-reset / inline-size;flex:1;min-width:28px;max-width:6em;justify-content:center;margin:0 5px}
 .go-today:disabled {visibility:hidden}
 .go-today .icon {display:none}
 .date-nav.small .date-button {width:7.25em;font-size:.85rem;padding:3px 0;color:var(--mint-text)}
 .date-nav.small .date-button .icon {display:none}
 .date-nav.small .iconbtn {height:26px;min-height:26px;width:23px}
 .clock {flex:none;padding:3px 8px;min-height:32px;gap:5px;border-color:var(--rule);font-size:.91rem}
+.clock.pinned {color:var(--gold);border-color:currentColor}
 .clock input {border:0;font-weight:500;padding:2px;min-height:0;background:none}
 .clock input::-webkit-calendar-picker-indicator {display:none}
 .clock input:focus,.searchbox input:focus,.amount-shell input:focus {box-shadow:none}
@@ -637,7 +638,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .modes button {font-size:clamp(.78rem,3.18vw,.95rem);min-height:48px}
   .modes .icon {display:none}
   .composer.panel form {padding:11px 13px 14px}
-  .form-date {margin-bottom:10px}
+  .form-date {gap:2px;margin-bottom:10px}
   .date-nav {gap:0}
   .date-nav .iconbtn {width:24px;height:32px}
   .date-button {padding:6px 3px;gap:4px;font-size:.9rem}
@@ -725,16 +726,19 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .operation-actions :is(.primary,.soft) {gap:5px;padding-inline:9px}
 }
 @container entry-date (max-width:490px) {
-  .go-today {width:28px;margin:0;justify-content:center}
-  .go-today span,.date-button .icon {display:none}
+  .go-today {margin:0;font-size:.82rem}
+  .date-button .icon {display:none}
+}
+@container date-reset (max-width:5.3em) {
+  .go-today span {display:none}
   .go-today .icon {display:block}
 }
 @container entry-date (max-width:410px) {
   .clock .icon,.date-nav .dayname {display:none}
-  .form-date .date-button {width:9.75em;font-size:.87rem}
+  .form-date .date-button {width:9.5em;font-size:.87rem}
   .clock {padding-inline:4px}
 }
-@container entry-date (max-width:320px) {
+@container entry-date (max-width:324px) {
   .form-date .date-button {width:6em;padding-inline:0;font-size:.83rem;font-variant-numeric:tabular-nums}
   .date-caption {display:none}
   .date-numeric {display:block}
