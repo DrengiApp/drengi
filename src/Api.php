@@ -205,7 +205,7 @@ final class Api
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
         if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','renameBook','export','import','convert'],true)
-            || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('feeAccount',$p)))) {
+            || ($action==='settings' && array_key_exists('feeCategory',$p))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
         $personal = $viewer['timezone'];
@@ -223,6 +223,12 @@ final class Api
         }
         if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download();
         $r = new Reports($db,$zone);
+        $edit = fn(string $command,array $data) =>
+            (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
+        // Keep category history and the name/login change in the same book transaction.
+        if ($action==='renameBook' && array_key_exists('feeCategory',$p)) {
+            $edit('settings',['feeCategory'=>$p['feeCategory'],'previous'=>$p['previousFee']??null,'request'=>$p['request']??null]);
+        }
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin']),
@@ -260,8 +266,7 @@ final class Api
             'removalCheck' => CatalogTree::removal($db,$p),
             'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false),
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
-            'save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon' =>
-                (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($action,$p),
+            'save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon' => $edit($action,$p),
             default => throw new Problem('Команда не найдена.',404),
         };
         return $result + ['revision'=>$r->version()];

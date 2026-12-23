@@ -31,6 +31,7 @@ def check(path, number):
             require(('timezone' in meta['settings']) != utc)
             require(set(meta['files']) == set(TABLES))
             expected = {'manifest.json', *(table + '.jsonl' for table in TABLES)}
+            meta['settings'].pop('fee_account', None)  # Obsolete budget default, ignored on import.
             result = {'settings': json.dumps(meta['settings'], sort_keys=True, allow_nan=False)}
             counts = []
             assets, icons, objects = set(), set(), {}
@@ -93,9 +94,8 @@ def check(path, number):
                             require(all(v is None or type(v) in (str, int) for v in row['fields'].values()))
                             source.add(pair)
                 if section == 'objects':
-                    for kind in ('account', 'category'):
-                        ref = meta['settings'].get('fee_' + kind)
-                        require(ref is None or isinstance(ref, str) and objects.get(ref) == kind)
+                    ref = meta['settings'].get('fee_category')
+                    require(ref is None or isinstance(ref, str) and objects.get(ref) == 'category')
                     require(all(target in authors and target not in assignments for target in assignments.values()))
                 elif section == 'users':
                     require(has_member and users == authors.keys())

@@ -234,8 +234,7 @@ final class ApiV1
         return [
             'source'=>$item($plan['source']),'target'=>$item($plan['target']),
             'impact'=>['transactions'=>$plan['operations'],'lines'=>$plan['lines'],'openingBalances'=>$plan['openings'],
-                'children'=>$links['children']??0,'feeCategory'=>!empty($links['fee']),'feeAccount'=>!empty($links['feeAccount']),
-                'accounts'=>$links['accounts']??0,
+                'children'=>$links['children']??0,'feeCategory'=>!empty($links['fee']),'accounts'=>$links['accounts']??0,
                 'manualRates'=>$links['prices']??0,'rateRules'=>$links['rules']??0],
             'previewToken'=>$plan['token'],
             'actions'=>['merge'=>['method'=>'POST','href'=>$this->url($resource,$id)]],

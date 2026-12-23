@@ -88,8 +88,7 @@ const first=computed(()=>d.value.parts[0])
 const paired=computed(()=>mode.value==='transfer'||mode.value==='exchange')
 const fee=computed(()=>{
   const f=d.value.commission, source=first.value
-  const configured=state.value?.book.fee_account
-  const account=f.account||(configured&&!archivedBy.value.has(configured)?configured:source.account)
+  const account=f.account||source.account
   const asset=f.asset||(account!==source.account&&preferred(account))||source.asset
   const category=state.value?.book.fee_category||''
   return {...f,account,asset,ref:f.ref||(archivedBy.value.has(category)?'':category)}

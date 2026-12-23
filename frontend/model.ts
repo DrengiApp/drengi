@@ -48,7 +48,7 @@ export type InviteInfo = {book:string;name:string;profile:string|null;assigned:b
 export type Catalog = {revision:number;ratesVersion:string;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookLogin:string|null;loginLocked:boolean};
-  book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;fee_account:string|null;imported_through:string|null;movements:number;controls:number};
+  book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;frequent:{account:string;asset:string;ref:string;kind:Kind;n:number}[]}
 
 export const state = shallowRef<Catalog>()

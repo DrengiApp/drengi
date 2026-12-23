@@ -69,22 +69,17 @@ final class Editor
             $result = null;
         } elseif ($objectSettings) {
             [$op,$before,$result] = CatalogTree::edit($this->db,$data,self::text($data['name']??'',64));
-        } elseif ($action==='settings' && (array_key_exists('feeCategory',$data) || array_key_exists('feeAccount',$data))) {
-            $account = array_key_exists('feeAccount',$data);
-            Problem::check(!$account || !array_key_exists('feeCategory',$data));
-            $kind = $account ? 'account' : 'category';
-            $op = 'book-fee-'.$kind;
-            $current = $this->db->fetchOne("SELECT fee_$kind FROM books");
-            Problem::check(($data['previous']??null)===$current, 'Настройки комиссии уже изменены. Обнови страницу.',409);
-            $next = $data[$account ? 'feeAccount' : 'feeCategory'];
-            $names = $this->db->fetchAllKeyValue('SELECT id,name FROM objects WHERE kind=?',[$kind]);
-            Problem::check($next===null || (is_string($next) && isset($names[$next])),
-                $account ? 'Выбери счёт комиссии.' : 'Выбери категорию расхода.');
-            Problem::check($next!==$current, 'Настройки комиссии не изменились.');
-            $empty = $account ? 'Счёт списания' : 'Не выбрана';
-            $before = ['id'=>$current,'name'=>$current===null?$empty:$names[$current]];
-            $result = ['id'=>$next,'name'=>$next===null?$empty:$names[$next]];
-            $this->db->executeStatement("UPDATE books SET fee_$kind=? WHERE book=current_setting('drengi.book')",[$next]);
+        } elseif ($action === 'settings' && array_key_exists('feeCategory',$data)) {
+            $op = 'book-fee-category';
+            $current = $this->db->fetchOne('SELECT fee_category FROM books');
+            Problem::check(($data['previous']??null)===$current, 'Категория комиссии уже изменена. Обнови страницу.',409);
+            $next = $data['feeCategory'];
+            $categories = $this->db->fetchAllKeyValue("SELECT id,name FROM objects WHERE kind='category'");
+            Problem::check($next===null || (is_string($next) && isset($categories[$next])), 'Выбери категорию расхода.');
+            Problem::check($next!==$current, 'Категория комиссии не изменилась.');
+            $before = ['id'=>$current,'name'=>$current===null?'Не выбрана':$categories[$current]];
+            $result = ['id'=>$next,'name'=>$next===null?'Не выбрана':$categories[$next]];
+            $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')",[$next]);
         } elseif ($action === 'settings') {
             [$op,$before,$result] = $this->settings($data,$reason);
         } elseif ($action === 'move') {

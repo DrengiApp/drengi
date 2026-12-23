@@ -26,9 +26,7 @@ final readonly class BookArchive
     public function export(bool $operations=false): string
     {
         if ($operations) return $this->pack([],operations:true);
-        $settings=$this->db->fetchAssociative('SELECT name,fee_account,'.self::SETTINGS.' FROM public.books');
-        if ($settings['fee_account']===null) unset($settings['fee_account']);
-        return $this->pack($settings);
+        return $this->pack($this->db->fetchAssociative('SELECT name,'.self::SETTINGS.' FROM public.books'));
     }
 
     private static function sections(string $format=self::FORMAT): array
@@ -134,6 +132,7 @@ final readonly class BookArchive
         if (!$partial) Problem::check(is_array($settings) && !array_diff(explode(',',self::SETTINGS),array_keys($settings))
             && is_array($meta['files']??null) && count($meta['files'])===count($tables)
             && ($legacy || (is_string($settings['name']??null) && trim($settings['name'])!=='' && mb_strlen($settings['name'])<=256))
+            && ($settings['fee_category']===null || is_string($settings['fee_category']))
             && is_int($settings['movements']) && $settings['movements']>=0 && is_int($settings['controls']) && $settings['controls']>=0,
             'Неполное описание бюджета Drengi.');
         $oldZone = $partial || $meta['format']===self::FORMAT ? null : Clock::zone($settings['timezone']??'')->getName();
@@ -277,7 +276,7 @@ final readonly class BookArchive
                 fclose($stream);
             }
         }
-        $controls = $data->check($native,$settings,$legacy,$partial);
+        $controls = $data->check($native,$settings['fee_category']??null,$legacy,$partial);
         return [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$meta['origin']??null];
     }
 

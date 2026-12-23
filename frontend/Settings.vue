@@ -15,48 +15,41 @@ import Picker from './Picker.vue'
 defineProps<{go:Go}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',profile:'Мой профиль',preferences:'Предпочтения',
-  keys:'API-ключи',rename:'Название и логин бюджета',fees:'Комиссии',people:'Участники и приглашения',archive:'Импорт и экспорт'}
+  keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>(state.value?'menu':'account'), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
-const name=ref(''),bookLogin=ref('')
-let previous='',previousLogin:string|null=null,initialLogin=''
+const name=ref(''),bookLogin=ref(''),category=ref('')
+let previous='',previousLogin:string|null=null,initialLogin='',previousFee:string|null=null,request=requestKey()
 function back(){
   if(!state.value){emit('close');return}
   last.value=screen.value
   screen.value='menu'
   error.value=''
 }
-watch(admin,ok=>{if(!ok && (screen.value==='rename'||screen.value==='fees'))back()})
-function rename(){
+watch(admin,ok=>{if(!ok && screen.value==='properties')back()})
+function properties(){
   const {book,viewer}=state.value!
   previous=name.value=book.name
   previousLogin=viewer.bookLogin
   initialLogin=bookLogin.value=previousLogin??(book.book==='personal'?'personal':'')
-  screen.value='rename'
+  previousFee=book.fee_category
+  category.value=previousFee||''
+  request=requestKey()
+  screen.value='properties'
 }
 async function save(){
   if(busy.value)return
   error.value='';busy.value=true
   try{
-    await api('renameBook',{name:name.value,previous,bookLogin:bookLogin.value,previousLogin})
+    const feeCategory=category.value||null
+    await api('renameBook',request({name:name.value,previous,bookLogin:bookLogin.value,previousLogin,
+      ...(feeCategory===previousFee?{}:{feeCategory,previousFee})}))
     await bootstrap()
+    if(feeCategory!==previousFee)changes.value++
     back()
     toast('Настройки бюджета сохранены')
-  }catch(e){error.value=(e as Error).message}
-  finally{busy.value=false}
-}
-let settingRequest=requestKey()
-async function chooseFee(field:'feeCategory'|'feeAccount',id:string){
-  const book=state.value!.book
-  const previous=field==='feeAccount'?book.fee_account:book.fee_category
-  if(busy.value||(id||null)===previous)return
-  busy.value=true;error.value=''
-  try{
-    await api('settings',settingRequest({[field]:id||null,previous}))
-    settingRequest=requestKey()
-    await bootstrap();changes.value++
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
@@ -88,11 +81,8 @@ async function chooseFee(field:'feeCategory'|'feeAccount',id:string){
       </section>
       <section class="settings-group">
         <h3>{{admin?'Управление бюджетом':'Бюджет'}}</h3>
-        <button v-if="admin" :autofocus="last==='rename'" @click="rename">
-          <Icon name="wallet"/><span>Название и логин бюджета</span><Icon name="next" :size="16"/>
-        </button>
-        <button v-if="admin" :autofocus="last==='fees'" @click="screen='fees'">
-          <Icon name="percent"/><span>Комиссии</span><Icon name="next" :size="16"/>
+        <button v-if="admin" :aria-label="titles.properties" aria-describedby="properties-hint" :autofocus="last==='properties'" @click="properties">
+          <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, логин и категория комиссии</small></span><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="admin?titles.people:'Участники'" :aria-describedby="admin?'people-hint':undefined" :autofocus="last==='people'" @click="screen='people'">
           <Icon name="people"/><span>{{admin?'Участники и приглашения':'Участники'}}<small v-if="admin" id="people-hint">Люди и сервисные аккаунты</small></span><Icon name="next" :size="16"/>
@@ -131,29 +121,20 @@ async function chooseFee(field:'feeCategory'|'feeAccount',id:string){
       <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>
       <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
     </template>
-    <form v-else-if="screen==='rename' && state && admin" class="stack" method="post" @submit.prevent="save">
+    <form v-else-if="screen==='properties' && state && admin" class="stack" method="post" @submit.prevent="save">
       <label class="field">Название бюджета
-        <input name="budget" required maxlength="80" v-model="name" autocomplete="off" autofocus>
+        <input name="budget" required maxlength="80" v-model="name" autocomplete="off" autofocus :disabled="busy">
       </label>
       <BookLogin v-model="bookLogin" :assigned="!!initialLogin" :locked="state.viewer.loginLocked" :busy="busy"/>
+      <div class="field">
+        <span>Категория комиссии по умолчанию</span>
+        <Picker v-model="category" :options="list('category')" label="Категория комиссии по умолчанию"
+          empty="Не выбрана" :disabled="busy"/>
+        <small v-if="category && archivedBy.has(category)" class="warn">Категория в архиве. Выбери другую.</small>
+      </div>
       <Notice :error="error"/>
       <button type="submit" class="primary" :disabled="busy">Сохранить</button>
     </form>
-    <template v-else-if="screen==='fees' && state && admin">
-      <div class="field">
-        <span>Счёт комиссии по умолчанию</span>
-        <Picker :model-value="state.book.fee_account||''" :options="accounts" label="Счёт комиссии по умолчанию"
-          empty="Счёт списания" :disabled="busy" @pick="chooseFee('feeAccount',$event)"/>
-        <small v-if="state.book.fee_account && archivedBy.has(state.book.fee_account)" class="warn">Счёт в архиве. Подставится счёт списания.</small>
-      </div>
-      <div class="field">
-        <span>Категория комиссии по умолчанию</span>
-        <Picker :model-value="state.book.fee_category||''" :options="list('category')" label="Категория комиссии по умолчанию"
-          empty="Не выбрана" :disabled="busy" @pick="chooseFee('feeCategory',$event)"/>
-        <small v-if="state.book.fee_category && archivedBy.has(state.book.fee_category)" class="warn">Категория в архиве. Выбери другую.</small>
-      </div>
-      <Notice :error="error"/>
-    </template>
   </Modal>
 </template>
 
