@@ -572,9 +572,11 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.equal((await api(owner,'session')).user.recoveryLeft,10)
   const recoveryLogin=await api(other,'signIn',{login:'local-owner',password:currentPassword,otp:adminSet.recoveryCodes[0]})
   assert.equal(recoveryLogin.user.recoveryLeft,9)
-  const denied=await api(other,'installationStats',{identity,verified_by:'app',appOnly:false},403)
-  assert.equal(denied.step,'reauth')
-  assert.equal(denied.appOnly,true)
+  for(const action of ['installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove']){
+    const denied=await api(other,action,{identity,verified_by:'app',appOnly:false},403)
+    assert.equal(denied.step,'reauth')
+    assert.equal(denied.appOnly,true)
+  }
   const restricted=await api(other,'resetMemberOtp',{...reset,appOnly:false,verified_by:'app'},403)
   assert.equal(restricted.step,'reauth')
   assert.equal(restricted.appOnly,true)
@@ -623,6 +625,7 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   // A budget administrator who just signed in with the app still cannot manage the installation.
   assert.equal((await api(invited,'session')).user.installationOwner,false)
   await api(invited,'installationStats',{identity:user.id,...workshop},403)
+  await api(invited,'telegramSettings',{identity:user.id,...workshop},403)
   assert.equal(await allowed(),false)
   await fill(owner,'Текущий пароль',currentPassword)
   await fill(owner,'Одноразовый код',adminOtp())

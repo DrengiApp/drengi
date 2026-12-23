@@ -169,7 +169,9 @@ final class Api
                 $out = $db->transactional(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            if ($action==='installationStats') return new JsonResponse((new Installation($db))->stats($p,$accounts));
+            if (in_array($action,['installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
+                return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
+            }
             if ($action==='credentials') {
                 if ($user['login']!==null) $accounts->limit($user);
                 $db->transactional(fn()=>$accounts->credentials($p,$user));

@@ -420,7 +420,9 @@ async function main(){
     await click('Подтвердить вход')
     await page.getByText('Пользователи с 2FA').waitFor()
     assert.equal(sql(recent),'app')
-    console.log('OK installation access after password and TOTP')
+    await click('Назад к настройкам')
+    await require('./telegram.cjs')({page,origin,sql,click,input})
+    console.log('OK installation access after password and TOTP, Telegram setup and automatic lock')
   }finally{
     await browser?.close()
     proxy.close()

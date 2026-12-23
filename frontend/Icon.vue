@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{ name: string, size?: number }>()
 const paths: Record<string,string> = {
+  send:'M21 3 3 10.5l7 3 3 7L21 3ZM10 13.5 21 3',
   server:'M4 3h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V4q0-1 1-1ZM4 14h16q1 0 1 1v5q0 1-1 1H4q-1 0-1-1v-5q0-1 1-1ZM7 6.5h.2M7 17.5h.2',
   person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 6 0 0 1 16 0',
   people:'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8M17 14q5 1 5 6',

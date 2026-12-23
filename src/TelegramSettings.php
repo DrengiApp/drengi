@@ -1,0 +1,97 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+final readonly class TelegramSettings
+{
+    private const CHANGED = 'Настройки Telegram изменились. Открой их заново.';
+
+    public function __construct(private Connection $db, private string $key, private \Closure $lookup=self::getMe(...)) {}
+
+    private static function getMe(#[\SensitiveParameter] string $token): array
+    {
+        // The Bot API requires the token in the path. Never log the URL or return the upstream error.
+        $curl = curl_init('https://api.telegram.org/bot'.$token.'/getMe');
+        curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,
+            CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>10,CURLOPT_MAXFILESIZE=>65536]);
+        $body = curl_exec($curl);
+        $status = curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
+        Problem::check(!in_array($status,[400,401,404],true),'Telegram не принял токен. Проверь его в BotFather.');
+        Problem::check($status!==429,'Слишком много проверок. Попробуй позже.',429);
+        $reply = is_string($body) ? json_decode($body,true,16) : null;
+        Problem::check($status===200 && ($reply['ok']??null)===true && is_array($reply['result']??null),
+            'Не удалось связаться с Telegram. Повтори проверку позже.',502);
+        return $reply['result'];
+    }
+
+    private function verify(#[\SensitiveParameter] mixed $token): array
+    {
+        Problem::check(is_string($token) && preg_match('/^([1-9][0-9]{0,15}):[A-Za-z0-9_-]{20,128}$/D',$token,$match)===1,
+            'Вставь токен бота целиком из BotFather.');
+        $result = ($this->lookup)($token);
+        Problem::check(($result['is_bot']??null)===true && is_int($result['id']??null) && (string)$result['id']===$match[1]
+            && is_string($result['username']??null) && preg_match('/^[a-zA-Z0-9_]{1,64}$/D',$result['username'])===1
+            && is_string($result['first_name']??null),'Telegram не подтвердил данные бота.',502);
+        return ['id'=>$match[1],'username'=>$result['username'],'name'=>$result['first_name']];
+    }
+
+    private function read(string $box): array
+    {
+        $raw = base64_decode($box,true);
+        $length = SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
+        $json = is_string($raw) && strlen($raw)>$length ?
+            sodium_crypto_secretbox_open(substr($raw,$length),substr($raw,0,$length),$this->key) : false;
+        Problem::check(is_string($json),'Не удалось прочитать настройки Telegram. Проверь ключ установки.',503);
+        return json_decode($json,true,16,JSON_THROW_ON_ERROR);
+    }
+
+    private function write(string $version, #[\SensitiveParameter] ?array $config): string
+    {
+        $box = null;
+        if ($config!==null) {
+            $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+            $box = base64_encode($nonce.sodium_crypto_secretbox(json_encode($config,JSON_THROW_ON_ERROR),$nonce,$this->key));
+        }
+        // Check the version and the session policy again after a potentially slow getMe.
+        $next = $this->db->fetchOne('UPDATE installation_telegram SET box=?,version=gen_random_uuid()
+            WHERE version=? RETURNING version',[$box,$version]);
+        Problem::check(is_string($next),self::CHANGED,409);
+        return $next;
+    }
+
+    public function handle(string $action, #[\SensitiveParameter] array $p): array
+    {
+        $row = $this->db->fetchAssociative('SELECT version,box FROM installation_telegram');
+        Problem::check((bool)$row,'Подтверди доступ к управлению установкой.',403);
+        $version = $row['version'];
+        $config = $row['box']===null ? null : $this->read($row['box']);
+        if ($action!=='telegramSettings') Problem::check(($p['version']??null)===$version,self::CHANGED,409);
+        if ($action==='telegramCheck') {
+            return ['bot'=>$this->verify($p['token']??$config['token']??null)];
+        }
+        if ($action==='telegramRemove') {
+            $config = null;
+            $version = $this->write($version,null);
+        } elseif ($action==='telegramSave') {
+            $login = $p['login']??null;
+            $chat = $p['chat']??null;
+            Problem::check(is_bool($login) && is_bool($chat) && ($login || $chat),'Выбери хотя бы одно назначение бота.');
+            $token = $p['token']??$config['token']??null;
+            $bot = $this->verify($token);
+            Problem::check($bot['id']===($p['botId']??null),'Бот изменился. Проверь токен заново.',409);
+            $secret = null;
+            if ($login) {
+                $sameBot = $bot['id']===($config['bot']['id']??null);
+                $secret = $p['clientSecret']??($sameBot ? $config['clientSecret'] : null);
+                Problem::check(is_string($secret) && preg_match('/^[!-~]{1,512}$/D',$secret)===1 && $secret!==$token,
+                    'Вставь Client Secret из раздела Login Widget этого бота.');
+            }
+            $config = compact('token','bot','chat')+['clientSecret'=>$secret];
+            $version = $this->write($version,$config);
+        }
+        return ['version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
+    }
+}

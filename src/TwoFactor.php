@@ -14,9 +14,7 @@ final class TwoFactor
 {
     private static function key(string $id, string $purpose='totp'): string
     {
-        $key = @file_get_contents('/run/secrets/login');
-        Problem::check(is_string($key) && strlen($key)===64,'Проверь ключ установки Дреньги.',503);
-        return hash_hkdf('sha256',$key,SODIUM_CRYPTO_SECRETBOX_KEYBYTES,'drengi:'.$purpose.':'.$id);
+        return Installation::secretKey($purpose.':'.$id);
     }
 
     public static function setup(Connection $db, string $digest, array $user): array

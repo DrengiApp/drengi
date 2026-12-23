@@ -9,17 +9,28 @@ final readonly class Installation
 {
     public function __construct(private Connection $db) {}
 
-    public function stats(array $p, Accounts $accounts): array
+    public function manage(string $action, #[\SensitiveParameter] array $p, Accounts $accounts): array
     {
         Problem::check(isset($p['identity']),'Обнови страницу перед управлением установкой.',409);
         Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM installation_owner'),'Доступно только владельцу установки.',403);
-        // Release the account lock before counting entries. The view enforces access again.
+        // Release the account lock before counting entries or contacting Telegram. Both queries enforce access again.
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
-        $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
+        if ($action==='installationStats') {
+            $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
+        } else {
+            $out = (new TelegramSettings($this->db,self::secretKey('telegram')))->handle($action,$p);
+        }
         $remaining = $this->db->fetchOne('SELECT floor(extract(epoch FROM deadline-clock_timestamp())*1000)::bigint
             FROM installation_owner WHERE confirmed');
         if (!$out || $remaining<=0) throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>true]);
         return ['remainingMs'=>$remaining]+$out;
+    }
+
+    public static function secretKey(string $purpose): string
+    {
+        $key = @file_get_contents('/run/secrets/login');
+        Problem::check(is_string($key) && strlen($key)===64,'Проверь ключ установки Дреньги.',503);
+        return hash_hkdf('sha256',$key,SODIUM_CRYPTO_SECRETBOX_KEYBYTES,'drengi:'.$purpose);
     }
 
     /** Console only. Bind this empty ledger to the installation's private key and public address. */
