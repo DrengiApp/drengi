@@ -1,27 +1,34 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onDeactivated,ref,useId,watch} from 'vue'
-import {api,hidden,locked,replaced,units,zone,type Filters,type Journal,type Reply,type Statement} from './model'
+import {api,hidden,locked,replaced,units,zone,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
 import {filterScope} from './useFilters'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
-const p=defineProps<{view:'journal'|'statement';query?:Filters|null;data?:(Journal|Statement)&Reply;loading:boolean;error?:string}>()
+type Query=Filters&{step?:string;byAccount?:boolean}
+const p=defineProps<{view:'journal'|'statement'|'report';query?:Query|null;data?:(Journal|Statement|ReportData)&Reply;loading:boolean;error?:string}>()
 const statement=p.view==='statement'
-const title=statement?'Экспорт выписки':'Экспорт журнала'
+const title={journal:'Экспорт журнала',statement:'Экспорт выписки',report:'Экспорт отчёта'}[p.view]
 const id=useId()
-const choices=[
+const choices=computed(()=>p.view==='report'?[
+  ['summary','Итоги','Доходы, расходы и разница по периодам и за всё время выборки.'],
+  ['visual','Наглядно',p.query?.byAccount?'Счета и папки по строкам, периоды по столбцам.':'Дерево статей по строкам, периоды по столбцам.'],
+  ['detail','Подробно','Суммы и число движений по каждой статье, счёту и периоду.'],
+  ['analysis','Для анализа','Уровни статей в отдельных столбцах. Без промежуточных итогов.']
+]:[
   ['summary','Итоги',statement?'Остатки на начало и конец, приход и расход по валютам.':'Доходы, расходы, переводы и обмены по валютам.'],
   ['visual','Наглядно',statement?'Движение и остаток после него, статья и комментарий.':'Одна строка на операцию. Переводы и комиссии видны вместе.'],
   ['detail','Подробно','Каждое движение отдельно, с автором, счетами и тегами.'],
   ['analysis','Для анализа','Отдельные столбцы для группировки по датам, счетам и операциям.']
-]
+])
 const formats={xlsx:'Книга Excel',ods:'Открытый формат OpenDocument для LibreOffice Calc',csv:'Текст UTF-8. Разделитель — точка с запятой, дробная часть через запятую.'}
 const open=ref(false),busy=ref(false),failure=ref('')
 const layout=ref('visual'),format=ref<keyof typeof formats>('xlsx')
-const onlyTotals=computed(()=>!p.data?.total&&!!p.data?.totals.length)
-const snapshot=computed(()=>p.data&&('ops' in p.data?p.data.snapshot:p.data.valuation?.snapshot))
+const onlyTotals=computed(()=>p.data&&'totals' in p.data&&!p.data.total&&!!p.data.totals.length)
+const hasData=computed(()=>p.data&&('groups' in p.data?p.data.groups.length||p.data.missing.length:p.data.totals.length))
+const snapshot=computed(()=>p.data&&('rows' in p.data?p.data.valuation?.snapshot:p.data.snapshot))
 let controller:AbortController|undefined
 function close(){
   controller?.abort()
@@ -65,13 +72,17 @@ async function download(){
       </template>
       <Notice v-else-if="error" :error="error"/>
       <p v-else-if="loading" role="status">Загружаю данные…</p>
-      <p v-else-if="!query||!data?.totals.length" role="status">{{statement&&!query?'Выбери счёт для выписки.':'По выбранным условиям нет данных для экспорта.'}}</p>
+      <p v-else-if="!query||!data||!hasData" role="status">{{statement&&!query?'Выбери счёт для выписки.':'По выбранным условиям нет данных для экспорта.'}}</p>
       <form v-else class="stack table-export" :aria-busy="busy" @submit.prevent="download">
         <div class="micro muted">
           <strong>{{filterScope(query)}}</strong>
           <template v-if="query.asset&&query.min"> · от <Money :n="query.min" :asset="query.asset"/></template>
           <template v-if="query.asset&&query.max"> · до <Money :n="query.max" :asset="query.asset"/></template>
-          <p v-if="onlyTotals">Движений по выбранным условиям нет. Можно скачать итоги по счёту.</p>
+          <template v-if="'groups' in data">
+            <p>{{query.step==='year'?'По годам':query.step==='month'?'По месяцам':'По дням'}} · все группы, включая свёрнутые</p>
+            <p v-if="data.missing.length" class="incomplete">Итог неполный. Строки без курса отмечены в таблице.</p>
+          </template>
+          <p v-else-if="onlyTotals">Движений по выбранным условиям нет. Можно скачать итоги по счёту.</p>
           <p v-else>{{statement?'Движений':'Операций'}} с учётом фильтров на всех страницах — {{data.total.toLocaleString('ru')}}</p>
           <p v-if="query.target">В {{units[query.target]?.code}} {{query.mode==='current'?'по текущему курсу':'на дату операции'}}</p>
           <p v-if="statement&&query.text?.trim()">Поиск скрывает строки. Остатки и итоги учитывают все движения за период.</p>

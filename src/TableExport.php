@@ -11,6 +11,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 final readonly class TableExport
 {
     private const KINDS = ['expense'=>'Расход','income'=>'Доход','exchange'=>'Обмен валют','transfer'=>'Перевод'];
+    private const SHEETS = ['journal'=>'Журнал операций','statement'=>'Выписка','report'=>'Отчёт'];
     private Reports $reports;
     private array $objects;
     private array $assets;
@@ -20,7 +21,7 @@ final readonly class TableExport
 
     public function __construct(Connection $db,private string $zone,private array $query)
     {
-        Problem::check(in_array($query['view']??'',['journal','statement'],true)
+        Problem::check(in_array($query['view']??'',array_keys(self::SHEETS),true)
             && in_array($query['layout']??'',['summary','visual','detail','analysis'],true),'Проверь вид таблицы.');
         Clock::range($query['from']??'',$query['to']??'',$zone);
         $this->reports = new Reports($db,$zone);
@@ -30,7 +31,7 @@ final readonly class TableExport
         Problem::check(($query['revision']??null)===$this->reports->version()
             && ($this->target==='' || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
             'Операции или курсы изменились. Обнови данные и повтори экспорт.',409);
-        $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,parent,assigned_to FROM objects');
+        $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to FROM objects');
         $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,
             CASE WHEN count(*) OVER (PARTITION BY code)>1 THEN code||' · '||name ELSE code END AS label FROM assets");
     }
@@ -40,9 +41,12 @@ final readonly class TableExport
         $q = $this->query;
         unset($q['offset']);
         $layout = $q['layout'];
-        $rows = $layout==='summary' ? $this->summary($q) : $this->movements($q,$layout);
+        $rows = match ($q['view']) {
+            'report'=>$this->report($q,$layout),
+            default=>$layout==='summary' ? $this->summary($q) : $this->movements($q,$layout),
+        };
         return TableFile::download($q['format']??'',"Drengi-{$q['view']}-$layout-{$q['from']}-{$q['to']}",
-            $this->statement ? 'Выписка' : 'Журнал операций',$rows);
+            self::SHEETS[$q['view']],$rows);
     }
 
     private function amount(string $asset,?string $minor): Number|string
@@ -52,14 +56,146 @@ final readonly class TableExport
         return new Number(bcdiv($minor,'1'.str_repeat('0',$scale),$scale));
     }
 
-    private function path(?string $id): string
+    private function ancestors(?string $id,string $root=''): array
     {
         $parts = [];
-        while ($id!==null && isset($this->objects[$id]) && count($parts)<32) {
-            $parts[] = $this->objects[$id]['name'];
+        while ($id!==null && isset($this->objects[$id])) {
+            Problem::check(!isset($parts[$id]),'Проверь вложенность справочника.');
+            $parts[$id] = $this->objects[$id]['name'];
+            if ($id===$root) break;
             $id = $this->objects[$id]['parent'];
         }
-        return implode(' / ',array_reverse($parts));
+        return array_reverse($parts,true);
+    }
+
+    private function path(?string $id): string
+    {
+        return implode(' / ',$this->ancestors($id));
+    }
+
+    private function report(array $q,string $layout): \Generator
+    {
+        Problem::check($this->target!=='' && in_array($q['step']??'',['day','month','year'],true),
+            'Проверь валюту и шаг отчёта.');
+        $groups = $this->reports->reportRows($q);
+        $unit = $this->assets[$this->target]['label'];
+        $accounts = ($q['byAccount']??false)===true;
+        if ($layout==='detail' || $layout==='analysis') {
+            $depth = 0;
+            if ($layout==='analysis') foreach ($this->objects as $id=>$item) {
+                if (in_array($item['kind'],['category','source'],true)) $depth=max($depth,count($this->ancestors((string)$id)));
+            }
+            foreach ($groups as $r) {
+                $row = ['Период'=>$r['period'],'Вид операции'=>self::KINDS[$r['kind']],
+                    'Статья'=>$this->path($r['ref']),'Счёт'=>$this->path($r['account']),
+                    'Сумма'=>$this->amount($this->target,$r['minor']),'Валюта'=>$unit,'Движений'=>$r['n'],
+                    'Без курса'=>$r['missing']===null ? '' : $this->assets[$r['missing']]['label'],'Пересчёт'=>$this->mode];
+                if ($layout==='analysis') {
+                    $names = array_values($this->ancestors($r['ref']));
+                    for ($i=0;$i<$depth;$i++) $row['Статья · уровень '.($i+1)] = $names[$i]??'';
+                    $row += ['Папка счёта'=>$this->path($this->objects[$r['account']]['parent']),
+                        'ID статьи'=>$r['ref'],'ID счёта'=>$r['account'],'ID валюты'=>$this->target,
+                        'Часовой пояс'=>$this->zone,'С'=>$q['from'],'По'=>$q['to']];
+                }
+                yield $row;
+            }
+            return;
+        }
+
+        $titles = ['expense'=>'Расходы','income'=>'Доходы','difference'=>'Разница',
+            'transfer'=>'Переводы','exchange'=>'Обмены','net'=>'Изменение с переводами и обменами'];
+        $sums = $gaps = $children = [];
+        $first = null;
+        foreach ($groups as $r) {
+            $period = $r['period'];
+            $first ??= $period;
+            $kind = $r['kind'];
+            $keys = [$kind,'net'];
+            if ($kind==='income' || $kind==='expense') {
+                $keys[] = 'difference';
+                if ($layout==='visual') {
+                    $parent = $kind;
+                    $path = $accounts ? $this->ancestors($r['account']) : $this->ancestors($r['ref'],$q['ref']??'');
+                    foreach ($path as $id=>$label) {
+                        $key = $kind.':'.$id;
+                        $children[$parent][$key] = $label;
+                        $keys[] = $parent = $key;
+                    }
+                    // The direct amount becomes a separate leaf only if the parent has children.
+                    $keys[] = 'direct:'.$parent;
+                }
+            }
+            // Each original group contributes once to each subtotal, never through another subtotal.
+            foreach ($keys as $key) {
+                if ($r['minor']===null) {
+                    $gaps[$key][$period][$this->assets[$r['missing']]['label']] = true;
+                    continue;
+                }
+                $n = $kind==='expense' && $key!=='difference' && $key!=='net' ? bcsub('0',$r['minor'],0) : $r['minor'];
+                foreach ([$period,'total'] as $column) $sums[$key][$column] = bcadd($sums[$key][$column]??'0',$n,0);
+            }
+        }
+        if ($first===null) return;
+        $periods = self::periods($q,$first);
+        $amount = function (string $key,string $period) use ($sums,$gaps) {
+            $missing = $period==='total' ? isset($gaps[$key]) : isset($gaps[$key][$period]);
+            return $this->amount($this->target,$sums[$key][$period]??($missing ? null : '0'));
+        };
+        if ($layout==='summary') {
+            foreach ($periods+['total'=>[$q['from'],$q['to']]] as $period=>[$from,$to]) {
+                $row = ['Период'=>$period==='total' ? 'Итого' : (string)$period,'С'=>$from,'По'=>$to,'Валюта'=>$unit];
+                foreach ($titles as $key=>$title) $row[$title] = $amount($key,(string)$period);
+                $missing = $period==='total' ? ($gaps['net']??[]) : array_intersect_key($gaps['net']??[],[$period=>true]);
+                yield $row+['Без курса'=>self::missingPeriods($missing),'Пересчёт'=>$this->mode];
+            }
+            return;
+        }
+        $line = function (string $key,string $label,int $level,string $type) use ($accounts,$amount,$periods,$unit,$gaps,$q) {
+            $indent = $level ? str_repeat('  ',$level-1).'↳ ' : '';
+            $row = [($accounts?'Счёт':'Статья')=>$indent.$label,'Итого'=>$amount($key,'total'),'Валюта'=>$unit];
+            foreach ($periods as $period=>$_) $row[$period] = $amount($key,(string)$period);
+            return $row+['Уровень'=>$level,'Вид строки'=>$type,'Без курса'=>self::missingPeriods($gaps[$key]??[]),
+                'Пересчёт'=>$this->mode,'С'=>$q['from'],'По'=>$q['to']];
+        };
+        $walk = function (string $key,string $label,int $level) use (&$walk,$children,$sums,$gaps,$line,$accounts): \Generator {
+            $below = $children[$key]??[];
+            yield $line($key,$label,$level,!$level?'Итог':($below?'Группа':($accounts?'Счёт':'Статья')));
+            if (!$below) return;
+            $direct = 'direct:'.$key;
+            if (isset($sums[$direct]) || isset($gaps[$direct])) $below[$direct]=$label.' · напрямую';
+            uksort($below,static fn($a,$b)=>bccomp($sums[$b]['total']??'0',$sums[$a]['total']??'0',0));
+            foreach ($below as $child=>$name) yield from $walk($child,$name,$level+1);
+        };
+        if (!isset($sums['transfer']) && !isset($sums['exchange']) && !isset($gaps['transfer']) && !isset($gaps['exchange'])) {
+            unset($titles['transfer'],$titles['exchange'],$titles['net']);
+        }
+        foreach ($titles as $key=>$title) yield from $walk($key,$title,0);
+    }
+
+    private static function missingPeriods(array $gaps): string
+    {
+        $labels = [];
+        foreach ($gaps as $period=>$currencies) $labels[] = $period.' · '.implode(', ',array_keys($currencies));
+        return implode(' / ',$labels);
+    }
+
+    /** Match the chart, including empty periods and clipped first/last buckets. */
+    private static function periods(array $q,string $first): array
+    {
+        $from = $q['step']==='year' && $q['from']==='1900-01-01' ? $first.'-01-01' : $q['from'];
+        $periods = [];
+        while ($from<=$q['to']) {
+            $day = Clock::day($from);
+            [$key,$end] = match ($q['step']) {
+                'year'=>[$day->format('Y'),$day->format('Y-12-31')],
+                'month'=>[$day->format('Y-m'),$day->format('Y-m-t')],
+                'day'=>[$from,$from],
+            };
+            $periods[$key] = [$from,min($end,$q['to'])];
+            Problem::check(count($periods)<=201,'Выбери более крупный шаг отчёта.');
+            $from = Clock::day($end)->modify('+1 day')->format('Y-m-d');
+        }
+        return $periods;
     }
 
     private function summary(array $q): \Generator

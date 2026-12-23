@@ -168,7 +168,7 @@ final class Rates
             SQL;
     }
 
-    public static function report(Connection $db,string $where,array $params,string $zone,int $step,string $target,string $mode): array
+    public static function reportRows(Connection $db,string $where,array $params,string $zone,int $step,string $target,string $mode): iterable
     {
         self::target($db,$target);
         $local="timezone(".$db->quote($zone).",moment)";
@@ -188,20 +188,6 @@ final class Rates
             FROM valued LEFT JOIN neutral z USING(op,day,asset,kind) WHERE z.op IS NULL
             GROUP BY 1,2,3,4,7 ORDER BY 2
             SQL;
-        $groups=$missing=[];
-        $trade=false;
-        foreach ($db->iterateAssociative($sql,$params+['step'=>$step]) as $row) {
-            if ($row['missing']!==null) {
-                $id=$row['missing'];
-                $m=$missing[$id]??$row;
-                $missing[$id]=['asset'=>$id,'n'=>($missing[$id]['n']??0)+$row['n'],
-                    'first'=>min($m['first'],$row['first']),'last'=>max($m['last'],$row['last'])];
-                continue;
-            }
-            $trade=$trade||$row['trade'];
-            unset($row['trade'],$row['missing'],$row['first'],$row['last']);
-            $groups[]=$row;
-        }
-        return ['groups'=>$groups,'missing'=>array_values($missing),'trade'=>$trade,'target'=>$target,'mode'=>$mode];
+        return $db->iterateAssociative($sql,$params+['step'=>$step]);
     }
 }

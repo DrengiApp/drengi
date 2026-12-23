@@ -488,14 +488,36 @@ final readonly class Reports
         return $result;
     }
 
-    public function report(array $q): array
+    // Export and screen share the same grouping, conversion and treatment of neutral transfers.
+    public function reportRows(array $q): iterable
     {
         [$where,$p] = $this->filter($q);
         $step = ['day'=>10, 'month'=>7, 'year'=>4][$q['step']??'month']??7;
+        return Rates::reportRows($this->db,$where,$p,$this->zone,$step,$q['target'],$q['mode']??'historical');
+    }
+
+    public function report(array $q): array
+    {
         // An open 0.1.0 tab supplies only asset and labels the result in that currency.
-        $target = $q['target'] ?? $p['asset'] ?? $this->db->fetchOne('SELECT id FROM assets WHERE main');
-        $result=Rates::report($this->db,$where,$p,$this->zone,$step,$target,$q['mode']??'historical');
-        if (!empty($q['tree'])) $result['tree']=$this->tree($result['groups'],$p['ref']??'');
+        $asset=$q['asset']??'';
+        $q['target']??=$asset!=='' ? $asset : $this->db->fetchOne('SELECT id FROM assets WHERE main');
+        $mode=$q['mode']??'historical';
+        $groups=$missing=[];
+        $trade=false;
+        foreach ($this->reportRows($q) as $row) {
+            if ($row['missing']!==null) {
+                $id=$row['missing'];
+                $m=$missing[$id]??$row;
+                $missing[$id]=['asset'=>$id,'n'=>($missing[$id]['n']??0)+$row['n'],
+                    'first'=>min($m['first'],$row['first']),'last'=>max($m['last'],$row['last'])];
+                continue;
+            }
+            $trade=$trade||$row['trade'];
+            unset($row['trade'],$row['missing'],$row['first'],$row['last']);
+            $groups[]=$row;
+        }
+        $result=['groups'=>$groups,'missing'=>array_values($missing),'trade'=>$trade,'target'=>$q['target'],'mode'=>$mode];
+        if (!empty($q['tree'])) $result['tree']=$this->tree($result['groups'],$q['ref']??'');
         return $result;
     }
 

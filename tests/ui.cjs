@@ -1014,9 +1014,8 @@ async function test(browser) {
   const fits=async()=>{
     for(const width of [390,320,1440]){
       await pg.setViewportSize({width,height:880})
-      if(await pg.locator('dialog[open] .table-export').count()){
-        assert.ok(await pg.locator('.table-export').getByText(/с учётом фильтров на всех страницах/).isVisible())
-      }
+      if(await pg.locator('dialog[open] .table-export').count())
+        assert.ok(await pg.locator('.table-export .micro').isVisible())
       assert.equal(await pg.evaluate(()=>document.documentElement.scrollWidth),width)
       assert.ok(await pg.locator('dialog[open]').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
       assert.ok(await pg.locator('.statement .table-wrap:visible').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
@@ -1085,6 +1084,14 @@ async function test(browser) {
   await pick('.picker[aria-label^="Валюта отчёта"]','EUR')
   await pick('.picker[aria-label^="Валюта платежа"]','RUB')
   await ui('.stats .money').first().filter({hasText:'225,00'}).waitFor()
+  await click('Экспорт отчёта')
+  await pg.locator('dialog').getByText(/По месяцам · все группы/).waitFor()
+  await fits()
+  const matrix=(await downloadTable('CSV')).toString()
+  assert.match(matrix,/2020-01;2020-02;.+;2020-12/)
+  assert.match(matrix,/Продукты";225,00;EUR;125,00/)
+  assert.match(matrix,/Молоко";100,00;EUR;0,00/)
+  assert.match(matrix,/напрямую";125,00;EUR;125,00/)
   await click('Подстатьи · Продукты')
   await ui('.rank-row').filter({hasText:'Молоко'}).filter({hasText:'100,00'}).waitFor()
   assert.match(await ui('.rank-row').filter({hasText:'напрямую'}).innerText(),/125,00/)

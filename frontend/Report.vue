@@ -7,6 +7,7 @@ import {share,ratio} from './money'
 import RateMode from './RateMode.vue'
 import Filters from './Filters.vue'
 import BulkActions from './BulkActions.vue'
+import TableExport from './TableExport.vue'
 import Picker from './Picker.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
@@ -24,7 +25,10 @@ const step=computed(()=>{
   const span=(Date.parse(f.value.to)-Date.parse(f.value.from))/86400000
   return span>1096?'year':span>=42?'month':'day'
 })
-const {data,loading,error}=useData('report',()=>filters.value.value?{...filters.value.value,step:step.value,tree:true,target:currency.value,mode:currentRates.value?'current':'historical'}:null,95)
+const query=computed(()=>filters.value.value?{
+  ...filters.value.value,step:step.value,tree:true,target:currency.value,mode:currentRates.value?'current':'historical'
+} as const:null)
+const {data,loading,error}=useData('report',()=>query.value,95)
 const mode=ref<'expense'|'income'>('expense')
 const byAccount=toRef(prefs,'reportByAccount')
 const selected=ref('')
@@ -121,6 +125,7 @@ function reset(){f.value=period()}
         <template #actions>
           <button class="link muted" @click="reset">Сбросить</button>
           <button class="link" @click="journal()">В журнал<Icon name="next" :size="15"/></button>
+          <TableExport view="report" :query="query&&{...query,byAccount}" :data="data" :loading="loading" :error="filters.error||error"/>
           <BulkActions :filter="filters.value" :disabled="loading||(!data?.groups.length&&!data?.missing.length)"/>
         </template>
         <Picker :model-value="currency" @pick="selectCurrency" :options="unitOptions" label="Валюта отчёта" small/>

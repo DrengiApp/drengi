@@ -250,7 +250,7 @@ final class Api
             'rateHistory' => ['points'=>Rates::history($db,$zone,$p)],
             'statement' => $r->statement($p),
             'openings' => $r->openings($p['account']??''),
-            'report' => $r->report($p),
+            'report' => $r->report($p)+['snapshot'=>$r->priceSnapshot()],
             'history' => $r->history($p),
             'removalCheck' => CatalogTree::removal($db,$p),
             'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false),

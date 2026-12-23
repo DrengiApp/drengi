@@ -50,6 +50,15 @@ final class TableExportTest extends TestCase
             self::assertSame("\xEF\xBB\xBF",fread($tmp,3));
             while (($r=fgetcsv($tmp,0,';','"',''))!==false) $rows[]=$r;
         } else {
+            if ($q['format']==='xlsx' && $q['view']==='report' && $q['layout']==='visual') {
+                $zip=new ZipArchive();
+                self::assertTrue($zip->open(stream_get_meta_data($tmp)['uri']));
+                $sheet=$zip->getFromName('xl/worksheets/sheet1.xml');
+                $zip->close();
+                self::assertStringContainsString('topLeftCell="B2"',$sheet);
+                self::assertStringContainsString('summaryBelow="0"',$sheet);
+                self::assertStringContainsString('outlineLevel="1"',$sheet);
+            }
             $reader=$q['format']==='ods' ? new ODS\Reader() : new XLSX\Reader();
             $reader->open(stream_get_meta_data($tmp)['uri']);
             try {
@@ -153,6 +162,51 @@ final class TableExportTest extends TestCase
         $summary=$this->table($q+['layout'=>'summary']);
         self::assertSame(['8,51','Нет курса'],array_column($summary,'Расходы'));
         self::assertSame('Нет курса',$summary[1]['Доходы минус расходы']);
+        $report=$this->table($q+['view'=>'report','layout'=>'visual','step'=>'day']);
+        self::assertSame('Нет курса',$report[0]['2020-02-29']);
+        self::assertSame('2020-02-29 · GEL · лари',$report[0]['Без курса']);
+    }
+
+    public function testReportPeriodsAndDirectPostings(): void
+    {
+        $edit=new Editor($this->db,self::ZONE);
+        foreach ([['01-31','food','-1000'],['03-01','milk','-625'],['03-10','wage','5000']] as $i=>[$day,$ref,$minor]) {
+            $edit->run('save',['request'=>'11223344-aaaa-bbbb-cccc-aabbccddeef'.$i,'lines'=>[[
+                'when'=>'2020-'.$day.' 16:00:00','account'=>'bank','asset'=>'eur','kind'=>$minor<0?'expense':'income',
+                'ref'=>$ref,'minor'=>$minor,
+            ]]]);
+        }
+        $q=['view'=>'report','from'=>'2020-01-20','to'=>'2020-03-12','target'=>'eur','step'=>'month'];
+        foreach (['csv','xlsx','ods'] as $format) {
+            $query=compact('format')+$q;
+            $visual=$this->table($query+['layout'=>'visual']);
+            $numbers=static fn($row)=>array_map(static fn($col)=>(float)str_replace(',','.',(string)$row[$col]),
+                ['Итого','2020-01','2020-02','2020-03']);
+            self::assertSame([16.25,10.0,0.0,6.25],$numbers($visual[0]));
+            self::assertSame([$q['from'],$q['to']],[$visual[0]['С'],$visual[0]['По']]);
+            self::assertSame($numbers($visual[0]),$numbers($visual[1]));
+            self::assertStringContainsString('Продукты · напрямую',$visual[2]['Статья']);
+            self::assertSame([10.0,10.0,0.0,0.0],$numbers($visual[2]));
+            self::assertStringContainsString('Молоко',$visual[3]['Статья']);
+            self::assertSame([6.25,0.0,0.0,6.25],$numbers($visual[3]));
+            self::assertSame([0,1,2,2,0,1,0],array_map('intval',array_column($visual,'Уровень')));
+            $summary=$this->table($query+['layout'=>'summary']);
+            self::assertSame(['2020-01','2020-02','2020-03','Итого'],array_column($summary,'Период'));
+            self::assertSame(['2020-01-20','2020-02-29','2020-03-12'],[$summary[0]['С'],$summary[1]['По'],$summary[2]['По']]);
+            self::assertSame(33.75,(float)str_replace(',','.',(string)$summary[3]['Разница']));
+            $detail=$this->table($query+['layout'=>'detail']);
+            self::assertContains('Продукты / Молоко',array_column($detail,'Статья'));
+            $analysis=$this->table($query+['layout'=>'analysis']);
+            self::assertCount(3,$analysis);
+            $milk=array_column($analysis,null,'ID статьи')['milk'];
+            self::assertSame(['2020-03','Продукты','Молоко'],[$milk['Период'],$milk['Статья · уровень 1'],$milk['Статья · уровень 2']]);
+        }
+        $accounts=$this->table($q+['byAccount'=>true,'layout'=>'visual']);
+        self::assertStringContainsString('Мои счета',$accounts[1]['Счёт']);
+        self::assertStringContainsString('Основная карта',$accounts[2]['Счёт']);
+        $annual=$this->table(['from'=>'1900-01-01','step'=>'year','layout'=>'visual','format'=>'xlsx']+$q);
+        self::assertArrayNotHasKey(1900,$annual[0]);
+        self::assertSame(16.25,$annual[0][2020]);
     }
 
     public function testRejectsStaleOrEmptyExports(): void

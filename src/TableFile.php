@@ -23,7 +23,8 @@ final class TableFile
     {
         Problem::check(isset(self::TYPES[$format]),'Выбери CSV, XLSX или ODS.');
         Problem::check($rows->valid(),'По выбранным условиям нет данных для экспорта.');
-        $columns = array_keys($rows->current());
+        // PHP turns a year used as a column name into an integer key.
+        $columns = array_map('strval',array_keys($rows->current()));
         // Finish the file inside the read transaction. Never send a partial download on a query error.
         $file = tmpfile();
         Problem::check((bool)$file,'Не удалось создать файл.',500);
@@ -64,7 +65,7 @@ final class TableFile
             $width = match ($title) {
                 'Комментарий'=>44, 'Статья','Счёт','Движение','Встречный счёт','Теги'=>32,
                 'Дата и время','Момент UTC','Часовой пояс','Пересчёт'=>25,
-                'Валюта','Год','Месяц'=>13,
+                'Валюта','Год','Месяц','Уровень'=>13,'Без курса'=>32,
                 default=>max(20,mb_strlen($title)+5),
             };
             // XLSX uses character widths, ODS uses points.
@@ -73,16 +74,22 @@ final class TableFile
         $writer->openToStream($file);
         try {
             $sheet = $writer->getCurrentSheet()->setName($name);
-            if ($xlsx) $sheet->setSheetView(new XLSX\Entity\SheetView(freezeRow:2));
+            $tree = in_array('Уровень',$columns,true);
+            if ($xlsx) {
+                $sheet->setSheetView(new XLSX\Entity\SheetView(freezeRow:2,freezeColumn:$tree?'B':'A'));
+                if ($tree) $sheet->setSummaryRowsBelowDetail(false);
+            }
             $header = new Style(fontBold:true,fontColor:'FFFFFF',backgroundColor:'185A50');
             $writer->addRow(Row::fromValuesWithStyle($columns,$header,height:24,detectFormulas:false));
             $date = new Style(format:'dd.mm.yyyy hh:mm:ss');
             $wrap = new Style(shouldWrapText:true);
+            $subtotal = new Style(fontBold:true,fontColor:'16473F',backgroundColor:'E1F3EF',shouldWrapText:true);
             $money = [];
             foreach ($rows as $row) {
                 $cells = [];
+                $bold = in_array($row['Вид строки']??'',['Итог','Группа'],true);
                 foreach ($row as $v) {
-                    $style = null;
+                    $style = $bold ? $subtotal : null;
                     if ($v instanceof Number) {
                         $scale = $v->scale;
                         $text = (string)$v;
@@ -91,17 +98,19 @@ final class TableFile
                         if (strlen($digits)>15 || sprintf('%.'.$scale.'F',(float)$text)!==$text) {
                             $v = $text;
                         } else {
-                            $style = $money[$scale] ??= new Style(format:'#,##0'.($scale ? '.'.str_repeat('0',$scale) : ''));
+                            $style = $money[(int)$bold][$scale] ??= ($style??new Style())->withFormat(
+                                '#,##0'.($scale ? '.'.str_repeat('0',$scale) : ''));
                             $v = (float)$text;
                         }
                     } elseif ($v instanceof DateTimeImmutable) $style = $date;
                     elseif (is_string($v)) {
                         Problem::check(mb_strlen($v)<=32767,'В ячейке больше 32 767 знаков. Выбери CSV или другой вид таблицы.');
-                        $style = $wrap;
+                        $style ??= $wrap;
                     }
                     $cells[] = Cell::fromValue($v,$style,detectFormulas:false);
                 }
-                $writer->addRow(new Row($cells));
+                // XLSX supports seven outline levels. The depth column keeps the full hierarchy.
+                $writer->addRow(new Row($cells,outlineLevel:min(7,$row['Уровень']??0)));
             }
             $sheet->setAutoFilter(new AutoFilter(0,1,count($columns)-1,$sheet->getWrittenRowCount()));
         } finally {

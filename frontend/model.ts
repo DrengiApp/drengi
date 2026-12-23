@@ -34,6 +34,7 @@ export type Totals = {asset:string;incoming:string;outgoing:string}
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string}
 export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
+export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
 export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
 type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean}[];setup?:boolean;zones?:string[]}
@@ -334,7 +335,7 @@ type Answers = {
   myTimezone:{timezone:string}
   catalog:Catalog; balances:{balances:Balance[];quotes:Quotes}; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
-  statement:Statement; journal:Journal; report:{groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string}
+  statement:Statement; journal:Journal; report:ReportData
   openings:{through:string|null;rows:Line[]}
   operation:Operation; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
