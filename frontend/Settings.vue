@@ -6,6 +6,7 @@ import Archive from './Archive.vue'
 import BookLogin from './BookLogin.vue'
 import Credentials from './Credentials.vue'
 import Icon from './Icon.vue'
+import InstallationPanel from './InstallationPanel.vue'
 import MemberZone from './MemberZone.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -16,7 +17,8 @@ import TwoFactor from './TwoFactor.vue'
 defineProps<{go:Go}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
-  keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт'}
+  keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
+  installation:'Сведения об установке'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>('menu'), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
@@ -29,6 +31,8 @@ function back(){
   error.value=''
 }
 watch(admin,ok=>{if(!ok && screen.value==='properties')back()})
+const management=computed(()=>account.value?.installationOwner && account.value.otp)
+watch(management,ok=>{if(!ok && screen.value==='installation')back()})
 function properties(){
   const {book,viewer}=state.value!
   previous=name.value=book.name
@@ -58,6 +62,8 @@ async function save(){
 <template>
   <People v-if="screen==='profile'||screen==='people'" :self="screen==='profile'" :go="go" :back="back" @close="emit('close')"/>
   <Archive v-else-if="screen==='archive'" :to-settings="back" @close="emit('close')"/>
+  <InstallationPanel v-else-if="management && screen==='installation'"
+    :title="titles[screen]" :back="back" @close="emit('close')"/>
   <Modal v-else :key="screen" :class="{'settings-menu':screen==='menu'}" :title="titles[screen]" :back="screen!=='menu'?back:undefined" :busy="busy" @close="emit('close')">
     <template v-if="screen==='menu'">
       <section class="settings-group">
@@ -96,6 +102,15 @@ async function save(){
         </button>
         <button @click="emit('close');go('history')">
           <Icon name="history"/><span>История правок</span><Icon name="next" :size="16"/>
+        </button>
+      </section>
+      <section v-if="account?.installationOwner" class="settings-group">
+        <h3>Управление установкой</h3>
+        <button v-if="!account.otp" @click="screen='otp'">
+          <Icon name="lock"/><span>Настроить двухфакторную защиту<small>Нужна для доступа к статистике установки</small></span><Icon name="next" :size="16"/>
+        </button>
+        <button v-else :autofocus="last==='installation'" @click="screen='installation'">
+          <Icon name="server"/><span>{{titles.installation}}</span><Icon name="next" :size="16"/>
         </button>
       </section>
       <small v-if="notice" role="status" class="mint">{{notice}}</small>

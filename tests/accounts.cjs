@@ -486,6 +486,9 @@ async function bookAddresses(owner){
 
 async function twoFactor(owner,other,page,identity,currentPassword){
   const setup={identity,currentPassword}
+  assert.equal((await api(owner,'session')).user.installationOwner,true)
+  await api(owner,'installationStats',{},409)
+  await api(owner,'installationStats',{identity},403)
   await api(owner,'reauthenticate',setup,403)
   await api(owner,'otpSetup',{currentPassword},409)
   await api(owner,'otpSetup',{...setup,currentPassword:'wrong'},403)
@@ -569,6 +572,9 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.equal((await api(owner,'session')).user.recoveryLeft,10)
   const recoveryLogin=await api(other,'signIn',{login:'local-owner',password:currentPassword,otp:adminSet.recoveryCodes[0]})
   assert.equal(recoveryLogin.user.recoveryLeft,9)
+  const denied=await api(other,'installationStats',{identity,verified_by:'app',appOnly:false},403)
+  assert.equal(denied.step,'reauth')
+  assert.equal(denied.appOnly,true)
   const restricted=await api(other,'resetMemberOtp',{...reset,appOnly:false,verified_by:'app'},403)
   assert.equal(restricted.step,'reauth')
   assert.equal(restricted.appOnly,true)
@@ -614,6 +620,9 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   // The target may be an administrator elsewhere. The requester must administer every active book.
   const third=await api(member,'createBook',{identity:user.id,name:'Мастерская',profile})
   const workshop=context(await catalog(member,third.book))
+  // A budget administrator who just signed in with the app still cannot manage the installation.
+  assert.equal((await api(invited,'session')).user.installationOwner,false)
+  await api(invited,'installationStats',{identity:user.id,...workshop},403)
   assert.equal(await allowed(),false)
   await fill(owner,'Текущий пароль',currentPassword)
   await fill(owner,'Одноразовый код',adminOtp())

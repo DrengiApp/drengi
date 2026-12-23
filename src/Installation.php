@@ -9,6 +9,19 @@ final readonly class Installation
 {
     public function __construct(private Connection $db) {}
 
+    public function stats(array $p, Accounts $accounts): array
+    {
+        Problem::check(isset($p['identity']),'Обнови страницу перед управлением установкой.',409);
+        Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM installation_owner'),'Доступно только владельцу установки.',403);
+        // Release the account lock before counting entries. The view enforces access again.
+        $this->db->transactional(fn()=>$accounts->requireRecent($p));
+        $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
+        $remaining = $this->db->fetchOne('SELECT floor(extract(epoch FROM deadline-clock_timestamp())*1000)::bigint
+            FROM installation_owner WHERE confirmed');
+        if (!$out || $remaining<=0) throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>true]);
+        return ['remainingMs'=>$remaining]+$out;
+    }
+
     /** Console only. Bind this empty ledger to the installation's private key and public address. */
     public function console(string $action): string
     {
