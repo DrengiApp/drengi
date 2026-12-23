@@ -21,7 +21,7 @@ final class TableFile
 
     public static function download(string $format, string $name, string $sheet, \Generator $rows): StreamedResponse
     {
-        Problem::check(isset(self::TYPES[$format]),'Выбери CSV, XLSX или ODS.');
+        Problem::check(isset(self::TYPES[$format]),'Выбери CSV, ODS или Excel.');
         Problem::check($rows->valid(),'По выбранным условиям нет данных для экспорта.');
         // PHP turns a year used as a column name into an integer key.
         $columns = array_map('strval',array_keys($rows->current()));
@@ -48,12 +48,11 @@ final class TableFile
     {
         $values = [];
         foreach ($row as $v) {
-            if ($v instanceof Number) $v = str_replace('.',',',(string)$v);
-            elseif ($v instanceof DateTimeImmutable) $v = $v->format(Clock::FORMAT);
+            if ($v instanceof DateTimeImmutable) $v = $v->format(Clock::FORMAT);
             elseif (is_string($v) && preg_match('/^[\s\p{Z}\p{Cf}]*[=+@\-\t\r\n＝＋－＠]/u',$v)) $v = "'".$v;
             $values[] = $v;
         }
-        Problem::check(fputcsv($file,$values,';','"','',"\r\n")!==false,'Не удалось сохранить CSV.',500);
+        Problem::check(fputcsv($file,$values,',','"','',"\r\n")!==false,'Не удалось сохранить CSV.',500);
     }
 
     private static function spreadsheet($file,string $format,string $name,array $columns,\Generator $rows): void

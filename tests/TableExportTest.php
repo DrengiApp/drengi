@@ -48,7 +48,7 @@ final class TableExportTest extends TestCase
         $rows=[];
         if ($q['format']==='csv') {
             self::assertSame("\xEF\xBB\xBF",fread($tmp,3));
-            while (($r=fgetcsv($tmp,0,';','"',''))!==false) $rows[]=$r;
+            while (($r=fgetcsv($tmp,0,',','"',''))!==false) $rows[]=$r;
         } else {
             if ($q['format']==='xlsx' && $q['view']==='report' && $q['layout']==='visual') {
                 $zip=new ZipArchive();
@@ -105,7 +105,7 @@ final class TableExportTest extends TestCase
         self::assertSame(['s360','i360'],array_slice(array_column($all,'ID операции'),0,2));
         self::assertSame('transfer1',array_last($all)['ID операции']);
         $filtered=$this->table(['layout'=>'analysis','text'=>'губки','target'=>'eur']);
-        self::assertSame(['-5,10'],array_column($filtered,'Оценка'));
+        self::assertSame(['-5.10'],array_column($filtered,'Оценка'));
         $statement=['view'=>'statement','account'=>'bank','asset'=>'eur','text'=>'губки','target'=>'eur'];
         $match=$this->table($statement);
         self::assertCount(1,$match);
@@ -113,20 +113,20 @@ final class TableExportTest extends TestCase
         self::assertSame($rows[1]['Остаток'],$match[0]['Остаток']);
         $totals=$this->table(['layout'=>'summary','text'=>'нет совпадений']+$statement);
         self::assertSame($rows[0]['Остаток'],$totals[0]['На конец']);
-        self::assertSame('147,70',$totals[0]['Расход']);
-        self::assertSame('750,00',$this->table(['view'=>'statement','account'=>'reserve','layout'=>'summary'])[0]['На конец']);
+        self::assertSame('147.70',$totals[0]['Расход']);
+        self::assertSame('750.00',$this->table(['view'=>'statement','account'=>'reserve','layout'=>'summary'])[0]['На конец']);
         $group=$this->table(['layout'=>'visual','ref'=>'food']);
         self::assertSame(['−15,60 EUR'],array_column($group,'Движение'));
         $summary=$this->table(['layout'=>'summary','kind'=>'transfer','account'=>'cash','asset'=>'eur','min'=>'2000'])[0];
         self::assertSame(['Мои счета / Наличные','Перевод','20,00 EUR'],[$summary['Счёт'],$summary['Вид операции'],$summary['Сумма от']]);
-        self::assertSame(['0,00','30,00','0,00'],[$summary['Переведено'],$summary['Получено переводом'],$summary['Доходы']]);
+        self::assertSame(['0.00','30.00','0.00'],[$summary['Переведено'],$summary['Получено переводом'],$summary['Доходы']]);
     }
 
     public function testFeePrecisionAndUntrustedText(): void
     {
         $q=['from'=>'2020-02-29','to'=>'2020-02-29','target'=>'eur'];
         $line=['when'=>'2020-02-29 16:23:05','kind'=>'transfer','tags'=>['t2']];
-        $note='=1+2; "текст"';
+        $note="=1+2, \"текст\"; ещё\nодна строка";
         (new Editor($this->db,self::ZONE))->run('save',['request'=>'11223344-aaaa-bbbb-cccc-aabbccddeeff','lines'=>[
             ['account'=>'bank','asset'=>'eur','minor'=>'-1000']+$line,
             ['account'=>'cash','asset'=>'usd','minor'=>'1100']+$line,
@@ -138,6 +138,7 @@ final class TableExportTest extends TestCase
         $q+=['account'=>'coins','layout'=>'analysis'];
         $csv=$this->table($q)[0];
         self::assertSame("'".$note,$csv['Комментарий']);
+        self::assertSame('-1234567891.23456789',$csv['Сумма']);
         self::assertSame('-123456789123456789',$csv['Сумма в минимальных единицах']);
         foreach (['xlsx','ods'] as $format) {
             $r=$this->table($q+compact('format')+['view'=>'statement'])[0];
@@ -158,9 +159,9 @@ final class TableExportTest extends TestCase
         self::assertSame('GEL · лари',$detail['Валюта']);
         self::assertSame('Нет курса',$detail['Оценка']);
         $analysis=$this->table($q+['layout'=>'analysis'])[0];
-        self::assertSame(['GEL','gel','8,51'],[$analysis['Валюта'],$analysis['ID валюты'],$analysis['Списано']]);
+        self::assertSame(['GEL','gel','8.51'],[$analysis['Валюта'],$analysis['ID валюты'],$analysis['Списано']]);
         $summary=$this->table($q+['layout'=>'summary']);
-        self::assertSame(['8,51','Нет курса'],array_column($summary,'Расходы'));
+        self::assertSame(['8.51','Нет курса'],array_column($summary,'Расходы'));
         self::assertSame('Нет курса',$summary[1]['Доходы минус расходы']);
         $report=$this->table($q+['view'=>'report','layout'=>'visual','step'=>'day']);
         self::assertSame('Нет курса',$report[0]['2020-02-29']);
@@ -180,7 +181,7 @@ final class TableExportTest extends TestCase
         foreach (['csv','xlsx','ods'] as $format) {
             $query=compact('format')+$q;
             $visual=$this->table($query+['layout'=>'visual']);
-            $numbers=static fn($row)=>array_map(static fn($col)=>(float)str_replace(',','.',(string)$row[$col]),
+            $numbers=static fn($row)=>array_map(static fn($col)=>(float)$row[$col],
                 ['Итого','2020-01','2020-02','2020-03']);
             self::assertSame([16.25,10.0,0.0,6.25],$numbers($visual[0]));
             self::assertSame([$q['from'],$q['to']],[$visual[0]['С'],$visual[0]['По']]);
@@ -193,7 +194,7 @@ final class TableExportTest extends TestCase
             $summary=$this->table($query+['layout'=>'summary']);
             self::assertSame(['2020-01','2020-02','2020-03','Итого'],array_column($summary,'Период'));
             self::assertSame(['2020-01-20','2020-02-29','2020-03-12'],[$summary[0]['С'],$summary[1]['По'],$summary[2]['По']]);
-            self::assertSame(33.75,(float)str_replace(',','.',(string)$summary[3]['Разница']));
+            self::assertSame(33.75,(float)$summary[3]['Разница']);
             $detail=$this->table($query+['layout'=>'detail']);
             self::assertContains('Продукты / Молоко',array_column($detail,'Статья'));
             $analysis=$this->table($query+['layout'=>'analysis']);
@@ -213,23 +214,22 @@ final class TableExportTest extends TestCase
     {
         $q=['view'=>'balances','from'=>'2020-02-29','to'=>'2020-02-29','accounts'=>['cash','bank','friend']];
         $raw=$this->table($q+['layout'=>'visual']);
-        self::assertSame(['124,50','2340,00','45,50','-60,30','2510,00','-60,30'],array_column($raw,'Остаток'));
+        self::assertSame(['124.50','2340.00','45.50','-60.30','2510.00','-60.30'],array_column($raw,'Остаток'));
         self::assertSame(['Мне должны','Я должен'],[$raw[2]['Раздел'],$raw[3]['Раздел']]);
         self::assertSame(['EUR','USD'],array_column($this->table($q+['layout'=>'summary']),'Валюта'));
         foreach (['csv','xlsx','ods'] as $format) {
             $query=$q+compact('format')+['target'=>'eur'];
-            $value=static fn($v)=>(float)str_replace(',','.',(string)$v);
             $summary=$this->table($query+['layout'=>'summary']);
-            self::assertSame(2455.18,$value($summary[0]['Остаток']));
+            self::assertSame(2455.18,(float)$summary[0]['Остаток']);
             self::assertSame(3,(int)$summary[0]['Счетов в выборке']);
             $visual=$this->table($query+['layout'=>'visual']);
             self::assertSame(['Мои счета / Наличные','Мои счета / Основная карта','Иван','Итого'],array_column($visual,'Счёт'));
             self::assertSame('Я должен',$visual[2]['Раздел']);
-            self::assertSame(-9.32,$value($visual[2]['Остаток']));
+            self::assertSame(-9.32,(float)$visual[2]['Остаток']);
             self::assertSame($summary[0]['Остаток'],$visual[3]['Остаток']);
             $detail=$this->table($query);
             self::assertSame(['EUR','EUR','EUR','USD'],array_column($detail,'Валюта'));
-            self::assertSame(-54.82,$value($detail[3]['В итог']));
+            self::assertSame(-54.82,(float)$detail[3]['В итог']);
             $analysis=$this->table($query+['layout'=>'analysis']);
             self::assertSame(['cash','bank','friend','friend'],array_column($analysis,'ID счёта'));
             self::assertSame('Мои счета',$analysis[0]['Папка счёта']);
@@ -237,24 +237,24 @@ final class TableExportTest extends TestCase
         }
         $rounded=$this->table(['from'=>'2016-01-02','to'=>'2016-01-02','accounts'=>['cash','joint1'],
             'layout'=>'summary','target'=>'usd']+$q);
-        self::assertSame('512,51',$rounded[0]['Остаток']);
+        self::assertSame('512.51',$rounded[0]['Остаток']);
     }
 
     public function testBalancesWithMissingPricesAndNoMovements(): void
     {
         $q=['view'=>'balances','from'=>'2016-01-01','to'=>'2016-01-01','accounts'=>['cash','friend'],'target'=>'eur'];
         $rows=$this->table($q+['layout'=>'visual']);
-        self::assertSame(['124,50','Нет курса','124,50'],array_column($rows,'Остаток'));
+        self::assertSame(['124.50','Нет курса','124.50'],array_column($rows,'Остаток'));
         self::assertSame('По счетам с курсом',$rows[2]['Счёт']);
         self::assertSame('USD',$rows[1]['Без курса']);
         $detail=$this->table($q);
-        self::assertSame(['124,50','',''],array_column($detail,'В итог'));
-        self::assertSame(['124,50','45,50','-60,30'],array_column($detail,'Остаток'));
+        self::assertSame(['124.50','',''],array_column($detail,'В итог'));
+        self::assertSame(['124.50','45.50','-60.30'],array_column($detail,'Остаток'));
         $missing=$this->table(['accounts'=>['friend'],'layout'=>'summary']+$q);
         self::assertSame(['Нет курса','1'],[$missing[0]['Остаток'],$missing[0]['Счетов без курса']]);
         $this->db->executeStatement("INSERT INTO objects(book,id,kind,name,parent) VALUES('personal','empty','account','Пустой','family')");
         $empty=['accounts'=>['empty'],'layout'=>'visual','zeros'=>true]+$q;
-        self::assertSame(['0,00','0,00'],array_column($this->table($empty),'Остаток'));
+        self::assertSame(['0.00','0.00'],array_column($this->table($empty),'Остаток'));
         self::assertSame('—',$this->table(['target'=>'']+$empty)[0]['Остаток']);
     }
 
