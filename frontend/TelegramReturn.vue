@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {api,bookUrl,Failure,pages,passwordRules} from './model'
+import {api,bookUrl,Failure,openNewAccount,pages,passwordRules} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -39,6 +39,7 @@ async function leave(){
       if(section && (Object.hasOwn(pages,section)||section==='change-password'))target+='#'+section
     }
   }catch{ /* The default page also works without storage or a saved budget. */ }
+  if(done.value && choice.value==='register')return openNewAccount(done.value.book)
   // Even a hash-only return must leave the callback and load the new session.
   history.replaceState(null,'',target)
   location.reload()

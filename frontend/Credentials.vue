@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,bookUrl,Failure,inviteToken,passwordRules,useSession,type InviteInfo} from './model'
+import {account,api,Failure,inviteToken,openNewAccount,passwordRules,useSession,type InviteInfo} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -33,9 +33,12 @@ async function submit(){
   try{
     if(signup){
       const result=await api('register',{...data,token:inviteToken,profile:profile.value})
-      location.replace(bookUrl(result.book))
+      openNewAccount(result.book)
+    }else if(p.mode==='signup'){
+      await api('signup',data)
+      openNewAccount()
     }else{
-      useSession(p.mode==='signup'?await api('signup',data):editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):
+      useSession(editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):
         await api('signIn',{...data,otp:otp.value||undefined}))
       password.value=previous.value=otp.value=''
       emit('done')

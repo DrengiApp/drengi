@@ -17,7 +17,7 @@ import Sessions from './Sessions.vue'
 import TelegramAccount from './TelegramAccount.vue'
 import TwoFactor from './TwoFactor.vue'
 
-const props=defineProps<{go:Go;initial:'menu'|'account'}>()
+const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',

@@ -135,6 +135,11 @@ const requested=new URLSearchParams(location.search).get('book')
 let book=requested||'personal'
 export const findBook=(address:string)=>books.value.find(b=>b.book===address||b.logins.includes(address.toLowerCase()))
 export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:findBook(id)?.logins[0]??id})
+export function openNewAccount(book?:string){
+  // Only the transition from successful registration carries the offer. No account data in the URL.
+  history.replaceState({offerOtp:true},'',book?bookUrl(book):'/')
+  location.reload()
+}
 function startBook(){
   if(requested)return findBook(requested)?.book??requested
   try {

@@ -9,6 +9,7 @@ import TelegramReturn from './TelegramReturn.vue'
 import Books from './Books.vue'
 import People from './People.vue'
 import Settings from './Settings.vue'
+import OtpOffer from './OtpOffer.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Entry from './Entry.vue'
@@ -24,7 +25,7 @@ import Month from './Month.vue'
 const path=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
 const installation=local?'Локально':location.host
 const page=ref<Page>(path())
-const settings=ref<false|'menu'|'account'>(false)
+const settings=ref<false|'menu'|'account'|'otp'>(false)
 const reload=()=>location.reload()
 const menu=ref(false), logout=ref(false), problem=ref(''), saving=ref(false)
 let visits=0
@@ -143,6 +144,7 @@ if(!telegramCallback)bootstrap().then(openPasswordSettings)
         </div>
       </div>
     </header>
+    <OtpOffer class="frame" @setup="settings='otp'"/>
     <aside v-if="importedPeople" class="frame panel stack" role="status">
       <strong>Импорт завершён</strong>
       <span>В файле несколько профилей. Их можно связать с участниками бюджета или пригласить людей по ссылке.</span>
@@ -225,6 +227,7 @@ if(!telegramCallback)bootstrap().then(openPasswordSettings)
         <p v-if="unavailable && 'deleted' in unavailable" class="mint" role="status">Бюджет «{{unavailable.deleted}}» удалён.</p>
         <p v-else-if="unavailable" class="warn" role="alert">{{unavailable.error}}</p>
         <Books/>
+        <OtpOffer @setup="settings='otp'"/>
         <button class="link" @click="exit">Выйти из аккаунта</button>
         <p v-if="problem" class="warn" role="alert">{{problem}}</p>
       </template>

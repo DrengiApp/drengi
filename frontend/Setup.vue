@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {nextTick,reactive,ref,watch} from 'vue'
-import {api,bookUrl,currencyList,dark,Failure,zoneOptions} from './model'
+import {api,currencyList,dark,Failure,openNewAccount,zoneOptions} from './model'
 import Credentials from './Credentials.vue'
 import BookLogin from './BookLogin.vue'
 import Notice from './Notice.vue'
@@ -28,7 +28,7 @@ async function save(){
   error.value='';busy.value=true
   try{
     const result=await api('setup',{...credentials,...fields,code:code.value.replace(/[\s-]/g,''),theme:dark.value?'dark':'light'})
-    location.replace(bookUrl(result.book))
+    openNewAccount(result.book)
   }catch(e){
     if(e instanceof Failure){
       complete.value=e.status===410
