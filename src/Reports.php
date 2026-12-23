@@ -103,7 +103,7 @@ final readonly class Reports
     public function version(?string $op = null): int
     {
         return (int)$this->db->fetchOne('SELECT coalesce(max(version),0) FROM history'.
-            ($op ? ' WHERE op=?' : ''), $op ? [$op] : []);
+            ($op!==null ? ' WHERE op=?' : ''), $op!==null ? [$op] : []);
     }
 
     private function local(string $alias=''): string
@@ -412,7 +412,7 @@ final readonly class Reports
         $rows = $this->db->fetchAllAssociative("SELECT op,version,action,actor,changed,reason,
             CASE WHEN action='asset' THEN prior-'prices' ELSE prior END prior,
             CASE WHEN action='asset' THEN result-'prices' ELSE result END result,
-            count(*) OVER() AS total FROM history ".($op ? 'WHERE op=?' : '')." ORDER BY version DESC $limit", $op ? [$op] : []);
+            count(*) OVER() AS total FROM history ".($op!==null ? 'WHERE op=?' : '')." ORDER BY version DESC $limit", $op!==null ? [$op] : []);
         foreach ($rows as &$r) {
             $r['prior'] = json_decode($r['prior']??'null');
             $r['result'] = json_decode($r['result']??'null');

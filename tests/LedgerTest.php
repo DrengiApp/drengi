@@ -129,6 +129,24 @@ final class LedgerTest extends TestCase
         self::assertSame(3,$this->read->history(['op'=>$key])['changeCount']);
     }
 
+    public function testArchiveOperationZeroHasItsOwnHistory(): void
+    {
+        $this->db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,asset,minor,note,tags,author)
+            SELECT 'personal','0','2020-03-01 10:00','2020-03-01 10:00+01','archive','transfer',a,'eur',v,'','{}','me'
+            FROM (VALUES ('bank',-400),('cash',400)) t(a,v)");
+        $this->write(['lines'=>[$this->line()]]);
+        $op=$this->read->operation('0');
+        self::assertSame(0,$op['version']);
+        self::assertSame(0,$this->read->history(['op'=>'0'])['changeCount']);
+        $op['lines'][0]['note']='Проверка';
+        $saved=$this->write($op);
+        self::assertSame('0',$saved['op']);
+        $this->reject($op+['reason'=>'Дубль'],409,'void');
+        $this->write($saved+['reason'=>'Дубль'],'void');
+        self::assertSame([],$this->read->lines('0'));
+        self::assertSame(['void','edit'],array_column($this->read->history(['op'=>'0'])['changes'],'action'));
+    }
+
     public function testPairFeeAndReporting(): void
     {
         $a = $this->line('stellar','-121234567','mtl','transfer',null);

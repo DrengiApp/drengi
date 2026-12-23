@@ -88,8 +88,9 @@ final class Editor
             [$op,$before,$result] = Icons::edit($this->db,$data);
         } else {
             Problem::check(in_array($action, ['save','void'], true));
-            $before = $op ? $this->read->lines($op) : [];
-            if ($op) {
+            $before = [];
+            if ($op !== '') {
+                $before = $this->read->lines($op);
                 Problem::check($before && $this->read->version($op) === ($data['version']??null),
                     'Операцию уже изменили. Открой её заново. Черновик сохранён в форме.', 409);
                 Problem::check($before[0]['kind'] !== 'opening', 'Начальный остаток из выгрузки доступен только для чтения.');
