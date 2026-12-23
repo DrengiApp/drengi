@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onDeactivated,ref,useId,watch} from 'vue'
-import {api,hidden,locked,replaced,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
+import {api,hidden,locked,mainAsset,replaced,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
 import {filterScope} from './useFilters'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
@@ -15,7 +15,8 @@ const title={journal:'Экспорт журнала',statement:'Экспорт �
 const id=useId()
 const choices=computed(()=>balances?[
   ['summary','Итоги',p.query?.target?'Общий остаток в выбранной валюте.':'Общий остаток по каждой валюте.'],
-  ['visual','Наглядно','Счета с папками, долги и итоги как на экране.'],
+  ['visual','Наглядно',p.query?.target?'По строке на счёт. Только итог в '+units.value[p.query.target]?.code+'.'
+    :'Счета по строкам, валюты по столбцам и итог в '+units.value[mainAsset.value]?.code+'.'],
   ['detail','Подробно',p.query?.target?'Исходные остатки и вклад каждой валюты в итог.':'Остатки по счетам и валютам, архив и дата сверки.'],
   ['analysis','Для анализа','Отдельные столбцы для папок, признаков счёта и идентификаторов.']
 ]:p.view==='report'?[

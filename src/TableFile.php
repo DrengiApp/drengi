@@ -75,7 +75,7 @@ final class TableFile
             $sheet = $writer->getCurrentSheet()->setName($name);
             $tree = in_array('Уровень',$columns,true);
             if ($xlsx) {
-                $sheet->setSheetView(new XLSX\Entity\SheetView(freezeRow:2,freezeColumn:$tree?'B':'A'));
+                $sheet->setSheetView(new XLSX\Entity\SheetView(freezeRow:2,freezeColumn:($tree || $columns[0]==='Счёт')?'B':'A'));
                 if ($tree) $sheet->setSummaryRowsBelowDetail(false);
             }
             $header = new Style(fontBold:true,fontColor:'FFFFFF',backgroundColor:'185A50');
@@ -84,9 +84,9 @@ final class TableFile
             $wrap = new Style(shouldWrapText:true);
             $subtotal = new Style(fontBold:true,fontColor:'16473F',backgroundColor:'E1F3EF',shouldWrapText:true);
             $money = [];
-            foreach ($rows as $row) {
+            foreach ($rows as $key=>$row) {
                 $cells = [];
-                $bold = in_array($row['Вид строки']??'',['Итог','Группа'],true);
+                $bold = $key==='total' || in_array($row['Вид строки']??'',['Итог','Группа'],true);
                 foreach ($row as $v) {
                     $style = $bold ? $subtotal : null;
                     if ($v instanceof Number) {

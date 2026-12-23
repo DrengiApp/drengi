@@ -28,11 +28,12 @@ final readonly class TableExport
         $this->statement = $query['view']==='statement';
         $this->target = $query['target']??'';
         $this->mode = ($query['mode']??'')==='current' ? 'По текущему курсу' : 'На дату операции';
+        $priced = $this->target!=='' || ($query['view']==='balances' && $query['layout']==='visual');
         Problem::check(($query['revision']??null)===$this->reports->version()
-            && ($this->target==='' || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
+            && (!$priced || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
             'Операции или курсы изменились. Обнови данные и повтори экспорт.',409);
         $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to,debt,excluded,hidden,through FROM objects');
-        $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,hidden,
+        $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,hidden,main,
             CASE WHEN count(*) OVER (PARTITION BY code)>1 THEN code||' · '||name ELSE code END AS label FROM assets
             ORDER BY main DESC,position,id");
     }
@@ -90,17 +91,22 @@ final readonly class TableExport
             $byAccount[$id] = [];
         }
         $target = $this->target;
+        $valuation = $target;
+        if ($layout==='visual' && $target==='') {
+            $valuation = (string)array_find_key($this->assets,static fn($asset)=>$asset['main']);
+        }
         $totals = $missing = $net = [];
-        foreach ($this->reports->balanceRows($q['from'],$accounts,$target) as $r) {
+        foreach ($this->reports->balanceRows($q['from'],$accounts,$valuation) as $r) {
             $id = $r['account'];
             if ($r['minor']==='0' && (!$zeros || (!$archive && $this->assets[$r['asset']]['hidden']))) continue;
             $byAccount[$id][$r['asset']] = $r;
-            if ($target==='') continue;
+            if ($valuation==='') continue;
             if ($r['missing']!==null) $missing[$id][$this->assets[$r['missing']]['label']] = true;
             else $net[$id] = bcadd($net[$id]??'0',$r['converted'],0);
         }
 
         $date = ['На дату'=>$q['from'],'Часовой пояс'=>$this->zone];
+        $grand = null;
         foreach ($accounts as $id) {
             $account = $this->objects[$id];
             $parts = $byAccount[$id];
@@ -109,6 +115,7 @@ final readonly class TableExport
             $value = $gap!=='' ? null : ($net[$id]??'0');
             if ($target==='' && $account['debt']) {
                 $parts = array_filter($parts,static fn($p)=>$p['minor']!=='0') ?: $parts;
+                $byAccount[$id] = $parts;
             }
             if ($layout==='detail' || $layout==='analysis') {
                 $archived = false;
@@ -129,27 +136,47 @@ final readonly class TableExport
                 }
                 continue;
             }
-            $values = $target!=='' ? [$target=>$value] : array_column($parts,'minor','asset');
-            foreach ($values ?: [''=>'0'] as $asset=>$minor) {
-                $asset = (string)$asset;
-                if ($minor!==null) $totals[$asset] = bcadd($totals[$asset]??'0',$minor,0);
-                if ($layout==='visual') yield ['Счёт'=>$this->path($id),
-                    'Остаток'=>$asset===''?'—':$this->amount($asset,$minor),'Валюта'=>$this->assets[$asset]['label']??'',
-                    'Раздел'=>self::section($account,$minor),'Вид строки'=>'Счёт','Без курса'=>$gap]+$date;
+            if ($target==='') foreach ($parts as $asset=>$part) {
+                $totals[$asset] = bcadd($totals[$asset]??'0',$part['minor'],0);
+            }
+            if ($valuation!=='') {
+                $net[$id] = $value;
+                if ($value!==null) $grand = bcadd($grand??'0',$value,0);
             }
         }
         if ($layout==='detail' || $layout==='analysis') return;
-        if ($target!=='' && !$totals) $totals[$target] = null;
-        if (count($totals)>1) unset($totals['']);
-        foreach (array_intersect_key($this->assets+[''=>[]],$totals) as $asset=>$unit) {
-            $sum = ['Остаток'=>$asset===''?'—':$this->amount((string)$asset,$totals[$asset]),'Валюта'=>$unit['label']??''];
-            if ($layout==='summary') {
-                yield $sum+['Счетов в выборке'=>count($accounts),'Счетов без курса'=>count($missing)]+$date;
-            } else {
-                $label = $missing && $totals[$asset]!==null ? 'По счетам с курсом' : 'Итого';
-                yield ['Счёт'=>$label]+$sum+['Раздел'=>'','Вид строки'=>'Итог','Без курса'=>'']+$date;
+        if ($layout==='summary') {
+            if ($target!=='') $totals[$target] = $grand;
+            foreach (array_intersect_key($this->assets,$totals) ?: [''=>[]] as $asset=>$unit) {
+                yield ['Остаток'=>$asset===''?'—':$this->amount((string)$asset,$totals[$asset]),
+                    'Валюта'=>$unit['label']??'','Счетов в выборке'=>count($accounts),'Счетов без курса'=>count($missing)]+$date;
             }
+            return;
         }
+
+        // Imported currencies can share both the code and the name. Never overwrite another column.
+        $heading = 'Итого в '.$this->assets[$valuation]['label'];
+        $columns = [];
+        foreach (array_intersect_key($this->assets,$totals) as $asset=>$unit) {
+            $name = $unit['label'];
+            for ($n=2;isset($columns[$name]) || in_array($name,['Счёт','Уровень',$heading],true);++$n) {
+                $name = $unit['label'].' ('.$n.')';
+            }
+            $columns[$name] = (string)$asset;
+        }
+        foreach ($accounts as $id) {
+            $row = ['Счёт'=>$this->path($id)];
+            foreach ($columns as $name=>$asset) {
+                $part = $byAccount[$id][$asset]??null;
+                $row[$name] = $part ? $this->amount($asset,$part['minor']) : '';
+            }
+            $row[$heading] = $this->amount($valuation,$net[$id]);
+            yield $row;
+        }
+        $row = ['Счёт'=>$missing && $grand!==null ? 'Итого · пересчёт частичный' : 'Итого'];
+        foreach ($columns as $name=>$asset) $row[$name] = $this->amount($asset,$totals[$asset]);
+        $row[$heading] = $this->amount($valuation,$grand);
+        yield 'total'=>$row;
     }
 
     private static function section(array $account,?string $minor): string

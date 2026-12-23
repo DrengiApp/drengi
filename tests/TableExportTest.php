@@ -50,14 +50,16 @@ final class TableExportTest extends TestCase
             self::assertSame("\xEF\xBB\xBF",fread($tmp,3));
             while (($r=fgetcsv($tmp,0,',','"',''))!==false) $rows[]=$r;
         } else {
-            if ($q['format']==='xlsx' && $q['view']==='report' && $q['layout']==='visual') {
+            if ($q['format']==='xlsx' && in_array($q['view'],['report','balances'],true) && $q['layout']==='visual') {
                 $zip=new ZipArchive();
                 self::assertTrue($zip->open(stream_get_meta_data($tmp)['uri']));
                 $sheet=$zip->getFromName('xl/worksheets/sheet1.xml');
                 $zip->close();
                 self::assertStringContainsString('topLeftCell="B2"',$sheet);
-                self::assertStringContainsString('summaryBelow="0"',$sheet);
-                self::assertStringContainsString('outlineLevel="1"',$sheet);
+                if ($q['view']==='report') {
+                    self::assertStringContainsString('summaryBelow="0"',$sheet);
+                    self::assertStringContainsString('outlineLevel="1"',$sheet);
+                }
             }
             $reader=$q['format']==='ods' ? new ODS\Reader() : new XLSX\Reader();
             $reader->open(stream_get_meta_data($tmp)['uri']);
@@ -213,20 +215,24 @@ final class TableExportTest extends TestCase
     public function testBalanceFilesMatchOriginalCurrenciesAndConvertedDebt(): void
     {
         $q=['view'=>'balances','from'=>'2020-02-29','to'=>'2020-02-29','accounts'=>['cash','bank','friend']];
-        $raw=$this->table($q+['layout'=>'visual']);
-        self::assertSame(['124.50','2340.00','45.50','-60.30','2510.00','-60.30'],array_column($raw,'Остаток'));
-        self::assertSame(['Мне должны','Я должен'],[$raw[2]['Раздел'],$raw[3]['Раздел']]);
         self::assertSame(['EUR','USD'],array_column($this->table($q+['layout'=>'summary']),'Валюта'));
         foreach (['csv','xlsx','ods'] as $format) {
+            $raw=$this->table($q+compact('format')+['layout'=>'visual']);
+            self::assertSame(['Счёт','EUR','USD','Итого в EUR'],array_keys($raw[0]));
+            self::assertSame(['Мои счета / Наличные','Мои счета / Основная карта','Иван','Итого'],array_column($raw,'Счёт'));
+            self::assertSame([124.50,2340.00,45.50,2510.00],array_map('floatval',array_column($raw,'EUR')));
+            self::assertSame(['',''],[(string)$raw[0]['USD'],(string)$raw[1]['USD']]);
+            self::assertSame([-60.30,-60.30],[(float)$raw[2]['USD'],(float)$raw[3]['USD']]);
             $query=$q+compact('format')+['target'=>'eur'];
             $summary=$this->table($query+['layout'=>'summary']);
             self::assertSame(2455.18,(float)$summary[0]['Остаток']);
             self::assertSame(3,(int)$summary[0]['Счетов в выборке']);
             $visual=$this->table($query+['layout'=>'visual']);
-            self::assertSame(['Мои счета / Наличные','Мои счета / Основная карта','Иван','Итого'],array_column($visual,'Счёт'));
-            self::assertSame('Я должен',$visual[2]['Раздел']);
-            self::assertSame(-9.32,(float)$visual[2]['Остаток']);
-            self::assertSame($summary[0]['Остаток'],$visual[3]['Остаток']);
+            self::assertSame(['Счёт','Итого в EUR'],array_keys($visual[0]));
+            self::assertSame(array_column($raw,'Счёт'),array_column($visual,'Счёт'));
+            self::assertSame(array_column($raw,'Итого в EUR'),array_column($visual,'Итого в EUR'));
+            self::assertSame(-9.32,(float)$visual[2]['Итого в EUR']);
+            self::assertSame($summary[0]['Остаток'],$visual[3]['Итого в EUR']);
             $detail=$this->table($query);
             self::assertSame(['EUR','EUR','EUR','USD'],array_column($detail,'Валюта'));
             self::assertSame(-54.82,(float)$detail[3]['В итог']);
@@ -244,18 +250,20 @@ final class TableExportTest extends TestCase
     {
         $q=['view'=>'balances','from'=>'2016-01-01','to'=>'2016-01-01','accounts'=>['cash','friend'],'target'=>'eur'];
         $rows=$this->table($q+['layout'=>'visual']);
-        self::assertSame(['124.50','Нет курса','124.50'],array_column($rows,'Остаток'));
-        self::assertSame('По счетам с курсом',$rows[2]['Счёт']);
-        self::assertSame('USD',$rows[1]['Без курса']);
+        self::assertSame(['124.50','Нет курса','124.50'],array_column($rows,'Итого в EUR'));
+        self::assertSame('Итого · пересчёт частичный',$rows[2]['Счёт']);
+        $raw=$this->table(['target'=>'','layout'=>'visual']+$q);
+        self::assertSame(['Итого · пересчёт частичный','170.00','-60.30','124.50'],array_values($raw[2]));
         $detail=$this->table($q);
+        self::assertSame('USD',$detail[1]['Без курса']);
         self::assertSame(['124.50','',''],array_column($detail,'В итог'));
         self::assertSame(['124.50','45.50','-60.30'],array_column($detail,'Остаток'));
         $missing=$this->table(['accounts'=>['friend'],'layout'=>'summary']+$q);
         self::assertSame(['Нет курса','1'],[$missing[0]['Остаток'],$missing[0]['Счетов без курса']]);
         $this->db->executeStatement("INSERT INTO objects(book,id,kind,name,parent) VALUES('personal','empty','account','Пустой','family')");
         $empty=['accounts'=>['empty'],'layout'=>'visual','zeros'=>true]+$q;
-        self::assertSame(['0.00','0.00'],array_column($this->table($empty),'Остаток'));
-        self::assertSame('—',$this->table(['target'=>'']+$empty)[0]['Остаток']);
+        self::assertSame(['0.00','0.00'],array_column($this->table($empty),'Итого в EUR'));
+        self::assertSame($this->table($empty),$this->table(['target'=>'']+$empty));
     }
 
     public function testOnlyZeroBalancesInArchivedCurrenciesNeedBothSwitches(): void
@@ -269,11 +277,26 @@ final class TableExportTest extends TestCase
             ]]]);
             self::assertSame($i?['EUR']:['EUR','GEL · лр'],array_column($this->table($q),'Валюта'));
             self::assertSame($i?'2340.00':'Нет курса',$this->table($q+['target'=>'eur'])[0]['Остаток']);
+            $matrix=$this->table(['layout'=>'visual']+$q);
+            self::assertSame($i?null:'-12.34',$matrix[0]['GEL · лр']??null);
+            self::assertSame($i?'2340.00':'Нет курса',$matrix[1]['Итого в EUR']);
             $all=$this->table($q+['archive'=>true]);
             self::assertSame(['EUR','GEL · лр'],array_column($all,'Валюта'));
             self::assertSame($i?'0.00':'-12.34',$all[1]['Остаток']);
         }
+        self::assertSame('0.00',$this->table(['layout'=>'visual','archive'=>true]+$q)[0]['GEL · лр']);
         self::assertSame(['EUR'],array_column($this->table(['archive'=>true,'zeros'=>false]+$q),'Валюта'));
+    }
+
+    public function testMatrixKeepsSeparateColumnsForIdenticallyNamedCurrencies(): void
+    {
+        $this->db->executeStatement("UPDATE assets SET name='лари' WHERE id='gel2'");
+        (new Editor($this->db,self::ZONE))->run('save',['request'=>'11223344-aaaa-bbbb-cccc-aabbccddeeff','lines'=>[
+            ['when'=>'2020-02-29 10:30:00','kind'=>'expense','account'=>'bank','ref'=>'food','asset'=>'gel','minor'=>'-851'],
+            ['when'=>'2020-02-29 10:30:00','kind'=>'expense','account'=>'bank','ref'=>'food','asset'=>'gel2','minor'=>'-120'],
+        ]]);
+        $rows=$this->table(['view'=>'balances','layout'=>'visual','accounts'=>['bank'],'from'=>'2020-02-29','to'=>'2020-02-29']);
+        self::assertSame(['-8.51','-1.20'],[$rows[0]['GEL · лари'],$rows[0]['GEL · лари (2)']]);
     }
 
     public function testRejectsInvalidBalanceSelection(): void
@@ -291,6 +314,7 @@ final class TableExportTest extends TestCase
     public function testRejectsStaleOrEmptyExports(): void
     {
         foreach ([[['revision'=>-1],409],[['target'=>'eur','snapshot'=>'old'],409],[['text'=>'нет совпадений'],422],
+            [['view'=>'balances','layout'=>'visual','accounts'=>['cash'],'snapshot'=>'old'],409],
             [['format'=>'zip'],422],[['view'=>'other'],422],[['layout'=>'all'],422]] as [$q,$code]) {
             try {
                 $this->table($q);
