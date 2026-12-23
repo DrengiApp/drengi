@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
 import {api,bootstrap,changes,icon,state,toast,type Go,type Invitation as Pending,type Person} from './model'
+import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Icon from './Icon.vue'
 import IconGallery from './IconGallery.vue'
@@ -13,6 +14,11 @@ const p=defineProps<{go:Go;self?:boolean;back?:()=>void}>()
 const emit=defineEmits<{close:[]}>()
 const viewer=computed(()=>state.value!.viewer)
 const people=ref<Person[]>([]), pending=ref<Pending[]>([])
+const {data:counts,error:countError}=useData('peopleTotals',()=>people.value.length?{}:null)
+function total(person:Person){
+  const totals=counts.value?.totals
+  if(totals)return Object.hasOwn(totals,person.id)?totals[person.id]:0
+}
 const selected=ref<Person>(), inviting=ref(false), target=ref<Person>()
 const creatingService=ref(false), serviceName=ref('')
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
@@ -127,7 +133,7 @@ function entries(person:Person){
       <button class="primary" @click="invite()"><Icon name="add"/>Пригласить участника</button>
       <button class="soft" @click="serviceName='';error='';creatingService=true"><Icon name="key"/>Создать сервисный аккаунт</button>
     </template>
-    <Notice :error="listError"/>
+    <Notice :error="listError||countError"/>
     <small v-if="loading" role="status">Загружаю участников…</small>
     <template v-if="pending.length && viewer.admin">
       <h3>Действующие ссылки</h3>
@@ -147,7 +153,7 @@ function entries(person:Person){
             <img v-if="person.icon" class="avatar" :src="icon(person.icon)" alt="">
             <span class="avatar" v-else aria-hidden="true">{{Array.from(person.name)[0]?.toUpperCase()}}</span>
             <span><strong>{{person.name}}{{person.id===viewer.member?' · Я':''}}</strong>
-              <small>{{status(person)}} · Операций {{person.total}}</small>
+              <small>{{status(person)}}<template v-if="!countError"> · Операций {{total(person)??'…'}}</template></small>
             </span>
             <Icon name="next" :size="15"/>
           </button>
@@ -171,7 +177,7 @@ function entries(person:Person){
       <h3 ref="assignmentTitle" tabindex="-1">{{assignment?'Привязать профиль?':'Отвязать профиль?'}}</h3>
       <p v-if="assignment">В операциях профиля «{{selected.name}}» будут видны имя и аватар участника «{{assignment.name}}».</p>
       <p v-else>Вместо имени и аватара участника «{{assignedName(selected)}}» в операциях снова будет виден профиль «{{selected.name}}».</p>
-      <strong>Операций · {{selected.total.toLocaleString('ru')}}</strong>
+      <strong v-if="!countError">Операций · {{total(selected)?.toLocaleString('ru')??'…'}}</strong>
       <small>Исходный автор и подписи в истории правок сохранятся. Права доступа не изменятся.</small>
       <div class="flex wrap">
         <button class="soft" :disabled="busy" @click="assignment=undefined;error=''">Отмена</button>
@@ -201,15 +207,15 @@ function entries(person:Person){
         <small>Изменения видны только в этом бюджете. Подписи в истории правок сохраняются.</small>
         <button type="submit" form="profile-form" class="primary" :disabled="busy||!dirty">Сохранить профиль</button>
       </template>
-      <button v-if="selected.total" class="soft" @click="entries(selected)">
-        <Icon name="list"/>{{selected.assigned_to?'Операции исходного профиля':'Операции автора'}} · {{selected.total}}
+      <button v-if="total(selected)!==0" class="soft" @click="entries(selected)">
+        <Icon name="list"/>{{selected.assigned_to?'Операции исходного профиля':'Операции автора'}}<template v-if="counts"> · {{total(selected)}}</template>
       </button>
       <details v-if="viewer.admin && aliases.length" class="rules">
         <summary>Привязанные профили · {{aliases.length}}</summary>
         <div class="people-list">
           <small v-if="dirty && selected.active">Сначала сохрани изменения в профиле.</small>
           <button v-for="profile in aliases" :key="profile.id" class="between identity" :disabled="busy||dirty" @click="edit(profile)">
-            <span><strong>{{profile.name}}</strong><small>Операций {{profile.total}}</small></span>
+            <span><strong>{{profile.name}}</strong><small v-if="!countError">Операций {{total(profile)??'…'}}</small></span>
             <Icon name="next" :size="15"/>
           </button>
         </div>

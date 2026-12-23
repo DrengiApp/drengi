@@ -102,15 +102,23 @@ final readonly class Budgets
 
     public function people(bool $admin): array
     {
-        $people = $this->db->fetchAllAssociative("SELECT p.*,count(DISTINCT e.op) AS total
-            FROM book_people p JOIN objects o ON o.id=p.id OR o.assigned_to=p.id
-            LEFT JOIN entries e ON e.author=o.id AND e.kind<>'opening'
-            GROUP BY p.id,p.name,p.icon,p.active,p.admin,p.linked,p.assigned_to,p.service
-            ORDER BY p.admin DESC,p.active DESC,p.linked DESC,lower(p.name),p.id");
+        $people = $this->db->fetchAllAssociative("SELECT * FROM book_people
+            ORDER BY admin DESC,active DESC,linked DESC,lower(name),id");
         $invitations = $admin ? $this->db->fetchAllAssociative("SELECT i.id,i.target,coalesce(p.name,i.suggested_name) AS name,
             extract(epoch FROM i.expires)::bigint AS expires FROM book_invitations i LEFT JOIN book_people p ON i.target=p.id
             WHERE i.expires>now() ORDER BY i.expires") : [];
         return compact('people','invitations');
+    }
+
+    public function peopleTotals(): array
+    {
+        // Count each operation once for its original author and once for the linked profile.
+        $totals = $this->db->fetchAllKeyValue("SELECT id,count(*) AS total FROM (
+            SELECT DISTINCT a.id,e.op FROM entries e JOIN book_people p ON p.id=e.author
+            CROSS JOIN LATERAL (VALUES (p.id),(p.assigned_to)) a(id)
+            WHERE e.kind<>'opening' AND a.id IS NOT NULL
+        ) ops GROUP BY id");
+        return ['totals'=>(object)$totals];
     }
 
     private function invitation(array $p): array

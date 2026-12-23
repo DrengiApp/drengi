@@ -226,6 +226,7 @@ final class Api
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin']),
+            'peopleTotals' => $budgets->peopleTotals(),
             'createServiceAccount' => $budgets->createServiceAccount($p),
             'apiKeys' => (new ApiKeys($db))->listing($p['owner']??$viewer['member'],$viewer) + [
                 'root'=>$this->origin().ApiV1::PATHS['root'],

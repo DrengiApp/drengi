@@ -39,7 +39,7 @@ export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:stri
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
 export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
 type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
-export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;total:number;assigned_to:string|null}
+export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null}
 export type ApiKey = {id:string;member:string;name:string;created:number;scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;keys:ApiKey[]}
@@ -330,7 +330,8 @@ const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as 
 type Answers = {
   session:Overview; signIn:Overview; credentials:Overview; theme:{ok:boolean}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
-  people:{people:Person[];invitations:Invitation[]}; invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
+  people:{people:Person[];invitations:Invitation[]}; peopleTotals:{totals:Record<string,number>}
+  invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:Blob; convert:Blob; exportTable:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
