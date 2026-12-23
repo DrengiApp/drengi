@@ -47,7 +47,7 @@ final class Api
             if (!$this->validHost($request)) throw new Problem('Запрос отклонён.',403,['code'=>'invalid_host']);
             Problem::check($resource!=='missing','Ресурс не найден.',404);
             $method = $request->getRealMethod();
-            $methods = ApiV1::WRITES[$resource]??[];
+            $methods = ApiV1::writes($resource);
             $allowed = [...($resource==='void'?[]:['GET','HEAD']),...array_keys($methods)];
             Problem::check(in_array($method,$allowed,true),'Метод недоступен для этого ресурса.',405);
             $write = $methods[$method]??null;
@@ -57,9 +57,12 @@ final class Api
             $result = Database::inBook(Database::open(),$budget,function (Connection $db) use ($request,$resource,$id,$write) {
                 $identity = (new ApiKeys($db))->authenticate($request->headers->get('Authorization',''));
                 $api = new ApiV1($db,$this->origin(),$identity);
-                return $write===null ? $api->read($resource,$id,$request->query->all()) : $api->write($write,$id,$request);
+                return $write===null ? $api->read($resource,$id,$request->query->all()) : $api->write($resource,$id,$request);
             },$write!==null);
-            if ($write==='create') return self::json($result,201,['Location'=>$result['links']['transaction']??$result['links']['self']]);
+            if ($write==='transactions:create' || $write==='catalog:create') {
+                $links = $result['links'];
+                return self::json($result,201,['Location'=>$links['resource']??$links['transaction']??$links['self']]);
+            }
             return self::json($result);
         } catch (Problem $e) {
             $status = $e->getCode();

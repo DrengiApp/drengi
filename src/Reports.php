@@ -106,6 +106,12 @@ final readonly class Reports
             ($op!==null ? ' WHERE op=?' : ''), $op!==null ? [$op] : []);
     }
 
+    public function catalogVersion(): int
+    {
+        return (int)$this->db->fetchOne("SELECT coalesce(max(version),0) FROM history
+            WHERE action IN ('move','add','settings','asset','remove','merge')");
+    }
+
     private function local(string $alias=''): string
     {
         return 'timezone('.$this->db->quote($this->zone).', '.$alias.'moment)';

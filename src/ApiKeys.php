@@ -11,12 +11,24 @@ final readonly class ApiKeys
 
     public function listing(bool $admin): array
     {
-        $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,array_to_json(writes) AS writes,extract(epoch FROM created_at)::bigint AS created
+        $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,array_to_json(writes) AS writes,
+            array_to_json(catalog_writes) AS "catalogWrites",extract(epoch FROM created_at)::bigint AS created
             FROM api_keys ORDER BY created_at DESC,id');
-        foreach ($keys as &$key) $key['writes'] = json_decode($key['writes']);
+        foreach ($keys as &$key) {
+            $key['writes'] = json_decode($key['writes']);
+            $key['catalogWrites'] = json_decode($key['catalogWrites']);
+        }
         $services = $admin ? $this->db->fetchAllAssociative('SELECT id,name FROM book_people
             WHERE active AND service ORDER BY lower(name),id') : [];
         return compact('keys','services');
+    }
+
+    private static function rights(mixed $rights, array $allowed): string
+    {
+        Problem::check(is_array($rights) && array_is_list($rights)
+            && array_all($rights,static fn($right)=>in_array($right,$allowed,true))
+            && count($rights)===count(array_unique($rights)),'Проверь права на запись.');
+        return json_encode($rights,JSON_THROW_ON_ERROR);
     }
 
     public function issue(array $p, array $viewer): array
@@ -27,10 +39,8 @@ final readonly class ApiKeys
             'identity'=>[], 'catalog','balances'=>['create'], 'ledger'=>['create','update','void'],
             default=>throw new Problem('Выбери права ключа.'),
         };
-        $writes = $p['writes']??[];
-        Problem::check(is_array($writes) && array_is_list($writes)
-            && array_all($writes,static fn($right)=>in_array($right,$allowed,true))
-            && count($writes)===count(array_unique($writes)),'Проверь права на запись.');
+        $writes = self::rights($p['writes']??[],$allowed);
+        $catalog = self::rights($p['catalogWrites']??[],$scope==='identity'?[]:['create','update']);
         $owner = $p['owner']??null;
         if (array_key_exists('serviceName',$p)) {
             Problem::check($viewer['admin'],'Создавать сервисные аккаунты может только администратор бюджета.',403);
@@ -46,10 +56,11 @@ final readonly class ApiKeys
                 'Нельзя выпустить ключ для этого аккаунта.',403);
         }
         $token = 'drg_'.bin2hex(random_bytes(32));
-        $id = $this->db->fetchOne("INSERT INTO api_keys(book,member,name,digest,scope,writes)
-            VALUES(current_setting('drengi.book'),?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))))
+        $id = $this->db->fetchOne("INSERT INTO api_keys(book,member,name,digest,scope,writes,catalog_writes)
+            VALUES(current_setting('drengi.book'),?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
+                ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))))
             ON CONFLICT (book,member,lower(name)) DO NOTHING RETURNING id",
-            [$owner,$name,hash('sha256',$token),$scope,json_encode($writes,JSON_THROW_ON_ERROR)]);
+            [$owner,$name,hash('sha256',$token),$scope,$writes,$catalog]);
         Problem::check((bool)$id,'У этого аккаунта уже есть ключ с таким названием. Выбери другое.',409);
         return compact('id','owner','token');
     }
@@ -70,6 +81,7 @@ final readonly class ApiKeys
         $identity = $this->db->fetchAssociative('SELECT * FROM api_identity');
         Problem::check((bool)$identity,$error,401);
         $identity['writes'] = json_decode($identity['writes']);
+        $identity['catalogWrites'] = json_decode($identity['catalogWrites']);
         $this->db->fetchOne("SELECT set_config('drengi.book',?,true), set_config('drengi.member',?,true)",
             [$identity['book'],$identity['member']]);
         return $identity;

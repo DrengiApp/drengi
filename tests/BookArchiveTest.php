@@ -63,8 +63,8 @@ final class BookArchiveTest extends TestCase
         $db = $this->db;
         $keys = new ApiKeys($db);
         self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','digest','SELECT')"));
-        $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration','scope'=>'catalog','writes'=>['create']],
-            ['member'=>'me','admin'=>true]);
+        $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration','scope'=>'catalog',
+            'writes'=>['create'],'catalogWrites'=>['create']],['member'=>'me','admin'=>true]);
         $first = $issue();
         $identity = $keys->authenticate('Bearer '.$first['token']);
         self::assertSame('me',$identity['member']);
@@ -72,21 +72,28 @@ final class BookArchiveTest extends TestCase
         $request = Request::create('/','POST',server:['CONTENT_TYPE'=>'application/json','HTTP_IDEMPOTENCY_KEY'=>$uuid],
             content:json_encode(['lines'=>[['accountId'=>'cash','assetId'=>'eur','categoryId'=>'food',
                 'type'=>'expense','amount'=>'-1.00','occurredAt'=>'2025-12-15T13:00:00Z']]]));
-        (new ApiV1($db,'https://drengi.example.com',$identity))->write('create',null,$request);
+        $api = new ApiV1($db,'https://drengi.example.com',$identity);
+        $api->write('transactions',null,$request);
         self::assertSame($first['id'],$db->fetchOne('SELECT api_key_id FROM history WHERE request=?',[$uuid]));
+        $catalogId = 'd1907746-422a-4bec-8137-cc4ac2c9ddf9';
+        $account = $api->write('accounts',null,Request::create('/','POST',
+            server:['CONTENT_TYPE'=>'application/json','HTTP_IDEMPOTENCY_KEY'=>$catalogId],
+            content:json_encode(['name'=>'Копилка','allowed'=>['eur'],'preferredAssetId'=>'eur'])));
+        self::assertSame($first['id'],$db->fetchOne('SELECT api_key_id FROM history WHERE request=?',[$catalogId]));
         file_put_contents($this->path,$this->archive->export());
         $zip = new ZipArchive();
         self::assertTrue($zip->open($this->path));
         for ($i=0;$i<$zip->numFiles;$i++) {
             self::assertFalse(str_contains($zip->getNameIndex($i),'api_keys'));
             $file = $zip->getFromIndex($i);
-            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid] as $private) {
+            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid,$catalogId] as $private) {
                 self::assertFalse(str_contains($file,$private));
             }
         }
         $zip->close();
         $this->load($this->load()['confirm']);
         self::assertSame([],$keys->listing(true)['keys']);
+        self::assertSame('eur',$db->fetchOne('SELECT preferred FROM objects WHERE id=?',[$account['resourceId']]));
         $issue();
         $this->load($this->load(undo:true)['confirm'],true);
         self::assertSame([],$keys->listing(true)['keys']);

@@ -88,12 +88,36 @@
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
+      },
+      "post": {
+        "operationId": "createAccount",
+        "summary": "Добавить счёт или папку",
+        "description": "Требуется право catalog:create.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CreateAccount"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}},
+            "headers": {"Location":{"description":"Адрес созданного элемента","schema":{"type":"string","format":"uri"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
       }
     },
     "/api/v1/budgets/{budget}/accounts/{id}": {
       "get": {
         "operationId": "getAccount",
-        "summary": "Счёт и ссылки на его данные",
+        "summary": "Счёт или папка",
         "description": "Требуется право catalog:read.",
         "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
         "responses": {
@@ -104,6 +128,34 @@
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
           "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateAccount",
+        "summary": "Изменить счёт или папку",
+        "description": "Требуется право catalog:update. Передай version элемента в expectedVersion и только изменяемые поля.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateAccount"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
@@ -119,6 +171,95 @@
           "200": {
             "description": "Успешный ответ",
             "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Assets"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "createAsset",
+        "summary": "Добавить валюту",
+        "description": "Требуется право catalog:create.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CreateAsset"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}},
+            "headers": {"Location":{"description":"Адрес созданного элемента","schema":{"type":"string","format":"uri"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/assets/{id}": {
+      "get": {
+        "operationId": "getAsset",
+        "summary": "Валюта и её точность",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Asset"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateAsset",
+        "summary": "Изменить валюту",
+        "description": "Требуется право catalog:update. Передай version элемента в expectedVersion и только изменяемые поля.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateAsset"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/instruments": {
+      "get": {
+        "operationId": "listInstruments",
+        "summary": "Инструменты для добавления валют в бюджет",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Instruments"}}}
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -143,6 +284,77 @@
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
+      },
+      "post": {
+        "operationId": "createCategory",
+        "summary": "Добавить категорию расходов",
+        "description": "Требуется право catalog:create.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CreateCatalogEntry"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}},
+            "headers": {"Location":{"description":"Адрес созданного элемента","schema":{"type":"string","format":"uri"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/categories/{id}": {
+      "get": {
+        "operationId": "getCategory",
+        "summary": "Категория расходов",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateCategory",
+        "summary": "Изменить категорию расходов",
+        "description": "Требуется право catalog:update. Передай version элемента в expectedVersion и только изменяемые поля.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateCatalogEntry"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
       }
     },
     "/api/v1/budgets/{budget}/sources": {
@@ -161,6 +373,77 @@
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
+      },
+      "post": {
+        "operationId": "createSource",
+        "summary": "Добавить источник доходов",
+        "description": "Требуется право catalog:create.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CreateCatalogEntry"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}},
+            "headers": {"Location":{"description":"Адрес созданного элемента","schema":{"type":"string","format":"uri"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/sources/{id}": {
+      "get": {
+        "operationId": "getSource",
+        "summary": "Источник доходов",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateSource",
+        "summary": "Изменить источник доходов",
+        "description": "Требуется право catalog:update. Передай version элемента в expectedVersion и только изменяемые поля.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateCatalogEntry"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
       }
     },
     "/api/v1/budgets/{budget}/tags": {
@@ -176,6 +459,77 @@
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "post": {
+        "operationId": "createTag",
+        "summary": "Добавить тег",
+        "description": "Требуется право catalog:create.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CreateCatalogEntry"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}},
+            "headers": {"Location":{"description":"Адрес созданного элемента","schema":{"type":"string","format":"uri"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/tags/{id}": {
+      "get": {
+        "operationId": "getTag",
+        "summary": "Тег",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogEntry"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateTag",
+        "summary": "Изменить тег",
+        "description": "Требуется право catalog:update. Передай version элемента в expectedVersion и только изменяемые поля.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateCatalogEntry"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
@@ -447,7 +801,7 @@
         "responses": {
           "200": {
             "description": "Подтверждение записи",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Receipt"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/WriteReceipt"}}}
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
@@ -686,7 +1040,9 @@
             "type": "string",
             "format": "uri",
             "description": "Ссылка на продолжение ленты после последнего обработанного события."
-          }
+          },
+          "instruments": {"type":"string","format":"uri"},
+          "resource": {"type":"string","format":"uri"}
         },
         "additionalProperties": {"type":["string","null"],"format":"uri"}
       },
@@ -747,7 +1103,9 @@
                 "transactions:read",
                 "transactions:create",
                 "transactions:update",
-                "transactions:void"
+                "transactions:void",
+                "catalog:create",
+                "catalog:update"
               ]
             }
           },
@@ -783,7 +1141,9 @@
                 "transactions:read",
                 "transactions:create",
                 "transactions:update",
-                "transactions:void"
+                "transactions:void",
+                "catalog:create",
+                "catalog:update"
               ]
             }
           },
@@ -793,8 +1153,20 @@
           "links": {"$ref":"#/components/schemas/Links"},
           "actions": {
             "type": "object",
-            "required": ["createTransaction"],
-            "properties": {"createTransaction":{"$ref":"#/components/schemas/Action"}}
+            "minProperties": 1,
+            "properties": {
+              "createTransaction": {"$ref":"#/components/schemas/Action"},
+              "createAccount": {"$ref":"#/components/schemas/Action"},
+              "createAsset": {"$ref":"#/components/schemas/Action"},
+              "createCategory": {"$ref":"#/components/schemas/Action"},
+              "createSource": {"$ref":"#/components/schemas/Action"},
+              "createTag": {"$ref":"#/components/schemas/Action"}
+            }
+          },
+          "catalogVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
           }
         }
       },
@@ -820,7 +1192,9 @@
           "excluded",
           "preferredAssetId",
           "allowed",
-          "reconciledThrough"
+          "reconciledThrough",
+          "version",
+          "links"
         ],
         "properties": {
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
@@ -833,20 +1207,35 @@
           "preferredAssetId": {"type":["string","null"]},
           "allowed": {"type":"array","items":{"type":"string"}},
           "reconciledThrough": {"type":["string","null"],"format":"date-time"},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          },
+          "actions": {
+            "type": "object",
+            "required": ["update"],
+            "properties": {"update":{"$ref":"#/components/schemas/Action"}}
+          }
         }
       },
       "Accounts": {
         "type": "object",
-        "required": ["items","links"],
+        "required": ["items","links","catalogVersion"],
         "properties": {
           "items": {"type":"array","items":{"$ref":"#/components/schemas/Account"}},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "catalogVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          }
         }
       },
       "Asset": {
         "type": "object",
-        "required": ["id","name","code","scale","crypto","main","hidden","instrument"],
+        "required": ["id","name","code","scale","crypto","main","hidden","instrument","version","links"],
         "properties": {
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "name": {"type":"string"},
@@ -855,33 +1244,65 @@
           "crypto": {"type":"boolean"},
           "main": {"type":"boolean"},
           "hidden": {"type":"boolean"},
-          "instrument": {"type":["string","null"]}
+          "instrument": {"type":["string","null"]},
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          },
+          "links": {"$ref":"#/components/schemas/Links"},
+          "actions": {
+            "type": "object",
+            "required": ["update"],
+            "properties": {"update":{"$ref":"#/components/schemas/Action"}}
+          }
         }
       },
       "Assets": {
         "type": "object",
-        "required": ["items","links"],
+        "required": ["items","links","catalogVersion"],
         "properties": {
           "items": {"type":"array","items":{"$ref":"#/components/schemas/Asset"}},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "catalogVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          }
         }
       },
       "CatalogEntry": {
         "type": "object",
-        "required": ["id","name","parentId","hidden"],
+        "required": ["id","name","parentId","hidden","version","links"],
         "properties": {
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "name": {"type":"string"},
           "parentId": {"type":["string","null"]},
-          "hidden": {"type":"boolean"}
+          "hidden": {"type":"boolean"},
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          },
+          "links": {"$ref":"#/components/schemas/Links"},
+          "actions": {
+            "type": "object",
+            "required": ["update"],
+            "properties": {"update":{"$ref":"#/components/schemas/Action"}}
+          }
         }
       },
       "Catalog": {
         "type": "object",
-        "required": ["items","links"],
+        "required": ["items","links","catalogVersion"],
         "properties": {
           "items": {"type":"array","items":{"$ref":"#/components/schemas/CatalogEntry"}},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "catalogVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          }
         }
       },
       "Author": {
@@ -1118,7 +1539,9 @@
           "changedAt": {"type":"string","format":"date-time"},
           "action": {"type":"string"},
           "transactionId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags"]},
+          "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"}
         }
       },
       "Changes": {
@@ -1279,6 +1702,168 @@
         },
         "required": ["expectedVersion","reason"],
         "additionalProperties": false
+      },
+      "Instrument": {
+        "type": "object",
+        "required": ["id","code","name","kind","scale","archived"],
+        "properties": {
+          "id": {"type":"string","minLength":1},
+          "code": {"type":"string"},
+          "name": {"type":"string"},
+          "kind": {"type":"string","enum":["fiat","metal","native","token","unit"]},
+          "scale": {"type":"integer","minimum":0,"maximum":18},
+          "archived": {"type":"boolean"}
+        }
+      },
+      "Instruments": {
+        "type": "object",
+        "required": ["items","links"],
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/Instrument"}},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "CatalogReceipt": {
+        "type": "object",
+        "required": ["requestId","action","resource","resourceId","version","links"],
+        "properties": {
+          "requestId": {"type":"string","format":"uuid"},
+          "action": {"type":"string","enum":["create","edit"]},
+          "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags"]},
+          "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "links": {"$ref":"#/components/schemas/Links"},
+          "replayed": {"type":"boolean"}
+        }
+      },
+      "WriteReceipt": {"oneOf":[{"$ref":"#/components/schemas/Receipt"},{"$ref":"#/components/schemas/CatalogReceipt"}]},
+      "CreateCatalogEntry": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "hidden": {"type":"boolean"},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false
+      },
+      "UpdateCatalogEntry": {
+        "type": "object",
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          },
+          "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "hidden": {"type":"boolean"},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "anyOf": [{"required":["name"]},{"required":["parentId"]},{"required":["hidden"]}],
+        "additionalProperties": false
+      },
+      "CreateAccount": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "hidden": {"type":"boolean"},
+          "excluded": {"type":"boolean"},
+          "preferredAssetId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "allowed": {
+            "type": "array",
+            "items": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+            "uniqueItems": true,
+            "description": "ID валют бюджета, fiat или crypto. Пустой список снимает ограничение."
+          },
+          "kind": {"type":"string","enum":["account","folder"]},
+          "debt": {"type":"boolean"},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false,
+        "description": "По умолчанию создаётся обычный счёт. Для папки задай kind равным folder. Поля валют и excluded доступны только счёту.",
+        "if": {"required":["kind"],"properties":{"kind":{"const":"folder"}}},
+        "then": {"properties":{"allowed":false,"preferredAssetId":false,"excluded":false}}
+      },
+      "UpdateAccount": {
+        "type": "object",
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          },
+          "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "hidden": {"type":"boolean"},
+          "excluded": {"type":"boolean"},
+          "preferredAssetId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "allowed": {
+            "type": "array",
+            "items": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+            "uniqueItems": true,
+            "description": "ID валют бюджета, fiat или crypto. Пустой список снимает ограничение."
+          },
+          "reason": {"type":"string","maxLength":500}
+        },
+        "anyOf": [
+          {"required":["name"]},
+          {"required":["parentId"]},
+          {"required":["hidden"]},
+          {"required":["excluded"]},
+          {"required":["preferredAssetId"]},
+          {"required":["allowed"]}
+        ],
+        "additionalProperties": false,
+        "description": "У папки можно изменить только name, parentId и hidden. Сверка счёта через API недоступна."
+      },
+      "CreateAsset": {
+        "type": "object",
+        "properties": {
+          "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "code": {"type":"string","pattern":"^[A-Za-z0-9._-]{1,18}$"},
+          "scale": {"type":"integer","minimum":0,"maximum":18},
+          "crypto": {"type":"boolean"},
+          "hidden": {"type":"boolean"},
+          "instrument": {"type":"string","minLength":1},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false,
+        "description": "Выбери instrument из списка instruments или задай свою валюту с name, code и scale.",
+        "anyOf": [{"required":["instrument"]},{"required":["name","code","scale"]}]
+      },
+      "UpdateAsset": {
+        "type": "object",
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
+          },
+          "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "code": {"type":"string","pattern":"^[A-Za-z0-9._-]{1,18}$"},
+          "scale": {"type":"integer","minimum":0,"maximum":18},
+          "crypto": {"type":"boolean"},
+          "hidden": {"type":"boolean"},
+          "main": {"type":"boolean"},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "anyOf": [
+          {"required":["name"]},
+          {"required":["code"]},
+          {"required":["scale"]},
+          {"required":["crypto"]},
+          {"required":["hidden"]},
+          {"required":["main"]}
+        ],
+        "additionalProperties": false,
+        "description": "У инструмента фиксированы код и тип. При наличии истории нельзя менять код и точность. Чтобы сменить основную валюту, задай main=true у новой."
       }
     }
   }

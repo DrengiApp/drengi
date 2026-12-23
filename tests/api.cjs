@@ -7,7 +7,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
   const visited=new Set()
   function record(method,url){
     const path=new URL(url).pathname.replace(/\/$/,'').replace('/budgets/'+member.book,'/budgets/{budget}')
-      .replace(/\/(accounts|transactions|requests)\/[^/]+/,'/$1/{id}')
+      .replace(/\/(accounts|assets|categories|sources|tags|transactions|requests)\/[^/]+/,'/$1/{id}')
     visited.add(method+' '+path)
   }
   async function get(url,status=200,options={headers},allow='GET, HEAD'){
@@ -48,7 +48,8 @@ module.exports=async function testApi(base,member,token,browser,owner){
   await get(links.self+'/unknown',404)
   assert.ok(!budget.actions)
   await get(links.transactions,403,{headers,method:'POST'})
-  await get(links.accounts,405,{headers,method:'POST'})
+  await get(links.accounts,403,{headers,method:'POST'})
+  await get(links.authors,405,{headers,method:'POST'})
   const accounts=(await get(links.accounts)).items
   const cash=await get(accounts.find(a=>a.id==='cash').links.self)
   assert.equal(cash.name,'Наличные')
@@ -149,7 +150,7 @@ async function writes({get,record,browser,owner,base,links,member,token}){
     const body=await res.json()
     assert.ok([status].flat().includes(res.status),action.method+' '+new URL(action.href).pathname+' '+res.status+' '+(body.error?.message||''))
     assert.ok(!JSON.stringify(body).includes(key.token))
-    if(res.status===201)assert.equal(res.headers.get('location'),body.links.transaction||body.links.self)
+    if(res.status===201)assert.equal(res.headers.get('location'),body.links.resource||body.links.transaction||body.links.self)
     if(res.ok){
       assert.equal(body.requestId,request.toLowerCase())
       record(action.method,action.href)
@@ -286,10 +287,145 @@ async function writes({get,record,browser,owner,base,links,member,token}){
     {...foreign,assetId:'btc',amount:'0.00000001'}]},201)
   const small=await read(editor,exchanged.links.transaction)
   assert.deepEqual(small.lines.map(l=>l.minor),['-100','1'])
+  await catalogs({read,send,browser,owner,editor,bot,member,links,token,tx:small,create,payload})
   await send(editor,small.actions.void,{expectedVersion:small.version,reason:'Проверка обмена'})
   await owner('revokeApiKey',{id:bot.id})
   await send(bot,create,payload,401)
   await browser('revokeApiKey',{id:editor.id})
   await send(editor,create,payload,401)
   console.log('OK v1 scoped writes, actor, duplicate requests, receipts, guarded split edits, void and revocation')
+}
+
+async function catalogs({read,send,browser,owner,editor,bot,member,links,token,tx,create,payload}){
+  const add=await owner('createApiKey',{owner:bot.owner,name:'Загрузка справочников',scope:'catalog',catalogWrites:['create']})
+  const edit=await browser('createApiKey',{owner:member.member,name:'Правка справочников',scope:'catalog',catalogWrites:['update']})
+  const budget=await read(add,links.self), actions=budget.actions
+  assert.deepEqual(budget.permissions,['budget:read','catalog:read','catalog:create'])
+  assert.deepEqual((await read(edit,links.root)).permissions,['budget:read','catalog:read','catalog:update'])
+  assert.ok(!(await read(edit,links.self)).actions)
+  assert.deepEqual(Object.keys(actions).sort(),['createAccount','createAsset','createCategory','createSource','createTag'])
+  for(const k of ['balances','transactions','changes','authors','rates']){
+    assert.ok(!budget.links[k])
+    await read(edit,links[k],403)
+  }
+  const card=await read(edit,links.accounts+'/card')
+  assert.deepEqual(card.actions.update,{href:card.links.self,method:'PATCH'})
+  assert.equal(card.version,budget.catalogVersion)
+  for(const key of [add,edit]){
+    await send(key,create,payload,403)
+    await send(key,tx.actions.update,{expectedVersion:tx.version},403)
+    await send(key,tx.actions.void,{expectedVersion:tx.version,reason:'Отмена'},403)
+  }
+  for(const key of [bot,editor,{token},edit])await send(key,actions.createTag,{name:'Тег'},403)
+  for(const key of [bot,editor,{token},add]){
+    assert.ok(!(await read(key,card.links.self)).actions)
+    await send(key,card.actions.update,{expectedVersion:card.version,hidden:true},403)
+  }
+  await send(add,{...actions.createTag,href:links.root+'/budgets/personal/tags'},{name:'Тег'},401)
+  const modify=(item,fields,status=200,request)=>send(edit,item.actions.update,{expectedVersion:item.version,...fields},status,request)
+  for(const fields of [{},{reason:'Причина'},{through:null},{reconciledThrough:null},{name:null},{name:'  '},{hidden:0},
+    {expectedVersion:1,name:'Счёт'},{kind:'folder'},{debt:true},{name:'Наличные'},{feeCategory:null},{preferredAssetId:'missing'},
+    {allowed:{}},{allowed:[null]},{allowed:['eur','eur']},{allowed:['usd'],preferredAssetId:'eur'},{authorId:'me'},{parentId:'food'}]){
+    await modify(card,fields,422)
+  }
+  await send(edit,card.actions.update,{name:'Карта'},422)
+  for(const [group,id] of [['categories','income'],['accounts','food'],['tags',member.member],['sources','cash'],['assets','cash']]){
+    const href=links[group]+'/'+id
+    await read(edit,href,404)
+    await send(edit,{method:'PATCH',href},{name:'Другое',expectedVersion:card.version},404)
+  }
+  for(const fields of [{kind:'author'},{name:' '},{kind:'folder',allowed:[]},{kind:'account',debt:true,excluded:true},
+    {allowed:['missing']},{through:null},{hidden:'false'},{parentId:'card'},{expectedVersion:card.version}]){
+    await send(add,actions.createAccount,{name:'Тест',...fields},422)
+  }
+  const feed=(await read(editor,links.self)).links.updates
+  const make=async(resource,action,fields)=>{
+    assert.deepEqual(action,{method:'POST',href:links[resource]})
+    const receipt=await send(add,action,fields,201)
+    assert.equal(receipt.resource,resource)
+    assert.equal(receipt.action,'create')
+    assert.equal(receipt.links.resource,links[resource]+'/'+receipt.resourceId)
+    const item=await read(edit,receipt.links.resource)
+    assert.equal(receipt.version,item.version)
+    const list=await read(edit,action.href)
+    assert.equal(list.catalogVersion,item.version)
+    assert.deepEqual(list.items.find(r=>r.id===item.id).actions,item.actions)
+    return item
+  }
+  const folder=await make('accounts',actions.createAccount,{kind:'folder',name:'Запас'})
+  assert.equal(folder.kind,'folder')
+  assert.ok(!(await read(editor,folder.links.self)).links.statement)
+  await modify(folder,{excluded:true},422)
+  await modify(folder,{name:'Сбережения'})
+  await send(add,actions.createAccount,{parentId:folder.id,name:'Счёт',excluded:true},422)
+  const acct=await make('accounts',actions.createAccount,{name:'Банк',parentId:folder.id,allowed:['fiat'],preferredAssetId:'eur'})
+  await modify(acct,{name:'Депозит',reason:'Уточнение'})
+  const renamed=await read(edit,acct.links.self)
+  assert.deepEqual([renamed.name,renamed.parentId,renamed.preferredAssetId,renamed.allowed],['Депозит',folder.id,'eur',['fiat']])
+  const history=(await browser('history',{op:'account-'+acct.id})).changes[0]
+  assert.deepEqual([history.reason,history.actor,history.prior.name,history.result.name],['Уточнение','Вася · API','Банк','Депозит'])
+  await modify(renamed,{parentId:null,preferredAssetId:null,allowed:[],excluded:true})
+  const outside=await read(edit,acct.links.self)
+  assert.deepEqual([outside.parentId,outside.preferredAssetId,outside.allowed,outside.excluded],[null,null,[],true])
+  const events=(await read(editor,feed)).items
+  assert.deepEqual(events.map(e=>e.resourceId),[folder.id,folder.id,acct.id,acct.id,acct.id])
+  assert.ok(events.every(e=>e.resource==='accounts'&&e.links.resource===links.accounts+'/'+e.resourceId))
+
+  const cat=await make('categories',actions.createCategory,{name:'Походы',parentId:'food'})
+  await modify(cat,{parentId:'income'},422)
+  await modify(cat,{name:'Пикники',parentId:'other'})
+  const other=await read(edit,links.categories+'/other')
+  await modify(other,{parentId:cat.id},422)
+  assert.equal((await read(edit,cat.links.self)).parentId,'other')
+  const src=await make('sources',actions.createSource,{name:'Бонус',parentId:'income'})
+  const editId=randomUUID()
+  await modify(src,{hidden:true},200,editId)
+  assert.equal((await read(edit,src.links.self)).hidden,true)
+  const instruments=(await read(add,budget.links.instruments)).items
+  const chf=instruments.find(i=>i.id==='iso:CHF')
+  assert.equal(chf.scale,2)
+  const unit=await make('assets',actions.createAsset,{instrument:chf.id})
+  assert.deepEqual([unit.name,unit.code,unit.scale,unit.crypto,unit.instrument],['CHF','CHF',2,false,chf.id])
+  await send(add,actions.createAsset,{instrument:chf.id,name:'Франк'},422)
+  for(const fields of [{code:'XYZ'},{crypto:true},{price:'1.01'},{instrument:'iso:USD'},{auto_rate:false}]){
+    await modify(unit,fields,422)
+  }
+  await modify(unit,{name:'Франк'})
+  await modify(await read(edit,links.assets+'/usd'),{hidden:true},422)
+  await modify(await read(edit,links.assets+'/eur'),{scale:3},422)
+  for(const fields of [{code:'A',scale:19},{instrument:'missing'},{code:'T',scale:2,main:true},{code:'A',scale:'2'},{code:' X',scale:1}]){
+    await send(add,actions.createAsset,{name:'Локальная',...fields},422)
+  }
+  const custom=await make('assets',actions.createAsset,{code:'PTS',name:'Баллы',scale:0})
+  await modify(custom,{code:'TOK',crypto:true,scale:18,main:true})
+  assert.equal((await read(add,links.self)).mainAsset.id,custom.id)
+  await modify(await read(edit,links.assets+'/usd'),{main:true})
+  assert.ok((await modify(src,{hidden:true},200,editId)).replayed)
+
+  const key=randomUUID(),tag={name:'Отпуск',hidden:false}
+  const created=await send(add,actions.createTag,tag,201,key)
+  const item=await read(edit,created.links.resource)
+  await read(edit,created.links.self,404)
+  await send(add,actions.createCategory,tag,409,key)
+  await send(add,actions.createTag,{name:'отпуск'},422)
+  const entry=await send(editor,create,{lines:[{...payload.lines[0],tagIds:[item.id]}]},201)
+  assert.equal((await read(edit,item.links.self)).version,item.version)
+  const race=await Promise.all(['Лето','Зима'].map(name=>modify(item,{name},[200,409])))
+  assert.equal(race.filter(r=>r.error?.code==='version_conflict').length,1)
+  const winner=race.find(r=>!r.error)
+  assert.equal(winner.action,'edit')
+  assert.equal(winner.resource,'tags')
+  const current=await read(edit,item.links.self)
+  assert.equal(winner.version,current.version)
+  assert.equal((await read(editor,entry.links.transaction)).lines[0].tagIds[0],current.id)
+  await browser('settings',{request:randomUUID(),revision:(await browser('catalog')).revision,object:item.id,name:'Каникулы'})
+  assert.equal((await modify(current,{hidden:true},409)).error.code,'version_conflict')
+  assert.equal((await read(edit,item.links.self)).name,'Каникулы')
+  assert.ok((await send(add,actions.createTag,{hidden:false,name:tag.name},201,key)).replayed)
+  assert.equal((await read(add,created.links.self)).version,created.version)
+  await owner('revokeApiKey',{id:add.id})
+  await browser('revokeApiKey',{id:edit.id})
+  await send(add,actions.createTag,tag,401)
+  await modify(current,{hidden:true},401)
+  console.log('OK v1 independent catalog permissions, five catalogs, instruments, shared revisions, history and retries')
 }

@@ -14,9 +14,20 @@ const owner=ref(''),profile=ref(''),name=ref(''),secret=ref(''),selected=ref<Api
 const addresses={root:'Корень API',endpoint:'Адрес API бюджета'}
 const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 const scope=ref<ApiKey['scope']>('identity')
-const actions={create:'Создавать операции',update:'Редактировать операции',void:'Отменять операции'}
+const actions={create:'Создавать',update:'Редактировать',void:'Отменять'}
+const catalogActions={create:'Добавлять',update:'Редактировать'}
 const writes=ref<ApiKey['writes']>([])
-const summary=(rights:ApiKey['writes'])=>rights.length?rights.map(r=>actions[r]).join(' · '):'Без записи'
+const catalogWrites=ref<ApiKey['catalogWrites']>([])
+function resetRights(){
+  writes.value=[]
+  catalogWrites.value=[]
+}
+function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites']){
+  const list=[]
+  if(ops.length)list.push('Операции — '+ops.map(r=>actions[r].toLowerCase()).join(', '))
+  if(catalog.length)list.push('Справочники — '+catalog.map(r=>catalogActions[r].toLowerCase()).join(', '))
+  return list.join(' · ')||'Без записи'
+}
 const owners=computed(()=>{
   const {services,keys}=directory.value!
   return [{id:viewer.value.member,name:viewer.value.name},...services]
@@ -50,7 +61,7 @@ function issue(person?:{id:string;name:string}){
   profile.value=person?.name||''
   name.value=''
   scope.value='identity'
-  writes.value=[]
+  resetRights()
   show(person?'issue':'service')
 }
 async function create(){
@@ -58,7 +69,7 @@ async function create(){
   busy.value=true;error.value=''
   try{
     const target=owner.value?{owner:owner.value}:{serviceName:profile.value}
-    const result=await api('createApiKey',{name:name.value,scope:scope.value,writes:writes.value,...target})
+    const result=await api('createApiKey',{name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value,...target})
     show('ready')
     secret.value=result.token
     if(!owner.value)void bootstrap()
@@ -110,7 +121,7 @@ async function copy(what:keyof typeof addresses|'secret'){
         </div>
       </template>
       <template v-if="screen==='ready'">
-        <p><strong>{{name}}</strong> · {{profile}}<br>{{scopes[scope]}}<br>{{summary(writes)}}</p>
+        <p><strong>{{name}}</strong> · {{profile}}<br>{{scopes[scope]}}<br>{{summary(writes,catalogWrites)}}</p>
         <small>Сохрани ключ сейчас. После закрытия окна получить его повторно нельзя.</small>
         <code class="api-value" :id="id+'secret'" tabindex="-1" translate="no" @command="copy('secret')">{{secret}}</code>
         <button type="button" class="primary" autofocus v-bind="{command:'--copy',commandfor:id+'secret'}"
@@ -131,7 +142,7 @@ async function copy(what:keyof typeof addresses|'secret'){
             <small v-if="!person.keys.length">Нет действующих ключей</small>
             <div v-for="key in person.keys" :key="key.id" class="identity between">
               <span><strong :id="id+key.id">{{key.name}}</strong><small>{{scopes[key.scope]}} · {{new Date(key.created*1000).toLocaleDateString('ru')}}</small>
-                <small>{{summary(key.writes)}}</small></span>
+                <small>{{summary(key.writes,key.catalogWrites)}}</small></span>
               <button class="link negative" :aria-describedby="id+key.id+' '+id+person.id" :disabled="busy"
                 @click="selected=key;profile=person.name;show('revoke')">Отозвать</button>
             </div>
@@ -158,29 +169,39 @@ async function copy(what:keyof typeof addresses|'secret'){
           <input v-model.trim="profile" name="service" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Бот для чеков" :disabled="busy">
         </label>
       </template>
-      <p v-else>Ключ будет действовать от имени «{{profile}}» только в этом бюджете.</p>
+      <p v-else>От имени «{{profile}}» только в этом бюджете.</p>
       <label class="field">Название ключа
         <input v-model.trim="name" name="keyName" required :autofocus="screen==='issue'" autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
       </label>
       <fieldset class="scopes" :disabled="busy">
         <legend>Что разрешить читать</legend>
         <label v-for="(label,value) in scopes" :key="value" class="flex" :for="id+value">
-          <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="writes=[]">
+          <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="resetRights">
           {{label}}
         </label>
       </fieldset>
-      <fieldset v-if="scope!=='identity'" class="scopes" :disabled="busy">
-        <legend>Что разрешить менять</legend>
-        <template v-for="(label,value) in actions" :key="value">
-          <label v-if="scope==='ledger'||value==='create'" class="flex" :for="id+value">
-            <input type="checkbox" name="writes" :id="id+value" v-model="writes" :value="value">
+      <template v-if="scope!=='identity'">
+        <fieldset class="scopes rights" :disabled="busy">
+          <legend>Операции</legend>
+          <template v-for="(label,value) in actions" :key="value">
+            <label v-if="scope==='ledger'||value==='create'" class="flex">
+              <input type="checkbox" name="writes" v-model="writes" :value="value" :aria-label="label+' операции'">
+              {{label}}
+            </label>
+          </template>
+          <small v-if="writes.includes('update')||writes.includes('void')">Права действуют и для операций других участников.</small>
+          <small v-else-if="scope!=='ledger'">Для правки и отмены нужен доступ ко всему учёту.</small>
+        </fieldset>
+        <fieldset class="scopes rights" :disabled="busy">
+          <legend>Справочники</legend>
+          <label v-for="(label,value) in catalogActions" :key="value" class="flex">
+            <input type="checkbox" name="catalogWrites" v-model="catalogWrites" :value="value" :aria-label="label+' элементы справочников'">
             {{label}}
           </label>
-        </template>
-      </fieldset>
-      <small v-if="writes.includes('update')||writes.includes('void')">Эти права действуют и для операций других участников бюджета.</small>
-      <small v-else-if="scope==='catalog'||scope==='balances'">Для правки и отмены нужен доступ ко всему учёту.</small>
-      <small v-else-if="!writes.length">Ключ сможет только читать данные.</small>
+          <small>Счета, категории, источники доходов, валюты и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту и ограничения счетов.</template></small>
+        </fieldset>
+      </template>
+      <small v-if="!writes.length&&!catalogWrites.length">Ключ сможет только читать данные.</small>
       <button type="submit" class="primary" :disabled="busy">{{owner?'Создать ключ':'Создать аккаунт и ключ'}}</button>
     </form>
     <Notice :error="error"/>
@@ -195,6 +216,11 @@ small code {font-size:1em;color:var(--ink)}
 code {user-select:all}
 [role=status]:empty {position:absolute}
 .people-list .link {min-height:40px}
+form.stack {gap:11px;overflow-wrap:anywhere}
+.scopes legend {font-weight:600}
 .scopes label {min-height:44px;cursor:pointer;gap:10px}
+.rights {display:flex;flex-wrap:wrap;column-gap:9px}
+.rights label {gap:6px}
+.rights small {flex-basis:100%}
 .scopes input[type=radio] {width:1.2rem;height:1.2rem;min-height:0;padding:0;margin:0;flex:none}
 </style>

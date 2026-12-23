@@ -36,11 +36,14 @@ final class Editor
         }
         $op = $data['op'] ?? '';
         $reason = self::text($data['reason']??'', 500);
+        // A retry must use the original request, before resolving current catalog fields.
+        if ($action==='catalog' && $apiKeyId!==null) {
+            [$action,$data] = ApiCatalog::command($this->db,$this->read,$data);
+        }
         $objectSettings = $action==='settings' && isset($data['object']);
         if ($action==='move' || $action==='remove' || $objectSettings) {
             $revision = $data['revision'] ?? null;
-            Problem::check(is_int($revision) && $revision >= 0 && $revision <= $this->read->version() &&
-                !$this->db->fetchOne("SELECT 1 FROM history WHERE version>? AND action IN ('move','add','settings','asset','remove','merge')",[$revision]),
+            Problem::check(is_int($revision) && $revision >= $this->read->catalogVersion() && $revision <= $this->read->version(),
                 'Справочник изменился. Обнови его и повтори действие.',409);
         }
         if ($action === 'bulk') {
@@ -206,10 +209,22 @@ final class Editor
         return $out;
     }
 
+    private function accountAssets(mixed $allowed, mixed $preferred): void
+    {
+        $assets = $this->db->fetchAllKeyValue('SELECT id,crypto FROM assets');
+        Problem::check(is_array($allowed) && array_is_list($allowed) && array_all($allowed,
+            static fn($v) => is_string($v) && (isset($assets[$v]) || in_array($v,['fiat','crypto'],true))),
+            'Неизвестное ограничение валют.');
+        if ($preferred !== null) {
+            Problem::check(is_string($preferred) && isset($assets[$preferred]) && (!$allowed || in_array($preferred,$allowed,true)
+                || in_array($assets[$preferred]?'crypto':'fiat',$allowed,true)), 'Валюта по умолчанию должна быть разрешена.');
+        }
+    }
+
     private function settings(array $data, string $reason): array
     {
         $id = $data['account'] ?? '';
-        $before = $this->db->fetchAssociative("SELECT id,name,parent,excluded,hidden,icon,preferred,array_to_json(allowed) allowed,through
+        $before = $this->db->fetchAssociative("SELECT id,name,parent,debt,excluded,hidden,icon,preferred,array_to_json(allowed) allowed,through
             FROM objects WHERE id=? AND kind='account'", [$id]);
         Problem::check((bool)$before, 'Счёт не найден.');
         Problem::check($this->read->version() === ($data['revision']??null), 'Данные изменились. Заново открой сверку.',409);
@@ -226,25 +241,22 @@ final class Editor
         ['parent'=>$parent,'excluded'=>$excluded,'hidden'=>$hidden,'icon'=>$icon,'preferred'=>$preferred,'through'=>$through,'allowed'=>$allowed]=$data+$before;
         Problem::check(is_bool($excluded) && is_bool($hidden));
         Icons::check($this->db,$icon);
-        $assets = $this->db->fetchAllKeyValue('SELECT id,crypto FROM assets');
-        Problem::check(is_array($allowed) && array_is_list($allowed) && array_all($allowed,
-            static fn($v) => is_string($v) && (isset($assets[$v]) || in_array($v,['fiat','crypto'],true))),
-            'Неизвестное ограничение валют.');
-        if ($preferred !== null) {
-            Problem::check(is_string($preferred) && isset($assets[$preferred]) && (!$allowed || in_array($preferred,$allowed,true)
-                || in_array($assets[$preferred]?'crypto':'fiat',$allowed,true)), 'Валюта по умолчанию должна быть разрешена.');
-        }
+        $this->accountAssets($allowed,$preferred);
         if ($through !== null && $through !== $before['through']) {
             Problem::check(Clock::cutoff($through)->getTimestamp() <= time(), 'Нельзя закрыть будущие операции.');
         }
         Problem::check(!$before['through'] || $through >= $before['through'] || $reason !== '', 'Укажи причину открытия периода.');
+        $name = array_key_exists('name',$data) ? self::text($data['name'],64) : $before['name'];
+        Problem::check($name!=='','Введи название.');
         if ($parent!==$before['parent'] || $excluded!==$before['excluded']) {
-            CatalogTree::move($this->db,$id,$parent,excluded:$excluded);
+            CatalogTree::move($this->db,$id,$parent,name:$name,excluded:$excluded);
+        } elseif ($name!==$before['name']) {
+            CatalogTree::available($this->db,'account',$name,$parent,$before['debt'],$excluded,$id);
         }
-        $this->db->executeStatement('UPDATE objects SET hidden=?,icon=?,preferred=?,through=?,
+        $this->db->executeStatement('UPDATE objects SET name=?,hidden=?,icon=?,preferred=?,through=?,
              allowed=ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))) WHERE id=?',
-            [(int)$hidden,$icon,$preferred,$through,json_encode($allowed, JSON_THROW_ON_ERROR),$id]);
-        return ['account-'.$id,$before,compact('parent','excluded','hidden','icon','preferred','allowed','through') + $before];
+            [$name,(int)$hidden,$icon,$preferred,$through,json_encode($allowed, JSON_THROW_ON_ERROR),$id]);
+        return ['account-'.$id,$before,compact('name','parent','excluded','hidden','icon','preferred','allowed','through') + $before];
     }
 
     private function asset(array $data): array
@@ -326,8 +338,17 @@ final class Editor
     private function add(array $data): array
     {
         $id = 'x'.bin2hex(random_bytes(10));
-        $name = self::text($data['name']??'',64);
         $kind = $data['kind']??'';
+        $hidden = $data['hidden']??false;
+        Problem::check(is_bool($hidden));
+        $instrument = $data['instrument']??null;
+        if ($kind==='asset' && $instrument!==null) {
+            $item = $this->db->fetchAssociative('SELECT code,kind,scale,series FROM instruments WHERE id=?',[$instrument]);
+            Problem::check((bool)$item,'Инструмент не найден.');
+            $data += ['name'=>$item['code'],'code'=>$item['code'],'scale'=>$item['scale'],
+                'crypto'=>in_array($item['kind'],['native','token'],true)];
+        }
+        $name = self::text($data['name']??'',64);
         Problem::check($name !== '', 'Введи название.');
         if ($kind === 'asset') {
             $scale = $data['scale']??null;
@@ -337,17 +358,15 @@ final class Editor
                  'Проверь код и число знаков после запятой.');
             Problem::check(!$this->db->fetchOne('SELECT 1 FROM assets WHERE lower(name)=lower(?) AND lower(code)=lower(?)',[$name,$code]),
                 'Такая валюта уже есть.');
-            $instrument=$data['instrument']??null;
             if ($instrument!==null) {
-                $item=$this->db->fetchAssociative('SELECT code,kind,series FROM instruments WHERE id=?',[$instrument]);
-                Problem::check($item && $code===$item['code'] && $crypto===in_array($item['kind'],['native','token'],true),
+                Problem::check($code===$item['code'] && $crypto===in_array($item['kind'],['native','token'],true),
                     'Проверь выбранный инструмент и его код.');
             }
             $auto=isset($item['series']);
             $this->db->executeStatement("INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,instrument,auto_rate)
-                VALUES(current_setting('drengi.book'),?,?,?,?,?,false,(SELECT coalesce(max(position),0)+1 FROM assets),?,?)",
-                [$id,$name,$code,$scale,(int)$crypto,$instrument,(int)$auto]);
-            $result = compact('name','kind','scale','code','crypto','instrument');
+                VALUES(current_setting('drengi.book'),?,?,?,?,?,?,(SELECT coalesce(max(position),0)+1 FROM assets),?,?)",
+                [$id,$name,$code,$scale,(int)$crypto,(int)$hidden,$instrument,(int)$auto]);
+            $result = compact('name','kind','scale','code','crypto','instrument','hidden');
         } else {
             Problem::check(in_array($kind,['account','folder','category','source','tag'],true));
             $parent = $data['parent']??null;
@@ -364,10 +383,15 @@ final class Editor
                     && !$p['hidden'] && !$p['excluded'], 'Проверь родительскую группу.');
             }
             CatalogTree::available($this->db,$kind,$name,$parent,$debt,$excluded);
-            $this->db->executeStatement("INSERT INTO objects(book,id,name,kind,parent,debt,excluded,icon,position)
-                VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,(SELECT coalesce(max(position),0)+1 FROM objects))",
-                [$id,$name,$kind,$parent,(int)$debt,(int)$excluded,$icon]);
-            $result = compact('name','kind','parent','debt','excluded','icon');
+            $allowed = $kind==='account' ? ($data['allowed']??[]) : [];
+            $preferred = $kind==='account' ? ($data['preferred']??null) : null;
+            if ($allowed!==[] || $preferred!==null) $this->accountAssets($allowed,$preferred);
+            $this->db->executeStatement("INSERT INTO objects(book,id,name,kind,parent,debt,excluded,icon,hidden,preferred,allowed,position)
+                VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
+                    (SELECT coalesce(max(position),0)+1 FROM objects))",
+                [$id,$name,$kind,$parent,(int)$debt,(int)$excluded,$icon,(int)$hidden,$preferred,json_encode($allowed,JSON_THROW_ON_ERROR)]);
+            $result = compact('name','kind','parent','debt','excluded','icon','hidden');
+            if ($kind==='account') $result += compact('preferred','allowed');
         }
         return [$id,$result];
     }
