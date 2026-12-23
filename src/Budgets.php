@@ -9,7 +9,7 @@ final readonly class Budgets
 {
     public function __construct(private Connection $db) {}
 
-    private static function name(mixed $value): string
+    public static function name(mixed $value): string
     {
         Problem::check(is_string($value) && preg_match('/\S/u',$value) && mb_strlen($value)<=80
             && !preg_match('/[\p{Cc}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u',$value),'Введи имя или название до 80 знаков.');
@@ -101,7 +101,7 @@ final readonly class Budgets
         $people = $this->db->fetchAllAssociative("SELECT p.*,count(DISTINCT e.op) AS total
             FROM book_people p JOIN objects o ON o.id=p.id OR o.assigned_to=p.id
             LEFT JOIN entries e ON e.author=o.id AND e.kind<>'opening'
-            GROUP BY p.id,p.name,p.icon,p.active,p.admin,p.linked,p.assigned_to
+            GROUP BY p.id,p.name,p.icon,p.active,p.admin,p.linked,p.assigned_to,p.service
             ORDER BY p.admin DESC,p.active DESC,p.linked DESC,lower(p.name),p.id");
         $invitations = $admin ? $this->db->fetchAllAssociative("SELECT i.id,i.target,coalesce(p.name,i.suggested_name) AS name,
             extract(epoch FROM i.expires)::bigint AS expires FROM book_invitations i LEFT JOIN book_people p ON i.target=p.id
@@ -157,7 +157,7 @@ final readonly class Budgets
         $this->db->executeStatement('DELETE FROM book_invitations WHERE expires<=now()');
         if ($target!==null) {
             Problem::check(is_string($target) && $name===null && $this->db->fetchOne(
-                'SELECT 1 FROM book_people WHERE id=? AND NOT active AND assigned_to IS NULL',[$target]),
+                'SELECT 1 FROM book_people WHERE id=? AND NOT active AND NOT service AND assigned_to IS NULL',[$target]),
                 'Выбери свободный профиль без привязки.',409);
             Problem::check(!$this->db->fetchOne('SELECT 1 FROM book_invitations WHERE target=?',[$target]),
                 'Для этого профиля уже есть ссылка. Сначала отзови её.',409);
@@ -221,7 +221,8 @@ final readonly class Budgets
         $role = $p['role']??'';
         Problem::check(is_string($target) && in_array($role,['member','admin','leave'],true));
         Problem::check($viewer['admin'] || ($target===$viewer['member'] && $role==='leave'),'Недостаточно прав.',403);
-        $row = $this->db->fetchAssociative('SELECT name,admin FROM book_people WHERE id=? AND active',[$target]);
+        $row = $this->db->fetchAssociative('SELECT name,admin,service FROM book_people WHERE id=? AND active',[$target]);
+        Problem::check(empty($row['service']) || $role==='leave','Сервисному аккаунту нельзя назначить роль.',403);
         Problem::check($row && $row['name']===($p['previous']??null) && $row['admin']===($p['wasAdmin']??null),
             'Участник уже изменился. Обнови список.',409);
         Problem::check((bool)$this->db->fetchOne('SELECT change_access(?,?)',[$target,$role]),

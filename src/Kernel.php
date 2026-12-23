@@ -21,6 +21,8 @@ final class Kernel extends BaseKernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->add('login','/session')->controller([Api::class,'login'])->methods(['POST']);
+        $routes->add('api_budget',Api::BUDGET_PATH)->controller([Api::class,'budget'])
+            ->requirements(['budget'=>'[a-zA-Z0-9_-]{1,128}'])->methods(['GET']);
         $routes->add('book','/api/{action}')->controller([Api::class,'call'])->methods(['POST']);
     }
 }

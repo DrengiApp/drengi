@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{BookArchive, BookData, Database, Editor, Problem, SnapshotFixture};
+use Drengi\{ApiKeys, BookArchive, BookData, Database, Editor, Problem, SnapshotFixture};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
@@ -55,6 +55,32 @@ final class BookArchiveTest extends TestCase
         $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
         $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,imported_through,controls,movements FROM books');
         return $result;
+    }
+
+    public function testKeysStayOutOfArchivesAndCannotSurviveUndo(): void
+    {
+        $db = $this->db;
+        $keys = new ApiKeys($db);
+        self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','digest','SELECT')"));
+        $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration'],['member'=>'me','admin'=>true]);
+        $first = $issue();
+        self::assertSame('me',$keys->authenticate('Bearer '.$first['token'])['member']);
+        file_put_contents($this->path,$this->archive->export());
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        for ($i=0;$i<$zip->numFiles;$i++) {
+            self::assertFalse(str_contains($zip->getNameIndex($i),'api_keys'));
+            $file = $zip->getFromIndex($i);
+            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration'] as $private) {
+                self::assertFalse(str_contains($file,$private));
+            }
+        }
+        $zip->close();
+        $this->load($this->load()['confirm']);
+        self::assertSame([],$keys->listing(true)['keys']);
+        $issue();
+        $this->load($this->load(undo:true)['confirm'],true);
+        self::assertSame([],$keys->listing(true)['keys']);
     }
 
     public function testRoundTripAndUndo(): void

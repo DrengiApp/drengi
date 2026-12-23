@@ -37,7 +37,9 @@ export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;r
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
 export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
 type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean}[];setup?:boolean;zones?:string[]}
-export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;total:number;assigned_to:string|null}
+export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;total:number;assigned_to:string|null}
+export type ApiKey = {id:string;member:string;name:string;created:number}
+export type KeyDirectory = {endpoint:string;keys:ApiKey[];services:{id:string;name:string}[]}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean}
 export type Catalog = {revision:number;ratesVersion:string;
@@ -324,6 +326,7 @@ type Answers = {
   session:Overview; signIn:Overview; credentials:Overview; theme:{ok:boolean}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
   people:{people:Person[];invitations:Invitation[]}; invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
+  apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:Blob; convert:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
   ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string}
@@ -416,7 +419,8 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     }
   }
   if(action==='logout'){sync.postMessage('logout');lock()}
-  if(write||['profile','preferences','renameBook','access','assignAuthor'].includes(action)||(action==='append'&&answer.applied))
+  if(write||['profile','preferences','renameBook','access','assignAuthor'].includes(action)||(action==='append'&&answer.applied)
+    ||(action==='createApiKey'&&'serviceName' in data))
     sync.postMessage({identity,book,action:catalog||!write?'catalog':'reload'})
   return answer
 }

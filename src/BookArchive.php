@@ -309,6 +309,7 @@ final readonly class BookArchive
                 (SELECT timezone FROM public.book_members) AS viewer_timezone,
                 (SELECT json_agg(p ORDER BY id) FROM public.book_people p WHERE linked) AS linked,
                 (SELECT json_agg(id ORDER BY id) FROM public.book_invitations WHERE expires>now()) AS pending,
+                (SELECT json_agg(id ORDER BY id) FROM public.book_key_ids) AS keys,
                 (SELECT json_agg(u ORDER BY id) FROM public.archive_users u) AS people FROM books');
             $version = (new Reports($this->db,$this->zone))->version();
             $sourceZone = Clock::zone($p['sourceZone']??$this->zone)->getName();
@@ -346,6 +347,9 @@ final readonly class BookArchive
             }
             if ($current['pending']!==null) {
                 $replacementWarnings[] = 'После замены старые ссылки-приглашения перестанут работать. Чтобы пригласить людей к новым данным, создай новые ссылки.';
+            }
+            if ($current['keys']!==null) {
+                $replacementWarnings[] = 'Все API-ключи этого бюджета будут отозваны. Для интеграций понадобятся новые ключи.';
             }
             $canConvert = !$native;
             if ($applied) {

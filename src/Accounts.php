@@ -22,7 +22,7 @@ final class Accounts
     public function current(array $p, bool $optional=false): ?array
     {
         $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme FROM app_users u
-            JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now()',[$this->digest]);
+            JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',[$this->digest]);
         if (!$user && $optional) return null;
         Problem::check((bool)$user,'Войди в свой аккаунт.',401);
         Problem::check(!array_key_exists('identity',$p) || $user['id']===$p['identity'],

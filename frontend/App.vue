@@ -7,6 +7,7 @@ import Access from './Access.vue'
 import Setup from './Setup.vue'
 import Books from './Books.vue'
 import People from './People.vue'
+import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import MemberZone from './MemberZone.vue'
 import Picker from './Picker.vue'
@@ -25,7 +26,7 @@ import Month from './Month.vue'
 const path=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
 const installation=local?'Локально':location.host
 const page=ref<Page>(path())
-const settings=ref(false), archive=ref(false), settingBusy=ref(false), feeError=ref('')
+const settings=ref(false), archive=ref(false), apiKeys=ref(false), settingBusy=ref(false), feeError=ref('')
 const reload=()=>location.reload()
 let settingRequest=requestKey()
 async function chooseFee(id:string){
@@ -60,7 +61,7 @@ watch(state,(v,previous)=>{
     return
   }
   importedPeople.value=false
-  settings.value=archive.value=directory.value=menu.value=logout.value=false
+  settings.value=archive.value=apiKeys.value=directory.value=menu.value=logout.value=false
   people.value=undefined;op.value=''
 })
 function refreshDay(){
@@ -200,6 +201,7 @@ bootstrap()
       <Books :draft="entry?.hasDraft" @close="directory=false" @people="directory=false;people='all'"/>
     </Modal>
     <People v-if="people" :go="go" :self="people==='self'" @close="people=undefined"/>
+    <ApiKeys v-if="apiKeys" :key="String(state.viewer.admin)" @close="apiKeys=false"/>
     <Modal v-if="settings" title="Настройки" :busy="settingBusy" @close="settings=false;feeError=''">
       <button class="between identity" :disabled="settingBusy" @click="settings=false;people='self'">
         <img class="avatar" v-if="items[state.viewer.member]?.icon" :src="icon(items[state.viewer.member]?.icon)" alt="">
@@ -209,6 +211,7 @@ bootstrap()
       <div class="flex wrap">
         <button class="link" :disabled="settingBusy" @click="settings=false;directory=true"><Icon name="wallet"/>Бюджеты и аккаунт</button>
         <button class="link" :disabled="settingBusy" @click="settings=false;people='all'"><Icon name="people"/>Участники и приглашения</button>
+        <button class="link" :disabled="settingBusy" @click="settings=false;apiKeys=true"><Icon name="key"/>API-ключи</button>
       </div>
       <h3>Мои настройки в этом бюджете</h3>
       <MemberZone v-model:busy="settingBusy"/>

@@ -1,0 +1,167 @@
+<script setup lang="ts">
+import {computed,onUnmounted,ref,useId} from 'vue'
+import {api,bootstrap,state,type ApiKey,type KeyDirectory} from './model'
+import Icon from './Icon.vue'
+import Modal from './Modal.vue'
+import Notice from './Notice.vue'
+
+const emit=defineEmits<{close:[]}>()
+const viewer=computed(()=>state.value!.viewer)
+const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref('')
+const titles={list:'API-ключи',issue:'Новый API-ключ',service:'Новый сервисный аккаунт',ready:'Ключ создан',revoke:'Отозвать ключ?'}
+const screen=ref<keyof typeof titles>('list')
+const owner=ref(''),profile=ref(''),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
+const owners=computed(()=>{
+  const {services,keys}=directory.value!
+  return [{id:viewer.value.member,name:viewer.value.name},...services]
+    .map(person=>({...person,keys:keys.filter(k=>k.member===person.id)}))
+})
+const id=useId(), commands='CommandEvent' in window
+let timer=0
+onUnmounted(()=>clearTimeout(timer))
+
+function show(next:keyof typeof titles){
+  clearTimeout(timer)
+  error.value=message.value=secret.value=''
+  screen.value=next
+}
+async function refresh(){
+  busy.value=true
+  error.value=''
+  try{directory.value=await api('apiKeys')}
+  catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
+}
+void refresh()
+function back(){
+  if(screen.value==='list')return emit('close')
+  const issued=screen.value==='ready'
+  show('list')
+  if(issued)void refresh()
+}
+function issue(person?:{id:string;name:string}){
+  owner.value=person?.id||''
+  profile.value=person?.name||''
+  name.value=''
+  show(person?'issue':'service')
+}
+async function create(){
+  if(busy.value)return
+  busy.value=true;error.value=''
+  try{
+    const target=owner.value?{owner:owner.value}:{serviceName:profile.value}
+    const result=await api('createApiKey',{name:name.value,...target})
+    show('ready')
+    secret.value=result.token
+    if(!owner.value)void bootstrap()
+  }catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
+}
+async function revoke(){
+  if(busy.value||!selected.value)return
+  busy.value=true;error.value=''
+  try{
+    await api('revokeApiKey',{id:selected.value.id})
+    directory.value!.keys=directory.value!.keys.filter(k=>k.id!==selected.value!.id)
+    show('list')
+    message.value='Ключ отозван'
+  }catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
+}
+async function copy(what:'endpoint'|'secret'){
+  clearTimeout(timer)
+  const target=document.getElementById(id+what)!
+  try{
+    await navigator.clipboard.writeText(target.textContent!)
+    message.value=what==='endpoint'?'Адрес скопирован':'Ключ скопирован'
+  }catch{
+    target.focus()
+    window.getSelection()?.selectAllChildren(target)
+    message.value='Скопируй выделенный текст вручную.'
+  }
+  timer=window.setTimeout(()=>message.value='',3500)
+}
+</script>
+<template>
+  <Modal :key="screen" :title="titles[screen]" :busy="busy&&screen!=='list'" @close="back">
+    <div class="between">
+      <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
+      <button v-if="screen==='list'" class="link" :disabled="busy" @click="refresh">Обновить</button>
+    </div>
+    <template v-if="screen==='list'||screen==='ready'">
+      <div class="field" v-if="directory">
+        <span>Адрес API бюджета</span>
+        <div class="api-value between">
+          <code :id="id+'endpoint'" tabindex="-1" translate="no" @command="copy('endpoint')"><template
+            v-for="(part,i) in directory.endpoint.split('/')" :key="i">{{i?'/':''}}<wbr v-if="i>2">{{part}}</template></code>
+          <button type="button" class="iconbtn" aria-label="Скопировать адрес API" title="Скопировать адрес API"
+            v-bind="{command:'--copy',commandfor:id+'endpoint'}" @click="!commands && copy('endpoint')"><Icon name="copy"/></button>
+        </div>
+      </div>
+      <template v-if="screen==='ready'">
+        <p><strong>{{name}}</strong> · {{profile}}</p>
+        <small>Сохрани ключ сейчас. После закрытия окна получить его повторно нельзя.</small>
+        <code class="api-value" :id="id+'secret'" tabindex="-1" translate="no" @command="copy('secret')">{{secret}}</code>
+        <button type="button" class="primary" autofocus v-bind="{command:'--copy',commandfor:id+'secret'}"
+          @click="!commands && copy('secret')"><Icon name="copy"/>Скопировать ключ</button>
+        <small>Передавай ключ в заголовке <code>Authorization: Bearer &lt;ключ&gt;</code>. Не добавляй его в адрес.</small>
+        <button class="soft" @click="back">Готово</button>
+      </template>
+      <small class="mint" role="status">{{message}}</small>
+      <template v-if="screen==='list'&&directory">
+        <small>Ключ работает только в этом бюджете. Пока можно проверить подключение. Запрос GET вернёт название бюджета и владельца ключа.</small>
+        <template v-for="(person,index) in owners" :key="person.id">
+          <h3 v-if="index===1">Сервисные аккаунты</h3>
+          <section class="people-list" :aria-labelledby="id+person.id">
+            <div class="between wrap">
+              <strong class="inline" :id="id+person.id"><Icon :name="index?'key':'person'"/>{{person.name}}{{index?'':' · Я'}}</strong>
+              <button class="link" :aria-describedby="id+person.id" :disabled="busy" @click="issue(person)"><Icon name="add"/>Создать ключ</button>
+            </div>
+            <small v-if="!person.keys.length">Нет действующих ключей</small>
+            <div v-for="key in person.keys" :key="key.id" class="identity between">
+              <span><strong :id="id+key.id">{{key.name}}</strong><small>Создан {{new Date(key.created*1000).toLocaleDateString('ru')}}</small></span>
+              <button class="link negative" :aria-describedby="id+key.id+' '+id+person.id" :disabled="busy"
+                @click="selected=key;profile=person.name;show('revoke')">Отозвать</button>
+            </div>
+          </section>
+        </template>
+        <template v-if="viewer.admin">
+          <button class="soft" :disabled="busy" @click="issue()"><Icon name="add"/>Создать сервисный аккаунт</button>
+          <small>У бота или скрипта будет своё имя в бюджете. Его ключами управляют администраторы.</small>
+        </template>
+      </template>
+      <small v-else-if="busy" role="status">Загружаю ключи…</small>
+    </template>
+    <template v-else-if="screen==='revoke'">
+      <p>Ключ «{{selected?.name}}» аккаунта «{{profile}}» сразу перестанет работать. Остальные ключи сохранят доступ.</p>
+      <div class="flex wrap">
+        <button class="soft" autofocus :disabled="busy" @click="back">Отмена</button>
+        <button class="danger" :disabled="busy" @click="revoke">Отозвать ключ</button>
+      </div>
+    </template>
+    <form v-else class="stack" method="post" @submit.prevent="create">
+      <template v-if="screen==='service'">
+        <small>Аккаунт получит доступ только по API, без логина и пароля. Первый ключ создадим сразу.</small>
+        <label class="field">Имя сервисного аккаунта
+          <input v-model.trim="profile" name="service" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Бот для чеков" :disabled="busy">
+        </label>
+      </template>
+      <p v-else>Ключ будет действовать от имени «{{profile}}» только в этом бюджете.</p>
+      <label class="field">Название ключа
+        <input v-model.trim="name" name="keyName" required :autofocus="screen==='issue'" autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
+      </label>
+      <button type="submit" class="primary" :disabled="busy">{{owner?'Создать ключ':'Создать аккаунт и ключ'}}</button>
+    </form>
+    <Notice :error="error"/>
+  </Modal>
+</template>
+
+<style scoped>
+.api-value.between {background:var(--well);border:1px solid var(--edge);border-radius:10px;padding:5px 5px 5px 12px;color:var(--ink)}
+.api-value code,small code {display:inline;border:none;padding:0;background:none}
+small code {font-size:1em;color:var(--ink)}
+.people-list strong {overflow-wrap:anywhere}
+code {user-select:all}
+[role=status]:empty {position:absolute}
+.people-list .link {min-height:40px}
+</style>

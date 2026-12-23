@@ -8,8 +8,9 @@ use Symfony\Component\HttpFoundation\{JsonResponse, RedirectResponse, Request, R
 
 final class Api
 {
+    public const BUDGET_PATH = '/api/v1/budgets/{budget}';
     private const WRITE = ['save','void','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append'];
+        'preferences','profile','assignAuthor','invite','revoke','access','renameBook','append','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -21,6 +22,34 @@ final class Api
     private function host(): string
     {
         return '127.0.0.1:'.(getenv('DRENGI_PORT') ?: '43187');
+    }
+
+    private function origin(): string
+    {
+        return getenv('DRENGI_ORIGIN') ?: 'http://'.$this->host();
+    }
+
+    private function validHost(Request $request): bool
+    {
+        $server = (bool)getenv('DRENGI_ORIGIN');
+        return ($server?'https://':'http://').$request->headers->get('host')===$this->origin()
+            && (!$server || $request->headers->get('x-forwarded-proto')==='https');
+    }
+
+    public function budget(Request $request, string $budget): Response
+    {
+        try {
+            Problem::check($this->validHost($request),'Запрос отклонён.',403);
+            $identity = Database::inBook(Database::open(),$budget,fn(Connection $db)=>
+                (new ApiKeys($db))->authenticate($request->headers->get('Authorization','')));
+            return new JsonResponse(['id'=>$budget,'name'=>$identity['budget'],
+                'member'=>['id'=>$identity['member'],'name'=>$identity['profile'],'service'=>$identity['service']],
+                'key'=>['id'=>$identity['id'],'name'=>$identity['name']]]);
+        } catch (Problem $e) {
+            $unauthorized = $e->getCode()===401;
+            return new JsonResponse(['error'=>['code'=>$unauthorized?'invalid_token':'invalid_host','message'=>$e->getMessage()]],
+                $e->getCode(),$unauthorized ? ['WWW-Authenticate'=>'Bearer'] : []);
+        }
     }
 
     public function login(Request $request): Response
@@ -51,13 +80,9 @@ final class Api
     {
         try {
             $upload = in_array($action,['import','convert','append'],true);
-            $origin = getenv('DRENGI_ORIGIN');
-            $server = (bool)$origin;
-            $protocol = $server ? 'https://' : 'http://';
-            $origin = $origin ?: $protocol.$this->host();
-            Problem::check($protocol.$request->headers->get('host')===$origin &&
-                $request->headers->get('origin')===$origin &&
-                (!$server || $request->headers->get('x-forwarded-proto')==='https') &&
+            $server = (bool)getenv('DRENGI_ORIGIN');
+            Problem::check($this->validHost($request) && $request->headers->get('origin')===$this->origin() &&
+                !preg_match('/^Bearer\b/i',$request->headers->get('Authorization','')) &&
                 $request->getContentTypeFormat()===($upload?'form':'json') &&
                 $request->headers->get('X-Drengi')==='1' &&
                 $request->headers->get('Sec-Fetch-Site','same-origin')==='same-origin','Запрос отклонён.',403);
@@ -168,6 +193,10 @@ final class Api
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
             'people' => $budgets->people($viewer['admin']),
+            'apiKeys' => (new ApiKeys($db))->listing($viewer['admin']) + [
+                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($p['book']),self::BUDGET_PATH)],
+            'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
+            'revokeApiKey' => (new ApiKeys($db))->revoke($p),
             'profile' => $budgets->profile($p,$viewer),
             'assignAuthor' => $budgets->assignAuthor($p,$viewer),
             'preferences' => $budgets->preferences($p),

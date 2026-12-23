@@ -22,6 +22,7 @@ const onlyAdmin=computed(()=>selected.value?.admin&&people.value.filter(o=>o.adm
 const invitation=computed(()=>pending.value.find(i=>i.target===selected.value?.id))
 const assignedName=(person:Person)=>people.value.find(o=>o.id===person.assigned_to)?.name
 const status=(person:Person)=>person.assigned_to?'Привязан к «'+assignedName(person)+'»':
+  person.service?(person.active?'Сервисный аккаунт':'Сервисный аккаунт · Без доступа'):
   person.admin?'Администратор':person.active?'Участник':person.linked?'Бывший участник':'Из импорта · Без доступа'
 const groups=computed(()=>[true,false].map(active=>({
   active,members:people.value.filter(o=>o.active===active && !o.assigned_to)
@@ -151,7 +152,8 @@ function entries(person:Person){
     </template>
     <template v-else-if="confirm">
       <h3>{{action}}?</h3>
-      <p v-if="confirm==='leave'">Участник «{{selected.name}}» потеряет доступ к этому бюджету. Его операции и история правок останутся. Для возвращения понадобится новое приглашение.</p>
+      <p v-if="confirm==='leave' && selected.service">Все ключи аккаунта «{{selected.name}}» перестанут работать. История сохранится. Для нового подключения придётся создать другой сервисный аккаунт.</p>
+      <p v-else-if="confirm==='leave'">Участник «{{selected.name}}» потеряет доступ к этому бюджету. Его API-ключи для этого бюджета будут отозваны. Операции и история правок останутся. Для возвращения понадобится новое приглашение.</p>
       <p v-else-if="confirm==='admin'">Участник «{{selected.name}}» сможет управлять людьми и приглашениями, менять общие настройки, выгружать и полностью заменять данные бюджета.</p>
       <p v-else>Участник «{{selected.name}}» сохранит доступ ко всем операциям. Его действующие приглашения будут отозваны.</p>
       <div class="flex wrap">
@@ -184,7 +186,7 @@ function entries(person:Person){
           </button>
         </div>
       </details>
-      <template v-if="viewer.admin&&!selected.active">
+      <template v-if="viewer.admin&&!selected.active&&!selected.service">
         <template v-if="invitation">
           <small>Для профиля уже есть приглашение. Сначала отзови ссылку, чтобы {{selected.linked?'создать новую':'связать профиль с участником или создать новую'}}.</small>
           <button class="link negative" :disabled="busy" @click="revoke(invitation.id)">Отозвать приглашение</button>
@@ -209,7 +211,8 @@ function entries(person:Person){
         </template>
       </template>
       <template v-if="selected.active">
-        <button v-if="viewer.admin&&!onlyAdmin" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
+        <small v-if="viewer.admin&&selected.service">Для выдачи и отзыва отдельных ключей открой «Настройки → API-ключи».</small>
+        <button v-if="viewer.admin&&!onlyAdmin&&!selected.service" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
           {{selected.admin?'Снять права администратора':'Сделать администратором'}}
         </button>
         <small v-if="onlyAdmin && mine">Перед выходом назначь другого администратора.</small>

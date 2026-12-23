@@ -37,6 +37,7 @@ const paths: Record<string,string> = {
   cal: 'M5 3h14v18H5ZM8 7h8M8 12h.1m3.9 0h.1m3.9 0h.1M8 16h.1m3.9 0h.1m3.9 0h.1',
   undo:'M4 9h10a6 6 0 0 1 0 12h-2M9 4 4 9l5 5',
   lock:'M5 10h14v11H5Zm3 0V7a4 4 0 1 1 8 0v3m-4 4v3',
+  key:'M14 10a6 6 0 1 0-4 4l3 3h3v3h5v-4ZM8 8h.01',
   logout:'M10 4H4v16h6M9 12h12l-5-5m5 5-5 5',
   upload:'M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4',
   image:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l5-5 4 4 4-4 5 5M15 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',

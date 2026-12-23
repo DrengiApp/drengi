@@ -136,6 +136,25 @@ async function main(){
     const verify="SELECT u.login,u.theme,o.name,m.timezone,m.admin,a.code,c.name FROM server_setup s JOIN app_users u ON u.id=s.owner_id JOIN book_members m ON m.user_id=u.id JOIN objects o ON o.book=m.book AND o.id=m.member JOIN assets a ON a.book=m.book AND a.main JOIN objects c ON c.book=m.book AND c.kind='account' WHERE s.digest IS NULL AND NOT u.launcher"
     const expected='owner|light|Автор|Europe/Berlin|t|USD|Кошелёк'
     assert.equal(sql(verify),expected)
+    await click('Настройки')
+    await click('API-ключи')
+    const endpoint=origin+'/api/v1/budgets/'+sql('SELECT book FROM books')
+    await page.getByText(endpoint,{exact:true}).waitFor()
+    await click('Создать ключ')
+    await input('keyName','Проверка HTTPS')
+    await click('Создать ключ')
+    await page.getByRole('heading',{name:'Ключ создан'}).waitFor()
+    const result=await page.evaluate(async url=>{
+      const token=document.querySelector('code.api-value').textContent
+      const res=await fetch(url,{credentials:'omit',headers:{Authorization:'Bearer '+token}})
+      const data=await res.json()
+      return [res.status,data.name,data.member?.name,data.key?.name]
+    },endpoint)
+    assert.deepEqual(result,[200,'Семья','Автор','Проверка HTTPS'])
+    await click('Готово')
+    await page.getByText('Проверка HTTPS',{exact:true}).waitFor()
+    await page.keyboard.press('Escape')
+    console.log('OK HTTPS budget endpoint and Bearer authentication without cookies')
     await post('/api/setup',{code:valid},410)
     reject('code')
     await click('Закрыть доступ')
