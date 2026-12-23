@@ -132,7 +132,7 @@ final class LedgerTest extends TestCase
     public function testArchiveOperationZeroHasItsOwnHistory(): void
     {
         $this->db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,asset,minor,note,tags,author)
-            SELECT 'personal','0','2020-03-01 10:00','2020-03-01 10:00+01','archive','transfer',a,'eur',v,'','{}','me'
+            SELECT 'personal','0','2020-03-01 10:00','2020-03-01 10:00+01','archive','transfer',a,'eur',v,'  Текст  ','{}',null
             FROM (VALUES ('bank',-400),('cash',400)) t(a,v)");
         $this->write(['lines'=>[$this->line()]]);
         $op=$this->read->operation('0',false);
@@ -142,6 +142,9 @@ final class LedgerTest extends TestCase
         $op['lines'][0]['note']='Проверка';
         $saved=$this->write($op);
         self::assertSame('0',$saved['op']);
+        $untouched=$this->read->lines('0')[1];
+        self::assertNull($untouched['author']);
+        self::assertSame('  Текст  ',$untouched['note']);
         $this->reject($op+['reason'=>'Дубль'],409,'void');
         $this->write($saved+['reason'=>'Дубль'],'void');
         self::assertSame([],$this->read->lines('0'));

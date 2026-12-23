@@ -306,6 +306,35 @@
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
+      },
+      "post": {
+        "operationId": "createTransaction",
+        "summary": "Создать операцию целиком",
+        "description": "Требуется право transactions:create.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CreateTransaction"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Receipt"}}},
+            "headers": {
+              "Location": {
+                "description": "Адрес операции или подтверждения при отсутствии доступа к журналу",
+                "schema": {"type":"string","format":"uri"}
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
       }
     },
     "/api/v1/budgets/{budget}/transactions/{id}": {
@@ -322,6 +351,34 @@
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
           "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateTransaction",
+        "summary": "Изменить, добавить или убрать позиции одной операции",
+        "description": "Требуется право transactions:update. Передай текущую version из карточки операции в expectedVersion.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/UpdateTransaction"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Receipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
@@ -374,6 +431,57 @@
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
           "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/requests/{id}": {
+      "get": {
+        "operationId": "getRequest",
+        "summary": "Результат записи по UUID запроса тем же ключом",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Receipt"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/transactions/{id}/void": {
+      "post": {
+        "operationId": "voidTransaction",
+        "summary": "Отменить операцию с указанием причины",
+        "description": "Требуется право transactions:void. Передай текущую version из карточки операции в expectedVersion.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/VoidTransaction"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Receipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
@@ -498,6 +606,13 @@
         "in": "query",
         "description": "Курсор из links.next для той же выборки",
         "schema": {"type":"string"}
+      },
+      "idempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {"type":"string","format":"uuid"},
+        "description": "Один UUID на одно поручение в бюджете. При сетевом повторе передай прежний UUID и тот же запрос тем же ключом."
       }
     },
     "responses": {
@@ -514,7 +629,7 @@
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       },
       "Error409": {
-        "description": "Изменилась ревизия. Начни загрузку заново",
+        "description": "Изменилась версия или выборка, запрос уже занят, счёт сверён или актив запрещён",
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       },
       "Error422": {
@@ -523,6 +638,14 @@
       },
       "Error500": {
         "description": "Внутренняя ошибка",
+        "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
+      },
+      "Error400": {
+        "description": "Неверный JSON или идентификатор запроса",
+        "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
+      },
+      "Error415": {
+        "description": "Нужен Content-Type application/json",
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       }
     },
@@ -593,7 +716,7 @@
         "properties": {
           "id": {"type":"string","format":"uuid"},
           "name": {"type":"string"},
-          "scope": {"type":"string","enum":["identity","balances","ledger"]}
+          "scope": {"type":"string","enum":["identity","catalog","balances","ledger"]}
         }
       },
       "BudgetLink": {
@@ -615,7 +738,18 @@
           "key": {"$ref":"#/components/schemas/Key"},
           "permissions": {
             "type": "array",
-            "items": {"type":"string","enum":["budget:read","catalog:read","balances:read","transactions:read"]}
+            "items": {
+              "type": "string",
+              "enum": [
+                "budget:read",
+                "catalog:read",
+                "balances:read",
+                "transactions:read",
+                "transactions:create",
+                "transactions:update",
+                "transactions:void"
+              ]
+            }
           },
           "budgets": {"type":"array","items":{"$ref":"#/components/schemas/BudgetLink"}},
           "links": {"$ref":"#/components/schemas/Links"}
@@ -640,12 +774,28 @@
           "key": {"$ref":"#/components/schemas/Key"},
           "permissions": {
             "type": "array",
-            "items": {"type":"string","enum":["budget:read","catalog:read","balances:read","transactions:read"]}
+            "items": {
+              "type": "string",
+              "enum": [
+                "budget:read",
+                "catalog:read",
+                "balances:read",
+                "transactions:read",
+                "transactions:create",
+                "transactions:update",
+                "transactions:void"
+              ]
+            }
           },
           "timezone": {"type":"string"},
           "mainAsset": {"oneOf":[{"$ref":"#/components/schemas/MainAsset"},{"type":"null"}]},
           "revision": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "actions": {
+            "type": "object",
+            "required": ["createTransaction"],
+            "properties": {"createTransaction":{"$ref":"#/components/schemas/Action"}}
+          }
         }
       },
       "MainAsset": {
@@ -842,7 +992,8 @@
           "assetId",
           "minor",
           "amount",
-          "role"
+          "role",
+          "id"
         ],
         "properties": {
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
@@ -857,7 +1008,12 @@
           "minor": {"type":"string","pattern":"^-?[0-9]+$"},
           "amount": {"type":"string","pattern":"^-?[0-9]+(\\.[0-9]+)?$"},
           "role": {"type":"string","enum":["item","from","to","fee"]},
-          "matched": {"type":"boolean"}
+          "matched": {"type":"boolean"},
+          "id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "description": "ID позиции в текущей версии операции. После изменения перечитай операцию."
+          }
         }
       },
       "Transaction": {
@@ -868,7 +1024,12 @@
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
           "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/TransactionLine"}},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "actions": {
+            "type": "object",
+            "required": [],
+            "properties": {"update":{"$ref":"#/components/schemas/Action"},"void":{"$ref":"#/components/schemas/Action"}}
+          }
         }
       },
       "Transactions": {
@@ -899,7 +1060,8 @@
           "amount",
           "transactionId",
           "runningMinor",
-          "links"
+          "links",
+          "id"
         ],
         "properties": {
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
@@ -915,7 +1077,12 @@
           "amount": {"type":"string","pattern":"^-?[0-9]+(\\.[0-9]+)?$"},
           "transactionId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "runningMinor": {"type":"string","pattern":"^-?[0-9]+$"},
-          "links": {"$ref":"#/components/schemas/Links"}
+          "links": {"$ref":"#/components/schemas/Links"},
+          "id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "description": "ID позиции в текущей версии операции. После изменения перечитай операцию."
+          }
         }
       },
       "StatementTotal": {
@@ -963,6 +1130,155 @@
           "items": {"type":"array","items":{"$ref":"#/components/schemas/Change"}},
           "links": {"$ref":"#/components/schemas/Links"}
         }
+      },
+      "Action": {
+        "type": "object",
+        "required": ["method","href"],
+        "properties": {"method":{"type":"string","enum":["POST","PATCH"]},"href":{"type":"string","format":"uri"}}
+      },
+      "Receipt": {
+        "type": "object",
+        "required": ["requestId","action","transactionId","version","links"],
+        "properties": {
+          "requestId": {"type":"string","format":"uuid"},
+          "action": {"type":"string","enum":["create","edit","void"]},
+          "transactionId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "links": {"$ref":"#/components/schemas/Links"},
+          "replayed": {"type":"boolean"}
+        }
+      },
+      "NewLine": {
+        "type": "object",
+        "properties": {
+          "type": {"type":"string","enum":["expense","income","transfer","exchange"]},
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "assetId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "categoryId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "sourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "amount": {"type":"string","pattern":"^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$"},
+          "minor": {"type":"string","pattern":"^-?[1-9][0-9]{0,18}$"},
+          "note": {"type":"string","maxLength":1500},
+          "tagIds": {"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},"maxItems":50}
+        },
+        "required": ["type","accountId","assetId","occurredAt"],
+        "additionalProperties": false,
+        "oneOf": [{"required":["amount"]},{"required":["minor"]}],
+        "allOf": [
+          {
+            "if": {"properties":{"type":{"const":"expense"}}},
+            "then": {"required":["categoryId"]},
+            "else": {"not":{"required":["categoryId"]}}
+          },
+          {
+            "if": {"properties":{"type":{"const":"income"}}},
+            "then": {"required":["sourceId"]},
+            "else": {"not":{"required":["sourceId"]}}
+          }
+        ],
+        "description": "Сумма со знаком строкой в amount или minor. Для расхода нужна categoryId, для дохода sourceId. У перевода и обмена сначала списание, затем зачисление, затем необязательная комиссия как расход."
+      },
+      "LineChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {"type":"string","pattern":"^[1-9][0-9]*$"},
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})$"
+              },
+              "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "assetId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "categoryId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "sourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "amount": {"type":"string","pattern":"^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$"},
+              "minor": {"type":"string","pattern":"^-?[1-9][0-9]{0,18}$"},
+              "note": {"type":"string","maxLength":1500},
+              "tagIds": {"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},"maxItems":50}
+            },
+            "required": ["id"],
+            "additionalProperties": false,
+            "minProperties": 2,
+            "not": {"required":["amount","minor"]}
+          },
+          {
+            "type": "object",
+            "properties": {
+              "add": {"const":true},
+              "type": {"type":"string","enum":["expense","income","transfer","exchange"]},
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})$"
+              },
+              "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "assetId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "categoryId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "sourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+              "amount": {"type":"string","pattern":"^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$"},
+              "minor": {"type":"string","pattern":"^-?[1-9][0-9]{0,18}$"},
+              "note": {"type":"string","maxLength":1500},
+              "tagIds": {"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},"maxItems":50}
+            },
+            "required": ["add","type","accountId","assetId","occurredAt"],
+            "additionalProperties": false,
+            "oneOf": [{"required":["amount"]},{"required":["minor"]}],
+            "allOf": [
+              {
+                "if": {"properties":{"type":{"const":"expense"}}},
+                "then": {"required":["categoryId"]},
+                "else": {"not":{"required":["categoryId"]}}
+              },
+              {
+                "if": {"properties":{"type":{"const":"income"}}},
+                "then": {"required":["sourceId"]},
+                "else": {"not":{"required":["sourceId"]}}
+              }
+            ],
+            "description": "Сумма со знаком строкой в amount или minor. Для расхода нужна categoryId, для дохода sourceId. У перевода и обмена сначала списание, затем зачисление, затем необязательная комиссия как расход."
+          },
+          {
+            "type": "object",
+            "properties": {"id":{"type":"string","pattern":"^[1-9][0-9]*$"},"remove":{"const":true}},
+            "required": ["id","remove"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "CreateTransaction": {
+        "type": "object",
+        "properties": {
+          "lines": {"type":"array","items":{"$ref":"#/components/schemas/NewLine"},"minItems":1,"maxItems":150},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "required": ["lines"],
+        "additionalProperties": false
+      },
+      "UpdateTransaction": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "lines": {"type":"array","items":{"$ref":"#/components/schemas/LineChange"},"minItems":1,"maxItems":150},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "required": ["expectedVersion","lines"],
+        "additionalProperties": false
+      },
+      "VoidTransaction": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "reason": {"type":"string","maxLength":500,"pattern":"\\S"}
+        },
+        "required": ["expectedVersion","reason"],
+        "additionalProperties": false
       }
     }
   }

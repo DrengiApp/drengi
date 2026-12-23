@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drengi;
 
 use Doctrine\DBAL\Connection;
+use Symfony\Component\HttpFoundation\Request;
 
 /** Bearer API. Only explicit response fields and links cross the integration boundary. */
 final class ApiV1
@@ -18,8 +19,10 @@ final class ApiV1
         'balances'=>self::BUDGET.'/balances', 'rates'=>self::BUDGET.'/rates',
         'summary'=>self::BUDGET.'/summary',
         'transactions'=>self::BUDGET.'/transactions', 'transaction'=>self::BUDGET.'/transactions/{id}',
+        'void'=>self::BUDGET.'/transactions/{id}/void', 'request'=>self::BUDGET.'/requests/{id}',
         'statement'=>self::BUDGET.'/accounts/{id}/statement', 'changes'=>self::BUDGET.'/changes',
     ];
+    public const WRITES = ['transactions'=>['POST'=>'create'],'transaction'=>['PATCH'=>'update'],'void'=>['POST'=>'void']];
     private const ACCESS = [
         'budget:read'=>['root','budgets','budget'],
         'catalog:read'=>['accounts','account','assets','categories','sources','tags'],
@@ -37,10 +40,13 @@ final class ApiV1
     {
         $this->permissions = match ($identity['scope']) {
             'identity'=>['budget:read'],
+            'catalog'=>['budget:read','catalog:read'],
             'balances'=>['budget:read','catalog:read','balances:read'],
             'ledger'=>['budget:read','catalog:read','balances:read','transactions:read'],
         };
         $this->allowed = array_merge(...array_map(static fn($p)=>self::ACCESS[$p],$this->permissions));
+        if ($identity['writes']) $this->allowed[] = 'request';
+        foreach ($identity['writes'] as $right) $this->permissions[] = 'transactions:'.$right;
         $zone = $identity['timezone'];
         $this->zone = !$zone || $zone==='device' ? 'UTC' : $zone;
     }
@@ -75,6 +81,9 @@ final class ApiV1
             }
         }
         $data = ['id'=>$i['book'],'name'=>$i['budget']]+$profile+['links'=>$links];
+        if (in_array('create',$i['writes'],true)) {
+            $data['actions']['createTransaction'] = ['method'=>'POST','href'=>$this->url('transactions')];
+        }
         if (in_array('assets',$this->allowed,true)) {
             $data['timezone'] = $this->zone;
             $data['mainAsset'] = $this->db->fetchAssociative('SELECT id,name,code,scale FROM assets WHERE main') ?: null;
@@ -122,6 +131,7 @@ final class ApiV1
             'summary'=>$this->summary($q),
             'transactions','statement'=>$this->page($resource,$id,$q),
             'transaction'=>$this->transaction($this->reports->operation($id,false)),
+            'request'=>$this->receipt($id),
             'changes'=>$this->changes($q),
         };
         $result['links'] = ['self'=>$this->url($resource,$id,$q),'budget'=>$this->url('budget')]+($result['links']??[]);
@@ -140,7 +150,8 @@ final class ApiV1
             unset($row['through']);
             if ($row['kind']==='folder') continue;
             $key = $row['id'];
-            $row['links'] = ['self'=>$this->url('account',$key),'balances'=>$this->url('balances',query:['account'=>$key])];
+            $row['links'] = ['self'=>$this->url('account',$key)];
+            if (in_array('balances',$this->allowed,true)) $row['links']['balances'] = $this->url('balances',query:['account'=>$key]);
             if (in_array('transactions',$this->allowed,true)) {
                 $row['links']['transactions'] = $this->url('transactions',query:['account'=>$key]);
                 $row['links']['statement'] = $this->url('statement',$key);
@@ -149,6 +160,66 @@ final class ApiV1
         if ($id===null) return ['items'=>$rows];
         Problem::check((bool)$rows,'Счёт не найден.',404);
         return $rows[0];
+    }
+
+    /** A receipt describes the committed change, even after a later edit or cancellation. */
+    private function receipt(string $request): array
+    {
+        $request = strtolower($request);
+        $row = preg_match(Editor::REQUEST_ID,$request) ? $this->db->fetchAssociative(
+            'SELECT op,action,version FROM history WHERE request=? AND api_key_id=?',[$request,$this->identity['id']]) : false;
+        Problem::check((bool)$row,'Запрос не найден.',404);
+        $links = ['self'=>$this->url('request',$request),'budget'=>$this->url('budget')];
+        if ($row['action']!=='void' && in_array('transaction',$this->allowed,true)) {
+            $links['transaction'] = $this->url('transaction',$row['op']);
+        }
+        return ['requestId'=>$request,'action'=>$row['action'],'transactionId'=>$row['op'],
+            'version'=>(string)$row['version'],'links'=>$links];
+    }
+
+    public function write(string $right, ?string $id, Request $request): array
+    {
+        Problem::check(in_array($right,$this->identity['writes'],true),'Ключ не даёт права на это действие.',403);
+        Problem::check(!$request->query->count(),'Запрос записи не принимает параметры URL.');
+        Problem::check($request->getContentTypeFormat()==='json','Передай JSON с Content-Type: application/json.',415);
+        $token = strtolower($request->headers->get('Idempotency-Key',''));
+        if (!preg_match(Editor::REQUEST_ID,$token)) {
+            throw new Problem('Передай уникальный UUID в заголовке Idempotency-Key.',400,['code'=>'invalid_idempotency_key']);
+        }
+        try {
+            $body = json_decode($request->getContent(),false,16,JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new Problem('Некорректный JSON.',400,['code'=>'invalid_json']);
+        }
+        $fields = match ($right) {
+            'create'=>['lines','reason'], 'update'=>['lines','expectedVersion','reason'], 'void'=>['expectedVersion','reason'],
+        };
+        Problem::check($body instanceof \stdClass && !array_diff(array_keys((array)$body),$fields),'Проверь поля запроса.');
+        $data = ['request'=>$token,'op'=>$id??''];
+        if ($id!==null) {
+            $version = $body->expectedVersion??null;
+            Problem::check(is_string($version) && ctype_digit($version) && (string)(int)$version===$version,
+                'Передай версию операции в expectedVersion.');
+            $data['version'] = (int)$version;
+        }
+        if (property_exists($body,'reason')) {
+            Problem::check(is_string($body->reason),'Причина должна быть строкой.');
+            $data['reason'] = $body->reason;
+        }
+        if ($right!=='void') {
+            $lines = $body->lines??null;
+            Problem::check(is_array($lines) && count($lines)>=1 && count($lines)<=150,'Передай от 1 до 150 позиций.');
+            foreach ($lines as $line) {
+                Problem::check($line instanceof \stdClass,'Позиция должна быть объектом.');
+                $item = (array)$line;
+                ksort($item); // Object field order does not change the identity of a request.
+                $data['lines'][] = $item;
+            }
+        }
+        $actor = $this->identity;
+        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · API');
+        $saved = $editor->run($right==='void'?'void':'save',$data,$actor['id'],new ApiTransaction($this->db,$this->zone));
+        return $this->receipt($token)+['replayed'=>$saved['replayed']];
     }
 
     private function catalog(string $resource): array
@@ -226,7 +297,7 @@ final class ApiV1
     private function line(array $row): array
     {
         return [
-            'type'=>$row['kind'],'occurredAt'=>Clock::utc($row['moment']),'accountId'=>$row['account'],
+            'id'=>$row['id'],'type'=>$row['kind'],'occurredAt'=>Clock::utc($row['moment']),'accountId'=>$row['account'],
             'categoryId'=>$row['kind']==='expense'?$row['ref']:null,
             'sourceId'=>$row['kind']==='income'?$row['ref']:null,
             'authorId'=>$row['author'],'tagIds'=>$row['tags'],'note'=>$row['note'],
@@ -247,8 +318,17 @@ final class ApiV1
             if (isset($row['matched'])) $line['matched'] = $row['matched'];
             $lines[] = $line;
         }
-        return ['id'=>$op['op'],'type'=>$type,'version'=>(string)$op['version'],'lines'=>$lines,
+        $data = ['id'=>$op['op'],'type'=>$type,'version'=>(string)$op['version'],'lines'=>$lines,
             'links'=>['self'=>$this->url('transaction',$op['op'])]];
+        if ($type!=='opening') {
+            if (in_array('update',$this->identity['writes'],true)) {
+                $data['actions']['update'] = ['method'=>'PATCH','href'=>$data['links']['self']];
+            }
+            if (in_array('void',$this->identity['writes'],true)) {
+                $data['actions']['void'] = ['method'=>'POST','href'=>$this->url('void',$op['op'])];
+            }
+        }
+        return $data;
     }
 
     private function page(string $resource, ?string $id, array $q): array

@@ -12,8 +12,11 @@ const titles={list:'API-ключи',issue:'Новый API-ключ',service:'Н�
 const screen=ref<keyof typeof titles>('list')
 const owner=ref(''),profile=ref(''),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
 const addresses={root:'Корень API',endpoint:'Адрес API бюджета'}
-const scopes={identity:'Только проверка подключения',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
+const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 const scope=ref<ApiKey['scope']>('identity')
+const actions={create:'Создавать операции',update:'Редактировать операции',void:'Отменять операции'}
+const writes=ref<ApiKey['writes']>([])
+const summary=(rights:ApiKey['writes'])=>rights.length?rights.map(r=>actions[r]).join(' · '):'Без записи'
 const owners=computed(()=>{
   const {services,keys}=directory.value!
   return [{id:viewer.value.member,name:viewer.value.name},...services]
@@ -47,6 +50,7 @@ function issue(person?:{id:string;name:string}){
   profile.value=person?.name||''
   name.value=''
   scope.value='identity'
+  writes.value=[]
   show(person?'issue':'service')
 }
 async function create(){
@@ -54,7 +58,7 @@ async function create(){
   busy.value=true;error.value=''
   try{
     const target=owner.value?{owner:owner.value}:{serviceName:profile.value}
-    const result=await api('createApiKey',{name:name.value,scope:scope.value,...target})
+    const result=await api('createApiKey',{name:name.value,scope:scope.value,writes:writes.value,...target})
     show('ready')
     secret.value=result.token
     if(!owner.value)void bootstrap()
@@ -106,7 +110,7 @@ async function copy(what:keyof typeof addresses|'secret'){
         </div>
       </template>
       <template v-if="screen==='ready'">
-        <p><strong>{{name}}</strong> · {{profile}}<br>{{scopes[scope]}}</p>
+        <p><strong>{{name}}</strong> · {{profile}}<br>{{scopes[scope]}}<br>{{summary(writes)}}</p>
         <small>Сохрани ключ сейчас. После закрытия окна получить его повторно нельзя.</small>
         <code class="api-value" :id="id+'secret'" tabindex="-1" translate="no" @command="copy('secret')">{{secret}}</code>
         <button type="button" class="primary" autofocus v-bind="{command:'--copy',commandfor:id+'secret'}"
@@ -116,7 +120,7 @@ async function copy(what:keyof typeof addresses|'secret'){
       </template>
       <small class="mint" role="status">{{message}}</small>
       <template v-if="screen==='list'&&directory">
-        <small>Ключ действует в одном бюджете. GET к корню API покажет владельца, права ключа и ссылки на доступные данные.</small>
+        <small>Ключ действует в одном бюджете. GET к корню API покажет владельца, права и ссылки на данные. Чтобы сменить права, выпусти новый ключ.</small>
         <template v-for="(person,index) in owners" :key="person.id">
           <h3 v-if="index===1">Сервисные аккаунты</h3>
           <section class="people-list" :aria-labelledby="id+person.id">
@@ -126,7 +130,8 @@ async function copy(what:keyof typeof addresses|'secret'){
             </div>
             <small v-if="!person.keys.length">Нет действующих ключей</small>
             <div v-for="key in person.keys" :key="key.id" class="identity between">
-              <span><strong :id="id+key.id">{{key.name}}</strong><small>{{scopes[key.scope]}} · {{new Date(key.created*1000).toLocaleDateString('ru')}}</small></span>
+              <span><strong :id="id+key.id">{{key.name}}</strong><small>{{scopes[key.scope]}} · {{new Date(key.created*1000).toLocaleDateString('ru')}}</small>
+                <small>{{summary(key.writes)}}</small></span>
               <button class="link negative" :aria-describedby="id+key.id+' '+id+person.id" :disabled="busy"
                 @click="selected=key;profile=person.name;show('revoke')">Отозвать</button>
             </div>
@@ -160,11 +165,22 @@ async function copy(what:keyof typeof addresses|'secret'){
       <fieldset class="scopes" :disabled="busy">
         <legend>Что разрешить читать</legend>
         <label v-for="(label,value) in scopes" :key="value" class="flex" :for="id+value">
-          <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value">
+          <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="writes=[]">
           {{label}}
         </label>
-        <small>Ключ не позволяет менять данные. Чтобы сменить права, выпусти новый ключ.</small>
       </fieldset>
+      <fieldset v-if="scope!=='identity'" class="scopes" :disabled="busy">
+        <legend>Что разрешить менять</legend>
+        <template v-for="(label,value) in actions" :key="value">
+          <label v-if="scope==='ledger'||value==='create'" class="flex" :for="id+value">
+            <input type="checkbox" name="writes" :id="id+value" v-model="writes" :value="value">
+            {{label}}
+          </label>
+        </template>
+      </fieldset>
+      <small v-if="writes.includes('update')||writes.includes('void')">Эти права действуют и для операций других участников бюджета.</small>
+      <small v-else-if="scope==='catalog'||scope==='balances'">Для правки и отмены нужен доступ ко всему учёту.</small>
+      <small v-else-if="!writes.length">Ключ сможет только читать данные.</small>
       <button type="submit" class="primary" :disabled="busy">{{owner?'Создать ключ':'Создать аккаунт и ключ'}}</button>
     </form>
     <Notice :error="error"/>
@@ -179,6 +195,6 @@ small code {font-size:1em;color:var(--ink)}
 code {user-select:all}
 [role=status]:empty {position:absolute}
 .people-list .link {min-height:40px}
-.scopes label {min-height:48px;cursor:pointer;gap:10px}
+.scopes label {min-height:44px;cursor:pointer;gap:10px}
 .scopes input[type=radio] {width:1.2rem;height:1.2rem;min-height:0;padding:0;margin:0;flex:none}
 </style>

@@ -58,7 +58,8 @@ final readonly class PostingRules
             $account = $this->accounts[$row['account']];
             if ($account['through'] && strtotime($row['moment']) <= strtotime($account['through'])) {
                 $at=(new \DateTimeImmutable($account['through']))->setTimezone(Clock::zone($this->zone));
-                throw new Problem('«'.$account['name'].'» сверено по '.$at->format('d.m.Y H:i:s P').' включительно. Период закрыт.',409);
+                throw new Problem('«'.$account['name'].'» сверено по '.$at->format('d.m.Y H:i:s P').' включительно. Период закрыт.',
+                    409,['code'=>'account_reconciled']);
             }
         }
         if ($once) return;
@@ -74,7 +75,8 @@ final readonly class PostingRules
             }
         }
         if ($warnings) {
-            throw new Problem('Валюта вне списка счёта. '.implode(', ',array_unique($warnings)),409,['allowOnce'=>!$bulk]);
+            throw new Problem('Валюта вне списка счёта. '.implode(', ',array_unique($warnings)),409,
+                ['code'=>'asset_not_allowed','allowOnce'=>!$bulk]);
         }
     }
 }

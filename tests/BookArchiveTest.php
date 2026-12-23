@@ -2,9 +2,10 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{ApiKeys, BookArchive, BookData, Database, Editor, Problem, SnapshotFixture};
+use Drengi\{ApiKeys, ApiV1, BookArchive, BookData, Database, Editor, Problem, SnapshotFixture};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\HttpFoundation\Request;
 
 require_once __DIR__.'/SnapshotFixture.php';
 
@@ -62,16 +63,24 @@ final class BookArchiveTest extends TestCase
         $db = $this->db;
         $keys = new ApiKeys($db);
         self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','digest','SELECT')"));
-        $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration'],['member'=>'me','admin'=>true]);
+        $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration','scope'=>'catalog','writes'=>['create']],
+            ['member'=>'me','admin'=>true]);
         $first = $issue();
-        self::assertSame('me',$keys->authenticate('Bearer '.$first['token'])['member']);
+        $identity = $keys->authenticate('Bearer '.$first['token']);
+        self::assertSame('me',$identity['member']);
+        $uuid = '9325ab38-56ca-4faa-b20a-84c404eaac6f';
+        $request = Request::create('/','POST',server:['CONTENT_TYPE'=>'application/json','HTTP_IDEMPOTENCY_KEY'=>$uuid],
+            content:json_encode(['lines'=>[['accountId'=>'cash','assetId'=>'eur','categoryId'=>'food',
+                'type'=>'expense','amount'=>'-1.00','occurredAt'=>'2025-12-15T13:00:00Z']]]));
+        (new ApiV1($db,'https://drengi.example.com',$identity))->write('create',null,$request);
+        self::assertSame($first['id'],$db->fetchOne('SELECT api_key_id FROM history WHERE request=?',[$uuid]));
         file_put_contents($this->path,$this->archive->export());
         $zip = new ZipArchive();
         self::assertTrue($zip->open($this->path));
         for ($i=0;$i<$zip->numFiles;$i++) {
             self::assertFalse(str_contains($zip->getNameIndex($i),'api_keys'));
             $file = $zip->getFromIndex($i);
-            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration'] as $private) {
+            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid] as $private) {
                 self::assertFalse(str_contains($file,$private));
             }
         }

@@ -7,6 +7,8 @@ use Doctrine\DBAL\Connection;
 
 final class Editor
 {
+    public const REQUEST_ID = '/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D';
+
     private Reports $read;
 
     public function __construct(private Connection $db, private string $zone, private string $member='me',
@@ -16,15 +18,20 @@ final class Editor
     }
 
     /** Called inside Database::inBook's write transaction. No partial transfer or receipt. */
-    public function run(string $action, array $data): array
+    public function run(string $action, array $data, ?string $apiKeyId=null, ?callable $prepareLines=null): array
     {
         $token = $data['request'] ?? '';
-        Problem::check(is_string($token) && preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $token) === 1,
+        Problem::check(is_string($token) && preg_match(self::REQUEST_ID,$token)===1,
             'Нет ключа запроса.');
-        $fingerprint = hash('sha256', $action.json_encode($data, JSON_THROW_ON_ERROR));
-        $cached = $this->db->fetchAssociative('SELECT op,version,fingerprint FROM history WHERE request=?', [$token]);
+        // An overflowing JSON number can decode to infinity, which cannot identify a valid request.
+        $payload = json_encode($data);
+        Problem::check($payload!==false,'Проверь формат данных операции.');
+        $fingerprint = hash('sha256',$action.$payload);
+        $cached = $this->db->fetchAssociative('SELECT op,version,fingerprint,api_key_id FROM history WHERE request=?', [$token]);
         if ($cached) {
-            Problem::check(hash_equals($cached['fingerprint'], $fingerprint), 'Запрос уже выполнен с другими данными.', 409);
+            if ($cached['api_key_id']!==$apiKeyId || !hash_equals($cached['fingerprint'],$fingerprint)) {
+                throw new Problem('Идентификатор запроса уже использован.',409,['code'=>'idempotency_conflict']);
+            }
             return ['op'=>$cached['op'],'version'=>$cached['version'],'replayed'=>true];
         }
         $op = $data['op'] ?? '';
@@ -91,16 +98,21 @@ final class Editor
             $before = [];
             if ($op !== '') {
                 $before = $this->read->lines($op);
-                Problem::check($before && $this->read->version($op) === ($data['version']??null),
-                    'Операцию уже изменили. Открой её заново. Черновик сохранён в форме.', 409);
+                if ($apiKeyId!==null && !$before) throw new Problem('Операция не найдена.',404);
+                if (!$before || $this->read->version($op)!==($data['version']??null)) {
+                    $message = 'Операцию уже изменили. Открой её заново.';
+                    throw new Problem($apiKeyId ? $message : $message.' Черновик сохранён в форме.',409,['code'=>'version_conflict']);
+                }
                 Problem::check($before[0]['kind'] !== 'opening', 'Начальный остаток из выгрузки доступен только для чтения.');
             } else {
                 $op = 'n'.bin2hex(random_bytes(12));
             }
             if ($action === 'void') {
-                Problem::check($before && $reason !== '', 'Напиши причину удаления.');
+                Problem::check($before && preg_match('/\S/u',$reason), 'Напиши причину удаления.');
                 $after = [];
             } else {
+                // Map partial updates only after replay and version checks, while the book is locked.
+                if ($prepareLines) $data['lines'] = $prepareLines($data['lines'],$before);
                 $after = $this->validate($data, $before);
                 $action = $before ? 'edit' : 'create';
             }
@@ -125,10 +137,10 @@ final class Editor
             $result = $after ? $this->read->lines($op) : null;
         }
         $version = $this->db->fetchOne(<<<'SQL'
-            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint)
-            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?) RETURNING version
+            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id)
+            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?,?) RETURNING version
             SQL, [$op,$action,$this->actor,$this->member,$reason, $before ? json_encode($before,JSON_THROW_ON_ERROR) : null,
-            $result ? json_encode($result,JSON_THROW_ON_ERROR) : null,$token,$fingerprint]);
+            $result ? json_encode($result,JSON_THROW_ON_ERROR) : null,$token,$fingerprint,$apiKeyId]);
         return ['op'=>$op,'version'=>$version,'replayed'=>false];
     }
 
@@ -173,10 +185,11 @@ final class Editor
                 default => false,
             }, 'Проверь тип, знак суммы и категорию.');
             [$wall,$moment,$zone] = Clock::at($item['when']??'', $this->zone, $old ?? $before[0] ?? null, $item['fold']??null);
-            $note = self::text($item['note']??'', 1500);
+            $note = $item['note']??'';
+            if (!$old || $note!==$old['note']) $note = self::text($note,1500);
             $out[] = compact('wall','moment','zone','kind','account','ref','asset','minor','note') + [
                 'tags'=>json_encode(array_values(array_unique($tags)), JSON_THROW_ON_ERROR),
-                'author'=>$old['author']??$this->member,'original'=>$old['original']??null,
+                'author'=>$old ? $old['author'] : $this->member,'original'=>$old['original']??null,
             ];
         }
         $kind = $out[0]['kind'];

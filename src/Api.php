@@ -46,25 +46,31 @@ final class Api
         try {
             if (!$this->validHost($request)) throw new Problem('Запрос отклонён.',403,['code'=>'invalid_host']);
             Problem::check($resource!=='missing','Ресурс не найден.',404);
-            Problem::check(in_array($request->getMethod(),['GET','HEAD'],true),'Доступно только чтение.',405);
+            $method = $request->getRealMethod();
+            $methods = ApiV1::WRITES[$resource]??[];
+            $allowed = [...($resource==='void'?[]:['GET','HEAD']),...array_keys($methods)];
+            Problem::check(in_array($method,$allowed,true),'Метод недоступен для этого ресурса.',405);
+            $write = $methods[$method]??null;
             if ($resource==='openapi') {
                 return JsonResponse::fromJsonString(file_get_contents(dirname(__DIR__).'/contracts/openapi.json'));
             }
-            $result = Database::inBook(Database::open(),$budget,function (Connection $db) use ($request,$resource,$id) {
+            $result = Database::inBook(Database::open(),$budget,function (Connection $db) use ($request,$resource,$id,$write) {
                 $identity = (new ApiKeys($db))->authenticate($request->headers->get('Authorization',''));
-                return (new ApiV1($db,$this->origin(),$identity))->read($resource,$id,$request->query->all());
-            });
+                $api = new ApiV1($db,$this->origin(),$identity);
+                return $write===null ? $api->read($resource,$id,$request->query->all()) : $api->write($write,$id,$request);
+            },$write!==null);
+            if ($write==='create') return self::json($result,201,['Location'=>$result['links']['transaction']??$result['links']['self']]);
             return self::json($result);
         } catch (Problem $e) {
             $status = $e->getCode();
             $code = $e->fields['code'] ?? match ($status) {
                 401=>'invalid_token',403=>'insufficient_scope',404=>'not_found',405=>'method_not_allowed',
-                409=>'snapshot_changed',default=>'invalid_parameter',
+                409=>isset($write)?'write_conflict':'snapshot_changed',415=>'unsupported_media_type',default=>'invalid_parameter',
             };
             $headers = match ($status) {
-                401=>['WWW-Authenticate'=>'Bearer'],405=>['Allow'=>'GET, HEAD'],default=>[],
+                401=>['WWW-Authenticate'=>'Bearer'],405=>['Allow'=>implode(', ',$allowed)],default=>[],
             };
-            return self::json(['error'=>['code'=>$code,'message'=>$e->getMessage()]+$e->fields],$status,$headers);
+            return self::json(['error'=>['code'=>$code,'message'=>$e->getMessage()]],$status,$headers);
         } catch (\Throwable $e) {
             error_log('Drengi API: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
             return self::json(['error'=>['code'=>'internal_error','message'=>'Не удалось получить данные.']],500);

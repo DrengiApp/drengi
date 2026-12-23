@@ -145,6 +145,8 @@ async function main(){
     await click('Создать ключ')
     await input('keyName','Проверка HTTPS')
     await page.getByRole('radio',{name:/Весь учёт/}).check()
+    await page.getByRole('checkbox',{name:'Создавать операции'}).check()
+    await page.getByRole('checkbox',{name:'Редактировать операции'}).check()
     assert.ok(await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)))
     await click('Создать ключ')
     await page.getByRole('heading',{name:'Ключ создан'}).waitFor()
@@ -155,14 +157,30 @@ async function main(){
       const spec=await (await fetch(root.links.openapi,{credentials:'omit'})).json()
       if(new URL(root.links.budget).origin!==location.origin)throw new Error('Unexpected API origin')
       const data=await (await fetch(root.links.budget,options)).json()
-      return [root.links.budget,root.role,root.key.scope,data.name,data.member.name,data.key.name,data.timezone,spec]
+      async function change({method,href},payload,status){
+        if(new URL(href).origin!==location.origin)throw new Error('Unexpected write origin')
+        const response=await fetch(href,{...options,method,body:JSON.stringify(payload),
+          headers:{...options.headers,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()}})
+        if(response.status!==status)throw new Error(method+' returned '+response.status)
+        const receipt=await response.json()
+        if(new URL(receipt.links.transaction).origin!==location.origin)throw new Error('Unexpected transaction origin')
+        return (await fetch(receipt.links.transaction,options)).json()
+      }
+      // Two different instants with the same wall time in Berlin.
+      const tx=await change(data.actions.createTransaction,{lines:[{type:'income',sourceId:'income',assetId:'usd',
+        accountId:'cash',amount:'1.20',occurredAt:'2025-10-26T02:30:00+02:00'}]},201)
+      const updated=await change(tx.actions.update,{expectedVersion:tx.version,
+        lines:[{id:tx.lines[0].id,occurredAt:'2025-10-26T02:30:00+01:00'}]},200)
+      return [root.links.budget,root.role,root.key.scope,data.name,data.member.name,data.key.name,data.timezone,
+        tx.lines[0].occurredAt,updated.lines[0].occurredAt,updated.lines[0].minor,Object.keys(updated.actions),spec]
     })
     assert.deepEqual(result,[endpoint,'admin','ledger','Семья','Автор','Проверка HTTPS','Europe/Berlin',
+      '2025-10-26T00:30:00Z','2025-10-26T01:30:00Z','120',['update'],
       JSON.parse(fs.readFileSync('contracts/openapi.json','utf8'))])
     await click('Готово')
     await page.getByText('Проверка HTTPS',{exact:true}).waitFor()
     await page.keyboard.press('Escape')
-    console.log('OK HTTPS discovery, bundled OpenAPI and budget via Bearer without cookies or redirects')
+    console.log('OK HTTPS discovery, bundled OpenAPI, Bearer writes and DST without cookies or redirects')
     await post('/api/setup',{code:valid},410)
     reject('code')
     await click('Закрыть доступ')
@@ -190,6 +208,9 @@ async function main(){
     run('docker',[...postgres,'createdb','restore_test'])
     run('docker',[...postgres,'pg_restore','--exit-on-error','-d','restore_test'],true,fs.readFileSync(dir+'/ledger.dump'))
     assert.equal(sql(verify,'restore_test'),expected)
+    const saved="SELECT count(*) FROM history h JOIN api_keys k ON h.api_key_id=k.id WHERE k.writes=ARRAY['create','update']"
+    assert.equal(sql(saved),'2')
+    assert.equal(sql(saved,'restore_test'),'2')
     assert.equal(sql('SELECT count(*) FROM sessions','restore_test'),'0')
     const restored=run('env',['DRENGI_HOME='+dir,'DRENGI_IMAGE='+image,'docker',
       ...compose,'run','-T','--rm','--no-deps','--user','999:999','-e','DRENGI_ORIGIN='+origin,'-e','DRENGI_DATABASE=restore_test',
