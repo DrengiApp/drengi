@@ -403,8 +403,11 @@ async function test(browser){
   await click(owner,'Иконка 1')
   await click(owner,'Выбрать')
   await click(owner,'Сохранить профиль')
-  await wait(owner,'Вася в проекте')
+  // The journal's author filter can show the new name while the profile is still saving.
+  const people=owner.getByRole('dialog',{name:'Участники и приглашения'})
+  await wait(people,'Вася в проекте')
   await close(owner)
+  await people.waitFor({state:'hidden'})
   const named=(await api(owner,'people',team)).people.find(o=>o.id==='srcu7')
   assert.deepEqual([named.active,named.linked,named.name,named.total],[false,false,'Вася в проекте',2])
   assert.ok(named.icon)
