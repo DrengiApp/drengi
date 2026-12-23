@@ -14,13 +14,15 @@ const form=ref<'create'|'rename'|'account'>(), busy=ref(false), error=ref(''), l
 const name=ref(''), bookLogin=ref(''), profile=ref(''), main=ref('eur')
 const titles={create:'Новый бюджет',rename:'Название и адрес бюджета',account:'Мой аккаунт'}
 const created=ref('')
-let previous='', previousLogin:string|null=null
+let previous='', previousLogin:string|null=null, initialLogin=''
 function open(value:keyof typeof titles){
   error.value=''
-  previous=state.value?.book.name||''
-  previousLogin=value==='rename'?state.value?.viewer.bookLogin??null:null
-  bookLogin.value=previousLogin??''
-  name.value=value==='rename'?previous:''
+  const current=value==='rename'?state.value:undefined
+  previous=current?.book.name??''
+  previousLogin=current?.viewer.bookLogin??null
+  initialLogin=previousLogin??(current?.book.book==='personal'?'personal':'')
+  bookLogin.value=initialLogin
+  name.value=previous
   form.value=value
 }
 async function refresh(){
@@ -93,7 +95,7 @@ async function save(){
       <label class="field">Название бюджета
         <input name="budget" required maxlength="80" v-model="name" autocomplete="off" placeholder="Например, Семья">
       </label>
-      <BookLogin v-model="bookLogin" :assigned="!!previousLogin" :locked="form==='rename'&&state?.viewer.loginLocked" :busy="busy"/>
+      <BookLogin v-model="bookLogin" :assigned="!!initialLogin" :locked="form==='rename'&&state?.viewer.loginLocked" :busy="busy"/>
       <template v-if="form==='create'">
         <label class="field">Моё имя в новом бюджете
           <input name="nickname" required maxlength="80" v-model="profile" autocomplete="nickname">

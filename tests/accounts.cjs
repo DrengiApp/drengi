@@ -426,11 +426,25 @@ async function bookAddresses(owner){
   await bookPage(owner,'Новый заголовок')
   assert.equal((await catalog(owner,first)).viewer.bookLogin,last)
 
-  // A budget created before logins can still choose its first address and change it three times.
+  // The local ID is already a usable address. Saving the title must not register it as a new login.
+  await owner.goto(base+'?book=personal')
+  await bookPage(owner,'Личный бюджет')
+  await click(owner,/^Мои бюджеты/)
+  await click(owner,'Название и адрес бюджета')
+  assert.equal(await login.inputValue(),'personal')
+  await wait(owner,base+'?book=personal')
+  await fill(owner,'Название бюджета','Дом')
+  await click(owner,'Сохранить')
+  await bookPage(owner,'Дом')
   const original=await catalog(owner,'personal')
+  assert.equal(original.viewer.bookLogin,null)
+  await click(owner,'Название и адрес бюджета')
+  await login.fill('start')
+  await click(owner,'Сохранить')
+  await owner.waitForURL(/book=start/)
   const change={...context(original),name:original.book.name,previous:original.book.name}
-  let previousLogin=null
-  for(const bookLogin of ['start','next','start','final']){
+  let previousLogin='start'
+  for(const bookLogin of ['next','start','final']){
     await api(owner,'renameBook',{...change,previousLogin,bookLogin})
     previousLogin=bookLogin
   }
@@ -480,6 +494,7 @@ async function test(browser){
   await wait(owner,'local-owner')
   const id=(await api(owner,'session')).user.id
   await click(owner,'Создать бюджет')
+  assert.equal(await field(owner,'Логин бюджета').inputValue(),'')
   await fill(owner,'Название бюджета','Семейный тест')
   await fill(owner,'Моё имя в новом бюджете','Папа')
   await select(owner,'Основная валюта нового бюджета','USD')
@@ -493,6 +508,11 @@ async function test(browser){
   assert.equal(first.viewer.name,'Папа')
   assert.equal(first.assets.find(a=>a.main).code,'USD')
   assert.equal(first.revision,0)
+  await click(owner,/^Мои бюджеты/)
+  await click(owner,'Название и адрес бюджета')
+  assert.equal(await field(owner,'Логин бюджета').inputValue(),'')
+  await close(owner)
+  await close(owner)
   await click(owner,'Настройки')
   await select(owner,'Счёт по умолчанию','Карта')
   await field(owner,'Теги в форме ввода').check()

@@ -272,11 +272,13 @@ final readonly class Budgets
         }
         $login = strtolower($login);
         $current = $db->fetchAssociative("SELECT address,slot FROM book_addresses
-            WHERE book=current_setting('drengi.book') AND slot>0 ORDER BY slot DESC LIMIT 1");
-        if ($login===($current['address']??'')) return;
-        Problem::check(($p['previousLogin']??null)===($current['address']??null),'Логин бюджета уже изменён. Обнови страницу.',409);
+            WHERE book=current_setting('drengi.book') ORDER BY slot DESC LIMIT 1");
+        // Slot zero is the permanent ID. The local book can display it before choosing a login.
+        if ($login===$current['address'] || (!$current['slot'] && $login==='')) return;
+        $previous = $current['slot'] ? $current['address'] : null;
+        Problem::check(($p['previousLogin']??null)===$previous,'Логин бюджета уже изменён. Обнови страницу.',409);
         Problem::check($login!=='','Укажи новый логин бюджета.');
-        $slot = ($current['slot']??0)+1;
+        $slot = $current['slot']+1;
         Problem::check($slot<=4,'Логин этого бюджета больше нельзя изменить.',409);
         if ($db->executeStatement("UPDATE book_addresses SET slot=?
             WHERE book=current_setting('drengi.book') AND address=? AND slot>0",[$slot,$login])) return;
