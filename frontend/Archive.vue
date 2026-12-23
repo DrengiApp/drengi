@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,shallowRef,useId} from 'vue'
-import {api,Failure,hidden,iso,locked,replaced,state,timezones,today,zone,type ArchivePreview} from './model'
+import {api,Failure,iso,locked,replaced,state,timezones,today,zone,type ArchivePreview} from './model'
 import Picker from './Picker.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -30,14 +30,14 @@ function value(counts:ArchivePreview['before'],key:keyof typeof rows){
   return iso(v)
 }
 async function download(file?:File,transactions=false){
-  if(pending.value||hidden.value||(file&&!preview.value?.canConvert))return
+  if(pending.value||(file&&!preview.value?.canConvert))return
   confirmed.value=false;converted.value=false
   pending.value=file?'Преобразую выгрузку…':'Готовлю файл…';error.value=''
   try{
     const body=new FormData()
     if(file){body.set('file',file);body.set('sourceZone',sourceZone.value)}
     const blob=file?await api('convert',body):await api('export',{transactions})
-    if(hidden.value||locked.value||replaced.value)return
+    if(locked.value||replaced.value)return
     const a=document.createElement('a')
     a.href=URL.createObjectURL(blob)
     a.download=(file?'Drengi-import-':transactions?'Drengi-operations-':'Drengi-')+today.value+'.drengi'
@@ -129,12 +129,11 @@ async function transfer(file:File|null,review?:ArchivePreview){
         </div>
         <h3>Экспорт</h3>
         <div class="field">
-          <button type="button" class="soft" :disabled="!!pending||hidden" @click="download()">
+          <button type="button" class="soft" :disabled="!!pending" @click="download()">
             <Icon name="download"/>Скачать бюджет .drengi
           </button>
-          <small v-if="hidden">Чтобы скачать файл, включи показ сумм.</small>
-          <small v-else>Один файл с операциями, историей, участниками, справочниками и значками. Файл не зашифрован и может содержать чувствительную информацию.</small>
-          <button type="button" class="link" :disabled="!!pending||hidden" @click="download(undefined,true)">
+          <small>Один файл с операциями, историей, участниками, справочниками и значками. Файл не зашифрован и может содержать чувствительную информацию.</small>
+          <button type="button" class="link" :disabled="!!pending" @click="download(undefined,true)">
             <Icon name="download" :size="16"/>Скачать только операции .drengi
           </button>
         </div>
@@ -164,11 +163,10 @@ async function transfer(file:File|null,review?:ArchivePreview){
           <Icon name="add"/>Взять только операции
         </button>
         <div v-if="preview.canConvert && preview.file" class="field">
-          <button type="button" class="primary" :disabled="!!pending||hidden" @click="download(preview.file)">
+          <button type="button" class="primary" :disabled="!!pending" @click="download(preview.file)">
             <Icon name="download"/>Скачать .drengi без замены
           </button>
-          <small v-if="hidden">Чтобы скачать файл, включи показ сумм.</small>
-          <small v-else-if="converted" class="mint" role="status">Файл передан браузеру. Данные бюджета не изменились.</small>
+          <small v-if="converted" class="mint" role="status">Файл передан браузеру. Данные бюджета не изменились.</small>
           <small v-else>В файл попадут данные из выбранной выгрузки. Текущий бюджет останется без изменений.</small>
           <Notice :error="error"/>
         </div>

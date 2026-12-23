@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onDeactivated,ref,useId,watch} from 'vue'
-import {api,hidden,locked,mainAsset,replaced,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
+import {api,locked,mainAsset,replaced,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
 import {filterScope} from './useFilters'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
@@ -53,12 +53,12 @@ function close(){
 }
 onDeactivated(close)
 onBeforeUnmount(close)
-watch([hidden,locked,replaced,zone,()=>p.data?.revision,snapshot,()=>JSON.stringify(p.query)],()=>{
+watch([locked,replaced,zone,()=>p.data?.revision,snapshot,()=>JSON.stringify(p.query)],()=>{
   controller?.abort()
   failure.value=busy.value?'Данные изменились. Проверь условия и повтори экспорт.':''
 })
 async function download(){
-  if(!p.data||!p.query||hidden.value||busy.value||p.loading)return
+  if(!p.data||!p.query||busy.value||p.loading)return
   const request={...p.query,view:p.view,layout:onlyTotals.value?'summary':layout.value,format:format.value,
     revision:p.data.revision,snapshot:snapshot.value}
   controller=new AbortController()
@@ -66,7 +66,7 @@ async function download(){
   failure.value=''
   try{
     const file=await api('exportTable',request,controller.signal)
-    if(controller.signal.aborted||hidden.value||locked.value||replaced.value)return
+    if(controller.signal.aborted||locked.value||replaced.value)return
     const a=document.createElement('a')
     a.href=URL.createObjectURL(file)
     const dates=balances?request.from:request.from+'-'+request.to
@@ -84,11 +84,7 @@ async function download(){
     @click="failure='';open=true"><Icon name="download" :size="17"/><span v-if="!balances">Экспорт</span></button>
   <Teleport to="body">
     <Modal v-if="open" :title="title" @close="close">
-      <template v-if="hidden">
-        <p>Суммы скрыты. Чтобы скачать таблицу с суммами, сначала покажи их на экране.</p>
-        <button type="button" class="soft" @click="hidden=false">Показать суммы</button>
-      </template>
-      <Notice v-else-if="error" :error="error"/>
+      <Notice v-if="error" :error="error"/>
       <p v-else-if="loading" role="status">Загружаю данные…</p>
       <p v-else-if="!query||!data||!hasData" role="status">{{statement&&!query?'Выбери счёт для выписки.':'По выбранным условиям нет данных для экспорта.'}}</p>
       <form v-else class="stack table-export" :aria-busy="busy" @submit.prevent="download">
