@@ -171,6 +171,12 @@ export const label = (id?:string|null) => id ? knownItem(id)?.name || 'Из ар
 export const icon = (id?:string) => id && state.value?.icons[id] ? 'data:image/png;base64,' + state.value.icons[id] : ''
 export const common = (kind:Kind) => (state.value?.frequent||[]).filter(x=>x.kind===kind)
 export const kindOf = (rows:Line[]) => rows.find(r=>r.kind==='transfer'||r.kind==='exchange')?.kind || rows[0].kind
+export function pairedLines(rows:Line[]){
+  const from=rows.find(r=>(r.kind==='transfer'||r.kind==='exchange')&&BigInt(r.minor)<0n)
+  if(!from)return
+  const to=rows.find(r=>r.kind===from.kind&&BigInt(r.minor)>0n)
+  if(to)return {from,to,fee:rows.find(r=>r.kind==='expense')}
+}
 export const same = (r:Line) => r.matched!==false
 export const clean = (s:string) => s.toLocaleLowerCase('ru').replaceAll('ё','е').trim()
 export function path(id?:string|null): string {
@@ -266,14 +272,10 @@ export const zoneOptions=computed(()=>[
 export const now=()=>localDate(new Date(),zone.value)
 export const instant=(row:Line)=>new Date(row.moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
 export const historyTime=(row:Line)=>localDate(instant(row),zone.value)
+export const operationTime=(when:string)=>formatDay(when,true)+' · '+when.slice(11,16)
 export function originalTime(row:Line){
-  const d=instant(row)
-  const archive=row.zone==='archive'
-  const local=archive?row.wall:localDate(d,row.zone)
-  const minutes=(Date.parse(local.replace(' ','T')+'Z')-d.valueOf())/60000
-  const pad=(n:number)=>String(n).padStart(2,'0')
-  const offset=(minutes<0?'−':'+')+pad(Math.floor(Math.abs(minutes)/60))+':'+pad(Math.abs(minutes)%60)
-  return [iso(local),local.slice(11),'UTC'+offset,'·',archive?'Архив':row.zone].join(' ')
+  if(row.wall.slice(0,16)===row.when.slice(0,16))return ''
+  return operationTime(row.wall)+' · '+(row.zone==='archive'?'Архив':zoneName(row.zone))
 }
 export const today = ref(now().slice(0,10))
 export const afterCut=(through:string)=>localDate(new Date(Date.parse(through)+1000),zone.value)

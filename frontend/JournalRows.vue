@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed} from 'vue'
-import {formatDay,kindOf,label,same,singular, type Line} from './model'
+import {formatDay,label,pairedLines,same,singular, type Line} from './model'
 import {sums} from './money'
 import Icon from './Icon.vue'
 import AccountName from './AccountName.vue'
@@ -8,12 +8,10 @@ import Money from './Money.vue'
 const p=defineProps<{rows:Line[][];dated?:boolean;target?:string}>()
 const emit=defineEmits<{open:[id:string]}>()
 const display=computed(()=>p.rows.map((rows,i)=>{
-  const k=kindOf(rows), when=rows.filter(same).map(r=>r.when).sort().at(-1)!
-  const paired=k==='transfer'||k==='exchange'
-  const a=paired?rows.find(o=>o.kind===k && BigInt(o.minor)<0n)!:rows[0]
-  const b=paired?rows.find(o=>o.kind===k && BigInt(o.minor)>0n)!:null
-  const fee=paired?rows.find(o=>o.kind==='expense'):null
+  const pair=pairedLines(rows), paired=!!pair
+  const a=pair?.from||rows[0], b=pair?.to, fee=pair?.fee, k=a.kind
   const hits=rows.filter(same)
+  const when=hits.map(r=>r.when).sort().at(-1)!
   const value=!p.target||hits.every(r=>r.asset===p.target)?undefined:hits.some(r=>r.converted==null)?null:
     hits.reduce((n,r)=>n+BigInt(r.converted!),0n)
   if(fee && same(fee) && !same(a) && b && !same(b)){

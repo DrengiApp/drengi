@@ -129,7 +129,7 @@ final readonly class Reports
     public function operation(string $op): array
     {
         $rows = $this->lines($op);
-        Problem::check((bool)$rows, 'Запись отменена или отсутствует.', 404);
+        Problem::check((bool)$rows, 'Запись удалена или отсутствует.', 404);
         return ['op'=>$op,'version'=>$this->version($op),'lines'=>$rows] + $this->history(['op'=>$op]);
     }
 

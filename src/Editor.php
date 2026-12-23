@@ -98,7 +98,7 @@ final class Editor
                 $op = 'n'.bin2hex(random_bytes(12));
             }
             if ($action === 'void') {
-                Problem::check($before && $reason !== '', 'Напиши причину отмены.');
+                Problem::check($before && $reason !== '', 'Напиши причину удаления.');
                 $after = [];
             } else {
                 $after = $this->validate($data, $before);

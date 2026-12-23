@@ -2,7 +2,7 @@
 import {cutLabel,zone,historyTime,icon,iso,knownUnit,path,ruleText,type AssetChange,type Change,type Item} from './model'
 import LineList from './LineList.vue'
 defineProps<{rows:Change[]}>()
-const names={create:'Добавлена операция',edit:'Операция изменена',void:'Операция отменена',settings:'Настройки счёта',
+const names={create:'Добавлена операция',edit:'Операция изменена',void:'Операция удалена',settings:'Настройки счёта',
   move:'Положение в справочнике',timezone:'Прежний часовой пояс',icon:'Галерея иконок',asset:'Настройки валюты',
   add:'Дополнен справочник',remove:'Удалено из справочника',merge:'Объединение в справочнике',bulk:'Массовая правка',
   assign:'Привязка профиля'}

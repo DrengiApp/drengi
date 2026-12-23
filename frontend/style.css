@@ -302,9 +302,14 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .modal .active {background:var(--soft)}
 .line-list,.subtotals {display:grid}
 .line {display:flex;align-items:start;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--rule)}
+.line>.row-info {flex:1}
 .line .row-info>* {overflow-wrap:anywhere;white-space:pre-wrap}
+.pair-amount {font-size:1.3rem;gap:3px 10px;margin-top:3px}
+.pair-amount .money,.pair-fee .money {white-space:normal;overflow-wrap:anywhere}
+.pair-fee {display:grid;gap:4px;background:var(--well);border-radius:9px;padding:10px 12px;margin:6px 0;font-size:.92rem}
+.pair-fee .between {gap:4px 10px}
 .subtotals,.reconcile {background:var(--well);display:grid;padding:14px;border-radius:10px;gap:6px}
-.actions>.negative {margin-left:auto}
+.operation-actions>.negative {margin-left:auto}
 .history>.muted {padding:0 0 16px}
 .change,.rules {border-top:1px solid var(--rule)}
 .change>summary,.rules>summary {padding:15px 0}
@@ -715,7 +720,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .modal,.modal.wide {border-radius:15px}
   .modal-inner {padding:15px;gap:13px}
   .change summary small {display:block;margin:6px 0}
-  .modal .actions .negative {margin:0}
+  .operation-actions {gap:8px}
+  .operation-actions :is(.primary,.soft) {gap:5px;padding-inline:9px}
 }
 @container entry-date (max-width:490px) {
   .go-today {width:28px;margin:0;justify-content:center}
@@ -754,6 +760,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .fee .pick-row,.divided .pick-row {grid-template-columns:minmax(0,1fr)}
   .betweenAccounts .picker>:first-child:not(span) {display:none}
   .modal-inner {padding:12px}
+  .operation-actions .icon {display:none}
   .pager .soft {padding-inline:8px}
 }
 @media (pointer:coarse) {
@@ -761,6 +768,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
     min-height:44px;width:44px
   }
   .amount-shell .amount-input,.amount-shell .picker.small,.pick-list button,.searchbox,.extras .link {min-height:44px}
+  .operation-actions button {min-height:44px}
   .extras {margin-block:3px 6px}
   .form-date :is(.iconbtn,.date-button,.go-today,.clock) {min-height:44px}
   .form-date :is(.iconbtn,.go-today) {min-width:clamp(30px,10cqi,44px)}
