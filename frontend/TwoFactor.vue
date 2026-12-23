@@ -37,10 +37,13 @@ async function submit(){
 </script>
 
 <template>
-  <template v-if="!account?.login">
+  <template v-if="person && !account?.otp">
+    <p>Для сброса сначала подключи одноразовые коды в своём аккаунте.</p>
+    <button class="soft" @click="emit('cancel')">Назад</button>
+  </template>
+  <template v-else-if="!account?.login">
     <p>Сначала задай логин и пароль для своего аккаунта.</p>
-    <button v-if="!person" class="primary" @click="emit('credentials')">Задать логин и пароль</button>
-    <button v-else class="soft" @click="emit('cancel')">Назад</button>
+    <button class="primary" @click="emit('credentials')">Задать логин и пароль</button>
   </template>
   <template v-else-if="done">
     <h3 class="flex mint" role="status"><Icon name="check"/>{{account.otp?'Одноразовые коды подключены':'Одноразовые коды отключены'}}</h3>
@@ -62,7 +65,7 @@ async function submit(){
       <template v-if="person">
         <h3>Сбросить одноразовые коды?</h3>
         <p>Защита аккаунта «{{person.name}}» отключится во всех бюджетах. Все сеансы завершатся. Для входа будет достаточно логина и пароля.</p>
-        <small>Убедись, что о сбросе просит сам участник. Подтверди действие своими данными.</small>
+        <small>Убедись, что о сбросе просит сам участник. Введи свой пароль и код из своего приложения.</small>
       </template>
       <template v-else-if="account.otp">
         <h3 class="flex mint"><Icon name="shield"/>Двухфакторная защита включена</h3>

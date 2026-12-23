@@ -247,7 +247,7 @@ final class Api
         }
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
-            'people' => $budgets->people($viewer['admin']),
+            'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
             'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),
             'peopleTotals' => $budgets->peopleTotals(),
             'createServiceAccount' => $budgets->createServiceAccount($p),

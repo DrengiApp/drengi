@@ -100,9 +100,9 @@ final readonly class Budgets
         return $viewer+$access;
     }
 
-    public function people(bool $admin): array
+    public function people(bool $admin, bool $canReset): array
     {
-        $reset = $admin ? ',EXISTS(SELECT FROM resettable_otp WHERE member=book_people.id) AS "canResetOtp"' : '';
+        $reset = $canReset ? ',EXISTS(SELECT FROM resettable_otp WHERE member=book_people.id) AS "canResetOtp"' : '';
         $people = $this->db->fetchAllAssociative("SELECT *$reset FROM book_people
             ORDER BY admin DESC,active DESC,linked DESC,lower(name),id");
         $invitations = $admin ? $this->db->fetchAllAssociative("SELECT i.id,i.target,coalesce(p.name,i.suggested_name) AS name,
@@ -244,7 +244,8 @@ final readonly class Budgets
     {
         $target = $p['target']??null;
         Problem::check(is_string($target) && is_string($p['previous']??null));
-        $accounts->confirm($p);
+        $actor = $accounts->confirm($p);
+        Problem::check($actor['otp_secret']!==null,'Для сброса сначала подключи одноразовые коды в своём аккаунте.',403);
         $id = $this->db->fetchOne('SELECT u.id FROM app_users u JOIN resettable_otp r ON r.user_id=u.id
             WHERE r.member=? FOR UPDATE OF u',[$target]);
         // Take a fresh snapshot after waiting for any concurrent invitation or budget creation.
