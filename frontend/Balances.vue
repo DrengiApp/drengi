@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {archivedBy,asof,cutLabel,day,today,formatDay,monthStart,clean,icon,path,prefs,state,toggleFold,units,
+import {archivedBy,asof,cutLabel,day,today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {convert,sums} from './money'
@@ -9,6 +9,7 @@ import Picker from './Picker.vue'
 import DateNav from './DateNav.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
+import TableExport from './TableExport.vue'
 const p=defineProps<{go:Go;wide:boolean}>()
 const {data,error,loading}=useData('balances',()=>({day:asof.value}))
 const search=ref('')
@@ -27,7 +28,7 @@ const view=computed(()=>{
   const rank=new Map(state.value!.assets.map((c,i)=>[c.id,i]))
   const rows=Map.groupBy((data.value?.balances||[]).slice().sort((a,b)=>rank.get(a.asset)!-rank.get(b.asset)!),r=>r.account)
   const to=target.value, quotes=data.value?.quotes||{}
-  const missing=new Set<string>()
+  const missing=new Set<string>(),ids=new Set<string>()
   const accounts=new Map<string,MoneyRow[]|null>()
   const showZero=prefs.zeros||!!q.value
   for(const o of objects){
@@ -61,6 +62,9 @@ const view=computed(()=>{
     accounts.set(side+':'+o.id,complete?[{asset:to.id,minor:String(net)}]:null)
   }
   for(const [section,title] of [['money',''],['excluded','Скрытые суммы'],['owed','Мне должны'],['debt','Я должен'],['zero','Долги с нулевым остатком'],['unknown','Долги без курса']]){
+    const excluded=section==='excluded'
+    const folded=(excluded||!q.value)&&prefs.folded.includes(section)
+    const counted=!excluded||!folded
     function branch(parent:string|null, level:number){
       const nodes:Node[]=[],values:MoneyRow[]=[]
       let incomplete=false
@@ -78,6 +82,8 @@ const view=computed(()=>{
         }
         const balances=accounts.get(key)
         if(balances===undefined)continue
+        // Ordinary folded folders still count. One debt can appear on both sides.
+        if(counted)ids.add(o.id)
         nodes.push({key,level,label:o.name,account:o,balances:balances||[],incomplete:!balances})
         if(balances)values.push(...balances)
         else incomplete=true
@@ -86,13 +92,11 @@ const view=computed(()=>{
     }
     const block=branch(null,title?1:0)
     if(!block.nodes.length)continue
-    const excluded=section==='excluded'
-    const folded=(excluded||!q.value)&&prefs.folded.includes(section)
     if(title)tree.push({key:section,label:title,level:0,folded,balances:folded&&!excluded?sum(block.values):[],incomplete:folded&&!excluded&&block.incomplete})
     if(!folded)tree.push(...block.nodes)
-    if(!excluded||!folded)included.push(...block.values)
+    if(counted)included.push(...block.values)
   }
-  return {tree,total:sum(included),missing:[...missing].map(id=>units.value[id].code).join(', '),
+  return {tree,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].code).join(', '),
     asset:missing.size===1?[...missing][0]:undefined}
 })
 function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
@@ -100,9 +104,19 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
 <template>
   <aside id="balances" class="panel balances" :aria-busy="loading">
     <div class="balance-top">
-      <div class="between">
-        <div class="inline"><h2>Остатки</h2><DateNav small v-model="asof"/></div>
+      <div class="between balance-head">
+        <h2>Остатки</h2>
+        <DateNav small v-model="asof"/>
         <div class="flex">
+          <TableExport view="balances" :data="data" :loading="loading" :error="error"
+            :query="{from:asof,to:asof,accounts:view.accounts,zeros:prefs.zeros,target:target?.id}">
+            <strong>На {{iso(asof)}} · счетов в выборке — {{view.accounts.length}}</strong>
+            <p>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}} · {{prefs.zeros||q?'с нулевыми остатками':'без нулевых остатков'}}</p>
+            <p v-if="q">Поиск по счетам · «{{search.trim()}}»</p>
+            <p v-if="view.tree.some(o=>o.key==='excluded'&&o.folded)">«Скрытые суммы» не войдут в файл.</p>
+            <p>{{target?'Пересчёт в '+target.code+' на выбранную дату':'В исходных валютах'}}</p>
+            <p v-if="view.missing" class="incomplete">Нет курса · {{view.missing}}. Счета без полной оценки не входят в итог.</p>
+          </TableExport>
           <button class="iconbtn" aria-label="Настроить остатки" :aria-expanded="prefs.balanceFilters"
             :title="target?'Пересчёт в '+target.code:'Настроить остатки'" :class="{chosen:prefs.balanceFilters,active:!!target}"
             @click="prefs.balanceFilters=!prefs.balanceFilters"><Icon name="filter"/></button>

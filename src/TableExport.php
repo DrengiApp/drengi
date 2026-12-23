@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 final readonly class TableExport
 {
     private const KINDS = ['expense'=>'Расход','income'=>'Доход','exchange'=>'Обмен валют','transfer'=>'Перевод'];
-    private const SHEETS = ['journal'=>'Журнал операций','statement'=>'Выписка','report'=>'Отчёт'];
+    private const SHEETS = ['journal'=>'Журнал операций','statement'=>'Выписка','report'=>'Отчёт','balances'=>'Остатки'];
     private Reports $reports;
     private array $objects;
     private array $assets;
@@ -31,9 +31,10 @@ final readonly class TableExport
         Problem::check(($query['revision']??null)===$this->reports->version()
             && ($this->target==='' || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
             'Операции или курсы изменились. Обнови данные и повтори экспорт.',409);
-        $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to FROM objects');
+        $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to,debt,excluded,hidden,through FROM objects');
         $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,
-            CASE WHEN count(*) OVER (PARTITION BY code)>1 THEN code||' · '||name ELSE code END AS label FROM assets");
+            CASE WHEN count(*) OVER (PARTITION BY code)>1 THEN code||' · '||name ELSE code END AS label FROM assets
+            ORDER BY main DESC,position,id");
     }
 
     public function download(): StreamedResponse
@@ -42,10 +43,12 @@ final readonly class TableExport
         unset($q['offset']);
         $layout = $q['layout'];
         $rows = match ($q['view']) {
+            'balances'=>$this->balances($q,$layout),
             'report'=>$this->report($q,$layout),
             default=>$layout==='summary' ? $this->summary($q) : $this->movements($q,$layout),
         };
-        return TableFile::download($q['format']??'',"Drengi-{$q['view']}-$layout-{$q['from']}-{$q['to']}",
+        $dates = $q['view']==='balances' ? $q['from'] : $q['from'].'-'.$q['to'];
+        return TableFile::download($q['format']??'',"Drengi-{$q['view']}-$layout-$dates",
             self::SHEETS[$q['view']],$rows);
     }
 
@@ -71,6 +74,90 @@ final readonly class TableExport
     private function path(?string $id): string
     {
         return implode(' / ',$this->ancestors($id));
+    }
+
+    private function balances(array $q,string $layout): \Generator
+    {
+        $accounts = $q['accounts']??[];
+        $zeros = $q['zeros']??false;
+        Problem::check($q['from']===$q['to'] && is_bool($zeros) && is_array($accounts) && array_is_list($accounts)
+            && $accounts!==[],'Выбери дату и счета для остатков.');
+        $byAccount = [];
+        foreach ($accounts as $id) {
+            Problem::check(is_string($id) && ($this->objects[$id]['kind']??null)==='account' && !isset($byAccount[$id]),
+                'Проверь список счетов.');
+            $byAccount[$id] = [];
+        }
+        $target = $this->target;
+        $totals = $missing = $net = [];
+        foreach ($this->reports->balanceRows($q['from'],$accounts,$target) as $r) {
+            $id = $r['account'];
+            if (!$zeros && $r['minor']==='0') continue;
+            $byAccount[$id][$r['asset']] = $r;
+            if ($target==='') continue;
+            if ($r['missing']!==null) $missing[$id][$this->assets[$r['missing']]['label']] = true;
+            else $net[$id] = bcadd($net[$id]??'0',$r['converted'],0);
+        }
+
+        $date = ['На дату'=>$q['from'],'Часовой пояс'=>$this->zone];
+        foreach ($accounts as $id) {
+            $account = $this->objects[$id];
+            $parts = $byAccount[$id];
+            $gap = implode(', ',array_keys($missing[$id]??[]));
+            // One missing quote excludes the whole account from the converted total.
+            $value = $gap!=='' ? null : ($net[$id]??'0');
+            if ($target==='' && $account['debt']) {
+                $parts = array_filter($parts,static fn($p)=>$p['minor']!=='0') ?: $parts;
+            }
+            if ($layout==='detail' || $layout==='analysis') {
+                $archived = false;
+                foreach ($this->ancestors($id) as $parent=>$_) $archived = $archived || $this->objects[$parent]['hidden'];
+                $extra = ['Архив'=>$archived?'Да':'Нет','Сверено по, UTC'=>$account['through']?Clock::utc($account['through']):''];
+                foreach ($parts ?: [['asset'=>'','minor'=>'0','converted'=>'0']] as $part) {
+                    $asset = $part['asset'];
+                    $row = ['Счёт'=>$this->path($id),'Остаток'=>$asset===''?'—':$this->amount($asset,$part['minor']),
+                        'Валюта'=>$this->assets[$asset]['label']??''];
+                    if ($target!=='') $row += ['В итог'=>$value===null?'':$this->amount($target,$part['converted']),
+                        'Валюта итога'=>$this->assets[$target]['label'],'Без курса'=>$gap];
+                    $row += ['Раздел'=>self::section($account,$target===''?$part['minor']:$value)]+$date+$extra;
+                    if ($layout==='analysis') $row += ['Папка счёта'=>$this->path($account['parent']),
+                        'Долг'=>$account['debt']?'Да':'Нет','Скрытые суммы'=>$account['excluded']?'Да':'Нет',
+                        'ID счёта'=>$id,'ID валюты'=>$asset,'ID валюты итога'=>$target,
+                        'Остаток в минимальных единицах'=>$asset===''?'':new Number($part['minor'])];
+                    yield $row;
+                }
+                continue;
+            }
+            $values = $target!=='' ? [$target=>$value] : array_column($parts,'minor','asset');
+            foreach ($values ?: [''=>'0'] as $asset=>$minor) {
+                $asset = (string)$asset;
+                if ($minor!==null) $totals[$asset] = bcadd($totals[$asset]??'0',$minor,0);
+                if ($layout==='visual') yield ['Счёт'=>$this->path($id),
+                    'Остаток'=>$asset===''?'—':$this->amount($asset,$minor),'Валюта'=>$this->assets[$asset]['label']??'',
+                    'Раздел'=>self::section($account,$minor),'Вид строки'=>'Счёт','Без курса'=>$gap]+$date;
+            }
+        }
+        if ($layout==='detail' || $layout==='analysis') return;
+        if ($target!=='' && !$totals) $totals[$target] = null;
+        if (count($totals)>1) unset($totals['']);
+        foreach (array_intersect_key($this->assets+[''=>[]],$totals) as $asset=>$unit) {
+            $sum = ['Остаток'=>$asset===''?'—':$this->amount((string)$asset,$totals[$asset]),'Валюта'=>$unit['label']??''];
+            if ($layout==='summary') {
+                yield $sum+['Счетов в выборке'=>count($accounts),'Счетов без курса'=>count($missing)]+$date;
+            } else {
+                $label = $missing && $totals[$asset]!==null ? 'По счетам с курсом' : 'Итого';
+                yield ['Счёт'=>$label]+$sum+['Раздел'=>'','Вид строки'=>'Итог','Без курса'=>'']+$date;
+            }
+        }
+    }
+
+    private static function section(array $account,?string $minor): string
+    {
+        if (!$account['debt']) return $account['excluded'] ? 'Скрытые суммы' : 'Счета';
+        if ($minor===null) return 'Долги без курса';
+        return match (bccomp($minor,'0',0)) {
+            1=>'Мне должны',-1=>'Я должен',0=>'Долги с нулевым остатком',
+        };
     }
 
     private function report(array $q,string $layout): \Generator

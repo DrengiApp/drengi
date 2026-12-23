@@ -30,6 +30,7 @@ export type History = {changes:Change[];changeCount:number}
 export type Operation = {op:string;version:number;lines:Line[]}
 export type MoneyRow = {asset:string;minor:string}
 export type Balance = MoneyRow & {account:string}
+export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string}
 export type Totals = {asset:string;incoming:string;outgoing:string}
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string}
 export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
@@ -333,7 +334,7 @@ type Answers = {
   export:Blob; convert:Blob; exportTable:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
   ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string}
   myTimezone:{timezone:string}
-  catalog:Catalog; balances:{balances:Balance[];quotes:Quotes}; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
+  catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
   statement:Statement; journal:Journal; report:ReportData
   openings:{through:string|null;rows:Line[]}

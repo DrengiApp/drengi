@@ -242,7 +242,8 @@ final class Api
                 'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title']],
             'journal' => $r->journal($p),
             'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through'])] :
-                ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone)],
+                ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone),
+                    'snapshot'=>$r->priceSnapshot()],
             'balanceValue' => $r->balanceValue($p),
             'quotes' => ['quotes'=>Rates::at($db,$p['day']??'',$zone),
                 'rules'=>isset($p['asset'])?(new RateRules($db))->list($p['asset']):[]],

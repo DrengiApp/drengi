@@ -209,6 +209,67 @@ final class TableExportTest extends TestCase
         self::assertSame(16.25,$annual[0][2020]);
     }
 
+    public function testBalanceFilesMatchOriginalCurrenciesAndConvertedDebt(): void
+    {
+        $q=['view'=>'balances','from'=>'2020-02-29','to'=>'2020-02-29','accounts'=>['cash','bank','friend']];
+        $raw=$this->table($q+['layout'=>'visual']);
+        self::assertSame(['124,50','2340,00','45,50','-60,30','2510,00','-60,30'],array_column($raw,'Остаток'));
+        self::assertSame(['Мне должны','Я должен'],[$raw[2]['Раздел'],$raw[3]['Раздел']]);
+        self::assertSame(['EUR','USD'],array_column($this->table($q+['layout'=>'summary']),'Валюта'));
+        foreach (['csv','xlsx','ods'] as $format) {
+            $query=$q+compact('format')+['target'=>'eur'];
+            $value=static fn($v)=>(float)str_replace(',','.',(string)$v);
+            $summary=$this->table($query+['layout'=>'summary']);
+            self::assertSame(2455.18,$value($summary[0]['Остаток']));
+            self::assertSame(3,(int)$summary[0]['Счетов в выборке']);
+            $visual=$this->table($query+['layout'=>'visual']);
+            self::assertSame(['Мои счета / Наличные','Мои счета / Основная карта','Иван','Итого'],array_column($visual,'Счёт'));
+            self::assertSame('Я должен',$visual[2]['Раздел']);
+            self::assertSame(-9.32,$value($visual[2]['Остаток']));
+            self::assertSame($summary[0]['Остаток'],$visual[3]['Остаток']);
+            $detail=$this->table($query);
+            self::assertSame(['EUR','EUR','EUR','USD'],array_column($detail,'Валюта'));
+            self::assertSame(-54.82,$value($detail[3]['В итог']));
+            $analysis=$this->table($query+['layout'=>'analysis']);
+            self::assertSame(['cash','bank','friend','friend'],array_column($analysis,'ID счёта'));
+            self::assertSame('Мои счета',$analysis[0]['Папка счёта']);
+            self::assertSame(-6030,(int)$analysis[3]['Остаток в минимальных единицах']);
+        }
+        $rounded=$this->table(['from'=>'2016-01-02','to'=>'2016-01-02','accounts'=>['cash','joint1'],
+            'layout'=>'summary','target'=>'usd']+$q);
+        self::assertSame('512,51',$rounded[0]['Остаток']);
+    }
+
+    public function testBalancesWithMissingPricesAndNoMovements(): void
+    {
+        $q=['view'=>'balances','from'=>'2016-01-01','to'=>'2016-01-01','accounts'=>['cash','friend'],'target'=>'eur'];
+        $rows=$this->table($q+['layout'=>'visual']);
+        self::assertSame(['124,50','Нет курса','124,50'],array_column($rows,'Остаток'));
+        self::assertSame('По счетам с курсом',$rows[2]['Счёт']);
+        self::assertSame('USD',$rows[1]['Без курса']);
+        $detail=$this->table($q);
+        self::assertSame(['124,50','',''],array_column($detail,'В итог'));
+        self::assertSame(['124,50','45,50','-60,30'],array_column($detail,'Остаток'));
+        $missing=$this->table(['accounts'=>['friend'],'layout'=>'summary']+$q);
+        self::assertSame(['Нет курса','1'],[$missing[0]['Остаток'],$missing[0]['Счетов без курса']]);
+        $this->db->executeStatement("INSERT INTO objects(book,id,kind,name,parent) VALUES('personal','empty','account','Пустой','family')");
+        $empty=['accounts'=>['empty'],'layout'=>'visual','zeros'=>true]+$q;
+        self::assertSame(['0,00','0,00'],array_column($this->table($empty),'Остаток'));
+        self::assertSame('—',$this->table(['target'=>'']+$empty)[0]['Остаток']);
+    }
+
+    public function testRejectsInvalidBalanceSelection(): void
+    {
+        foreach ([[],['secret'],['family'],['cash','cash'],['bank',[]]] as $accounts) {
+            try {
+                $this->table(['view'=>'balances','accounts'=>$accounts]);
+                self::fail('Ожидалась ошибка');
+            } catch (Problem $e) {
+                self::assertSame(422,$e->getCode());
+            }
+        }
+    }
+
     public function testRejectsStaleOrEmptyExports(): void
     {
         foreach ([[['revision'=>-1],409],[['target'=>'eur','snapshot'=>'old'],409],[['text'=>'нет совпадений'],422],

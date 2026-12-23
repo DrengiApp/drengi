@@ -38,6 +38,30 @@ final readonly class Reports
             WHERE kind='opening' OR moment<=? GROUP BY account,asset", [$through]);
     }
 
+    // Round each account's currency balance exactly as shown in the balance panel.
+    private const ACCOUNT_BALANCES = <<<'SQL'
+        SELECT CAST(:day AS date) AS day,account,asset,sum(minor) AS minor FROM entries
+        WHERE book=current_setting('drengi.book') AND (kind='opening' OR moment<:until)
+            AND account IN (SELECT jsonb_array_elements_text(CAST(:accounts AS jsonb)))
+        GROUP BY account,asset
+        SQL;
+
+    public function balanceRows(string $day,array $accounts,string $target): iterable
+    {
+        [,$until]=Clock::range($day,$day,$this->zone);
+        $params=compact('day','until')+['accounts'=>json_encode($accounts,JSON_THROW_ON_ERROR)];
+        if ($target==='') {
+            $sql='SELECT account,asset,minor::text FROM ('.self::ACCOUNT_BALANCES.') b';
+        } else {
+            Rates::target($this->db,$target);
+            $params['target']=$target;
+            $sql=Rates::valued($this->db,$this->zone,'historical',self::ACCOUNT_BALANCES).'
+                SELECT account,asset,minor::text,trim_scale(converted)::text AS converted,
+                    CASE WHEN converted IS NULL THEN missing_asset END AS missing FROM valued';
+        }
+        return $this->db->iterateAssociative($sql.' JOIN assets a ON a.id=asset ORDER BY a.main DESC,a.position,a.id',$params);
+    }
+
     // A compact answer for callers that only need the value, without the full account list.
     public function balanceValue(array $q): array
     {
@@ -56,9 +80,7 @@ final readonly class Reports
                 UNION SELECT o.id,o.kind,o.excluded FROM objects o JOIN visible v ON v.id=o.parent WHERE NOT o.hidden)
                 SELECT id FROM visible WHERE kind='account' AND NOT excluded");
         }
-        // Round each account's currency balance exactly as shown in the balance panel.
-        $rows="SELECT CAST(:day AS date) AS day,asset,sum(minor) AS minor FROM entries WHERE (kind='opening' OR moment<:until)
-            AND account IN (SELECT jsonb_array_elements_text(CAST(:accounts AS jsonb))) GROUP BY account,asset HAVING sum(minor)<>0";
+        $rows=self::ACCOUNT_BALANCES.' HAVING sum(minor)<>0';
         $mode=$q['mode']??'historical';
         $sql=Rates::valued($this->db,$this->zone,$mode,$rows).'
             SELECT asset,sum(minor)::text AS minor,trim_scale(sum(converted))::text AS converted,

@@ -455,12 +455,17 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .more-link {display:flex;gap:6px;width:100%;justify-content:center;align-items:center;padding:14px 0 4px;color:var(--mint-text);font-size:.9rem}
 .pager {padding:16px 0 6px;border-top:1px solid var(--rule);font-size:.87rem;color:var(--muted)}
 .balances {padding:0;display:flex;flex-direction:column;overflow:hidden}
-.balance-top {padding:13px clamp(8px,1vw,16px) 12px;border-bottom:1px solid var(--rule)}
+.balance-top {padding:13px clamp(8px,1vw,16px) 12px;border-bottom:1px solid var(--rule);container-type:inline-size}
 .balance-top .between {gap:4px}
 .balance-top .inline {gap:5px}
 .balance-top .between>.flex {gap:0;flex:none}
 .balance-top h2 {flex:none}
 .balance-top .iconbtn {width:29px;min-height:31px;height:31px}
+.balance-head>.date-nav {margin-right:auto}
+@container (max-width:325px) {
+  .balance-head {flex-wrap:wrap}
+  .balance-head>.date-nav {order:1;width:100%;justify-content:space-between}
+}
 .grand.converted {padding-top:10px}
 .grand.converted .money {font-weight:610;font-size:1.1rem}
 .balances .incomplete {color:var(--gold)}
@@ -783,9 +788,11 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .pager .soft {padding-inline:8px}
 }
 @media (pointer:coarse) {
-  .utilities .iconbtn,.modal-inner>header .iconbtn,.amount-shell .iconbtn,.journal .section-title .iconbtn {
+  .utilities .iconbtn,.modal-inner>header .iconbtn,.amount-shell .iconbtn,.journal .section-title .iconbtn,.balance-head>.flex .iconbtn {
     min-height:44px;width:44px
   }
+  .report-head .bulk-trigger {min-height:44px;min-width:44px}
+  .balance-head {flex-wrap:wrap}
   .amount-shell .amount-input,.amount-shell .picker.small,.pick-list button,.searchbox,.extras .link {min-height:44px}
   .operation-actions button,.history-toggle {min-height:44px}
   .extras {margin-block:3px 6px}

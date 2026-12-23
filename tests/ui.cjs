@@ -24,6 +24,18 @@ async function mobileEntry(browser,storageState,startUrl){
   await current.filter({hasText:'Ввод'}).waitFor()
   await phone.locator('.dock button').nth(1).tap()
   await current.filter({hasText:'Остатки'}).waitFor()
+  for(const page of ['Остатки','Отчёты']){
+    if(page==='Отчёты')await phone.locator('.dock').getByText(page).tap()
+    const button=phone.getByRole('button',{name:page==='Остатки'?'Экспорт остатков':'Экспорт отчёта'})
+    assert.ok((await button.boundingBox()).height>=44)
+    await button.tap()
+    await phone.getByRole('radio',{name:'Наглядно',exact:true}).waitFor()
+    const file=phone.waitForEvent('download')
+    await phone.getByRole('button',{name:'Скачать XLSX'}).tap()
+    const download=await file
+    assert.equal(await download.failure(),null)
+    await download.delete()
+  }
   await phone.locator('.dock').getByText('Ввод').tap()
   const amount=phone.getByLabel('Сумма',{exact:true}).first()
   await amount.tap()
@@ -175,6 +187,17 @@ async function test(browser) {
     const content=await require('node:fs/promises').readFile(await dl.path())
     await dl.delete()
     return content
+  }
+  const fits=async()=>{
+    for(const width of [390,320,1440]){
+      await pg.setViewportSize({width,height:880})
+      if(await pg.locator('dialog[open] .table-export').count())
+        assert.ok(await pg.locator('.table-export .micro').isVisible())
+      assert.equal(await pg.evaluate(()=>document.documentElement.scrollWidth),width)
+      assert.ok(await pg.locator('dialog[open]').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
+      assert.ok(await pg.locator('.balance-top:visible').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
+      assert.ok(await pg.locator('.statement .table-wrap:visible').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
+    }
   }
   const save=async (button='.create')=>{
     const response=pg.waitForResponse(r=>r.url()===base+'api/save')
@@ -809,12 +832,28 @@ async function test(browser) {
   assert.equal(await total(),all)
   await group('Я должен').click()
   assert.equal(await group('Скрытые суммы').locator('.money').count(),0)
+  await click('Экспорт остатков')
+  await pg.locator('dialog').getByText(/«Скрытые суммы» не войдут/).waitFor()
+  const balancesCsv=(await downloadTable('CSV')).toString()
+  assert.match(balancesCsv,/Мои счета \/ Наличные/)
+  assert.match(balancesCsv,/Иван;-11,93;EUR;"Я должен"/)
+  assert.doesNotMatch(balancesCsv,/Скрытый счёт/)
+  assert.equal(balancesCsv.trim().split('\n').at(-1).split(';')[1],all.replace(/[^\d,−]/g,'').replace('−','-'))
   await group('Скрытые суммы').click()
   assert.notEqual(await total(),all)
+  await click('Экспорт остатков')
+  assert.match((await downloadTable('CSV')).toString(),/Скрытый счёт";1000,00;EUR/)
   await group('Скрытые суммы').click()
   assert.equal(await total(),all)
   await click('Развернуть остатки')
   assert.equal(await balancePicker.count(),0)
+  await click('Светлая тема')
+  await fits()
+  await click('Экспорт остатков')
+  await fits()
+  await radio('Для анализа').check()
+  assert.ok((await downloadTable('ODS')).includes('content.xml'))
+  await click('Тёмная тема')
   await click('Настроить остатки')
   assert.equal(await convertBalances.isChecked(),true)
   assert.ok(await ui('.onlyBalances .balance-options label').evaluateAll(labels=>
@@ -829,6 +868,13 @@ async function test(browser) {
   assert.equal(await balanceIndicator.count(),0)
   assert.equal(await friend.count(),2)
   assert.equal(await ui('.grand .money').count(),2)
+  await click('Экспорт остатков')
+  await pg.locator('dialog').getByText(/счетов в выборке — 1$/).waitFor()
+  await radio('Подробно').check()
+  const debtCsv=(await downloadTable('CSV')).toString().trim().split('\n')
+  assert.equal(debtCsv.length,3)
+  assert.match(debtCsv[1],/^Иван;45,50;EUR/)
+  assert.match(debtCsv[2],/^Иван;-60,30;USD/)
   await field('Найти счёт').fill('Депозит')
   assert.equal(await ui('.balance-row').count(),1)
   assert.equal(await total(),await firstBalance())
@@ -844,7 +890,7 @@ async function test(browser) {
   await pg.getByRole('option',{name:'$',exact:true}).click()
   assert.match(await total(),/\$/)
   assert.match(await firstBalance(),/\$/)
-  console.log('OK original and converted balances, net debts, group totals, search and exclusions')
+  console.log('OK balances and exports, net debts, group totals, search, exclusions and narrow screens')
   const savedTags=pg.waitForResponse(r=>r.url()===base+'api/preferences'&&r.request().postDataJSON()?.values?.tags===true)
   await field('Теги').check()
   await pg.getByRole('combobox').waitFor()
@@ -992,6 +1038,10 @@ async function test(browser) {
   assert.match(await friend.innerText(),/Нет курса/)
   assert.equal(await group('Долги без курса').count(),1)
   assert.equal(await group('Я должен').count()+await group('Мне должны').count(),0)
+  await click('Экспорт остатков')
+  await pg.locator('dialog').getByText(/Счета без полной оценки/).waitFor()
+  await radio('Наглядно').check()
+  assert.match((await downloadTable('CSV')).toString(),/Иван;"Нет курса";USD;"Долги без курса";Счёт;USD;2016-01-01/)
   await ui('.balance-top .incomplete').click()
   await ui('.catalog-item').first().waitFor()
   assert.equal(await pg.getByLabel('Курсы на').count(),0)
@@ -1010,16 +1060,6 @@ async function test(browser) {
   const submitCurrency=async()=>{
     await click('Сохранить настройки')
     await pg.locator('dialog[open]').waitFor({state:'hidden'})
-  }
-  const fits=async()=>{
-    for(const width of [390,320,1440]){
-      await pg.setViewportSize({width,height:880})
-      if(await pg.locator('dialog[open] .table-export').count())
-        assert.ok(await pg.locator('.table-export .micro').isVisible())
-      assert.equal(await pg.evaluate(()=>document.documentElement.scrollWidth),width)
-      assert.ok(await pg.locator('dialog[open]').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
-      assert.ok(await pg.locator('.statement .table-wrap:visible').evaluateAll(ds=>ds.every(d=>d.scrollWidth<=d.clientWidth)))
-    }
   }
   await nav('Справочники')
   await click('Валюты')

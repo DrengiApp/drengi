@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onDeactivated,ref,useId,watch} from 'vue'
-import {api,hidden,locked,replaced,units,zone,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
+import {api,hidden,locked,replaced,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
 import {filterScope} from './useFilters'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
-type Query=Filters&{step?:string;byAccount?:boolean}
-const p=defineProps<{view:'journal'|'statement'|'report';query?:Query|null;data?:(Journal|Statement|ReportData)&Reply;loading:boolean;error?:string}>()
+type Query=Filters&{step?:string;byAccount?:boolean;accounts?:string[];zeros?:boolean}
+const p=defineProps<{view:'journal'|'statement'|'report'|'balances';query?:Query|null;data?:(Journal|Statement|ReportData|BalanceData)&Reply;loading:boolean;error?:string}>()
 const statement=p.view==='statement'
-const title={journal:'Экспорт журнала',statement:'Экспорт выписки',report:'Экспорт отчёта'}[p.view]
+const balances=p.view==='balances'
+const title={journal:'Экспорт журнала',statement:'Экспорт выписки',report:'Экспорт отчёта',balances:'Экспорт остатков'}[p.view]
 const id=useId()
-const choices=computed(()=>p.view==='report'?[
+const choices=computed(()=>balances?[
+  ['summary','Итоги',p.query?.target?'Общий остаток в выбранной валюте.':'Общий остаток по каждой валюте.'],
+  ['visual','Наглядно','Счета с папками, долги и итоги как на экране.'],
+  ['detail','Подробно',p.query?.target?'Исходные остатки и вклад каждой валюты в итог.':'Остатки по счетам и валютам, архив и дата сверки.'],
+  ['analysis','Для анализа','Отдельные столбцы для папок, признаков счёта и идентификаторов.']
+]:p.view==='report'?[
   ['summary','Итоги','Доходы, расходы и разница по периодам и за всё время выборки.'],
   ['visual','Наглядно',p.query?.byAccount?'Счета и папки по строкам, периоды по столбцам.':'Дерево статей по строкам, периоды по столбцам.'],
   ['detail','Подробно','Суммы и число движений по каждой статье, счёту и периоду.'],
@@ -27,7 +33,12 @@ const formats={xlsx:'Книга Excel',ods:'Открытый формат OpenDo
 const open=ref(false),busy=ref(false),failure=ref('')
 const layout=ref('visual'),format=ref<keyof typeof formats>('xlsx')
 const onlyTotals=computed(()=>p.data&&'totals' in p.data&&!p.data.total&&!!p.data.totals.length)
-const hasData=computed(()=>p.data&&('groups' in p.data?p.data.groups.length||p.data.missing.length:p.data.totals.length))
+const hasData=computed(()=>{
+  if(!p.data)return false
+  if('balances' in p.data)return p.query?.accounts?.length
+  if('groups' in p.data)return p.data.groups.length||p.data.missing.length
+  return p.data.totals.length
+})
 const snapshot=computed(()=>p.data&&('rows' in p.data?p.data.valuation?.snapshot:p.data.snapshot))
 let controller:AbortController|undefined
 function close(){
@@ -52,7 +63,8 @@ async function download(){
     if(controller.signal.aborted||hidden.value||locked.value||replaced.value)return
     const a=document.createElement('a')
     a.href=URL.createObjectURL(file)
-    a.download=`Drengi-${p.view}-${request.layout}-${request.from}-${request.to}.${request.format}`
+    const dates=balances?request.from:request.from+'-'+request.to
+    a.download=`Drengi-${p.view}-${request.layout}-${dates}.${request.format}`
     a.click()
     window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
     open.value=false
@@ -62,8 +74,8 @@ async function download(){
 </script>
 
 <template>
-  <button type="button" :class="statement?'soft':'iconbtn bulk-trigger'" aria-haspopup="dialog" :aria-label="title" :title="title"
-    @click="failure='';open=true"><Icon name="download" :size="17"/><span>Экспорт</span></button>
+  <button type="button" :class="statement?'soft':balances?'iconbtn':'iconbtn bulk-trigger'" aria-haspopup="dialog" :aria-label="title" :title="title"
+    @click="failure='';open=true"><Icon name="download" :size="17"/><span v-if="!balances">Экспорт</span></button>
   <Teleport to="body">
     <Modal v-if="open" :title="title" @close="close">
       <template v-if="hidden">
@@ -74,7 +86,8 @@ async function download(){
       <p v-else-if="loading" role="status">Загружаю данные…</p>
       <p v-else-if="!query||!data||!hasData" role="status">{{statement&&!query?'Выбери счёт для выписки.':'По выбранным условиям нет данных для экспорта.'}}</p>
       <form v-else class="stack table-export" :aria-busy="busy" @submit.prevent="download">
-        <div class="micro muted">
+        <div v-if="'balances' in data" class="micro muted"><slot/></div>
+        <div v-else class="micro muted">
           <strong>{{filterScope(query)}}</strong>
           <template v-if="query.asset&&query.min"> · от <Money :n="query.min" :asset="query.asset"/></template>
           <template v-if="query.asset&&query.max"> · до <Money :n="query.max" :asset="query.asset"/></template>
