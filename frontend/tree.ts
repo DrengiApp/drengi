@@ -12,7 +12,7 @@ export function treeRows(options:Choice[],matches:Choice[],folds:string[]){
   const allowed=new Set(options.map(o=>o.id))
   const mixed=options.some(o=>items.value[o.id]?.kind==='source') && options.some(o=>items.value[o.id]?.kind==='category')
   const ids=new Set<string>()
-  // Папки и уже выбранные теги могут отсутствовать в списке доступных вариантов.
+  // Родительские папки могут отсутствовать в списке доступных вариантов.
   for(const row of matches){
     let node:Item|undefined=items.value[row.id]
     while(node&&!ids.has(node.id)){

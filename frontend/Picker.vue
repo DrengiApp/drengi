@@ -6,7 +6,9 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 
 const p=defineProps<{options:Choice[];label:string;empty?:string;placeholder?:string;preferred?:string[];glyph?:string;small?:boolean;disabled?:boolean;quickSubmit?:boolean;showAll?:boolean}>()
-const model=defineModel<string>({required:true})
+const model=defineModel<string>()
+const selection=defineModel<string[]>('selection')
+const chosen=computed(()=>selection.value??[model.value])
 const emit=defineEmits<{pick:[value:string];confirm:[]}>()
 const input=ref<HTMLInputElement>(), trigger=ref<HTMLButtonElement>()
 const selected=computed(()=>p.options.find(o=>o.id===model.value))
@@ -14,13 +16,14 @@ const caption=computed(()=>selected.value?.name||p.empty||p.placeholder||'Выб
 const id=useId(), open=ref(false), text=ref(''), current=ref(0), all=ref(false)
 const query=computed(()=>clean(text.value))
 const matches=computed(()=>query.value?p.options.filter(o=>clean(o.name+' '+(o.hint||'')).includes(query.value)):p.options)
-const hiddenCount=computed(()=>p.showAll?0:matches.value.filter(o=>o.hidden).length)
+const hidden=(o:Choice)=>o.hidden&&!p.showAll&&!selection.value?.includes(o.id)
+const hiddenCount=computed(()=>matches.value.filter(hidden).length)
 const keyboard=ref(false)
 const tree=computed(()=>p.options.some(o=>'parent' in o && items.value[o.id]?.kind!=='author'))
 const searchFolds=ref<string[]>([])
 const folds=computed(()=>query.value?searchFolds.value:prefs.pickerFolded)
 const visible=computed(()=>{
-  const rest=matches.value.filter(o=>p.showAll||all.value||!o.hidden)
+  const rest=matches.value.filter(o=>all.value||!hidden(o))
   const search=query.value
   if(search) {
     const score=(o:Choice)=>{
@@ -56,16 +59,18 @@ watch(open,(shown,_,cleanup)=>{
 })
 function position(){
   searchFolds.value=[]
-  const target=query.value?visible.value[0]?.id:model.value
+  const target=query.value?visible.value[0]?.id:chosen.value.at(-1)
   current.value=Math.max(0,rows.value.findIndex(o=>o.id===target))
   keyboard.value=!!query.value
   scroll()
 }
 async function start(seed=''){
   text.value=seed;all.value=false;open.value=true
-  if(tree.value && model.value && !seed && prefs.pickerFolded.length){
-    const selected=treeRows(p.options,visible.value,[]).find(o=>o.id===model.value)
-    for(const g of selected?.guides||[])if(prefs.pickerFolded.includes(g.id))toggleFold(prefs.pickerFolded,g.id)
+  if(tree.value && chosen.value.some(Boolean) && !seed && prefs.pickerFolded.length){
+    for(const row of treeRows(p.options,visible.value,[])){
+      if(!chosen.value.includes(row.id))continue
+      for(const g of row.guides||[])if(prefs.pickerFolded.includes(g.id))toggleFold(prefs.pickerFolded,g.id)
+    }
   }
   position()
   await nextTick()
@@ -112,7 +117,10 @@ function horizontal(e:KeyboardEvent){
 function pick(row?:TreeRow, keyboard=false){
   if(!row||row.disabled)return
   if(row.group)return fold(row)
-  model.value=row.id;emit('pick',row.id);open.value=false
+  const ids=selection.value
+  if(ids)selection.value=ids.includes(row.id)?ids.filter(id=>id!==row.id):[...ids,row.id]
+  else model.value=row.id
+  emit('pick',row.id);open.value=false
   nextTick(()=>{trigger.value?.focus({preventScroll:true});accepted=keyboard})
 }
 </script>
@@ -125,12 +133,12 @@ function pick(row?:TreeRow, keyboard=false){
   </button>
   <Modal v-if="open" class="choice-modal" :title="label" @close="open=false">
     <div class="searchbox"><Icon name="search"/><input type="search" ref="input" autofocus autocomplete="off" :aria-label="'Найти · '+label"
-       role="combobox" aria-expanded="true" :aria-haspopup="tree?'tree':'listbox'" :aria-controls="id" :aria-activedescendant="rows.length&&(keyboard||rows[current]?.id===model)?id+'-'+current:undefined" placeholder="Начни вводить название" v-model="text"
+       role="combobox" aria-expanded="true" :aria-haspopup="tree?'tree':'listbox'" :aria-controls="id" :aria-activedescendant="rows[current]&&(keyboard||chosen.includes(rows[current].id))?id+'-'+current:undefined" placeholder="Начни вводить название" v-model="text"
        @input="all=false;position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"
        @keydown.enter.stop.prevent="!$event.isComposing && pick(rows[current],true)"/></div>
-    <div class="pick-list" :role="tree?'tree':'listbox'" :id="id" :aria-label="label">
+    <div class="pick-list" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
       <button v-for="(r,i) of rows" type="button" :key="r.id" :id="id+'-'+i" :class="{cursor:keyboard&&i===current}" :disabled="r.disabled"
-        :aria-selected="r.group?undefined:model===r.id" :role="tree?'treeitem':'option'" tabindex="-1" @mousedown.prevent @click="pick(r)"
+        :aria-selected="r.group?undefined:chosen.includes(r.id)" :role="tree?'treeitem':'option'" tabindex="-1" @mousedown.prevent @click="pick(r)"
         :aria-level="tree?(r.guides?.length||0)+1:undefined" :aria-expanded="r.branch?!r.folded:undefined">
         <template v-if="tree">
           <span v-if="r.guides?.length" class="twigs" aria-hidden="true"><i v-for="g of r.guides" :key="g.id" :class="{trunk:g.trunk}"></i></span>
@@ -143,7 +151,7 @@ function pick(row?:TreeRow, keyboard=false){
         <Icon v-else-if="r.folder||r.id===excludedFolder.id" :name="r.id===excludedFolder.id?'mask':'folder'" :size="17"/>
         <span class="choice-name">{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
         <small v-if="r.hidden" class="pill">Архив</small>
-        <Icon v-if="model===r.id" name="check" class="accent"/>
+        <Icon v-if="chosen.includes(r.id)" name="check" class="accent"/>
       </button>
       <p class="empty" v-if="!rows.length">Совпадений нет</p>
     </div>

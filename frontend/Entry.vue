@@ -374,9 +374,12 @@ function enter(e:KeyboardEvent){
             </template>
           </div>
           <div v-if="p.tags.length" class="flex wrap tags">
-            <button v-for="t in p.tags" :key="t" type="button" class="chip" @click="p.tags=p.tags.filter(x=>x!==t)">{{label(t)}} <Icon name="close" :size="13"/></button>
+            <button v-for="t in p.tags" :key="t" type="button" class="chip" :aria-label="'Снять тег «'+label(t)+'»'" @click="p.tags=p.tags.filter(x=>x!==t)">
+              {{label(t)}} <Icon name="close" :size="13"/>
+            </button>
           </div>
-          <Picker v-if="prefs.tags" :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof Picker>}" model-value="" :options="tags.filter(t=>!p.tags.includes(t.id))" label="Добавить тег" placeholder="Указать теги" glyph="tag" @pick="t=>p.tags.push(t)"/>
+          <Picker v-if="prefs.tags" :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof Picker>}" v-model:selection="p.tags"
+            :options="tags" label="Теги операции" placeholder="Указать теги" glyph="tag"/>
         </div>
         <div class="flex wrap extras">
           <label class="link muted"><input type="checkbox" v-model="prefs.tags" @change="toggleTags">Теги</label>
