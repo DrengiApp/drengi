@@ -332,6 +332,7 @@ export type ArchivePreview = {format:string;before:Counts;after:Counts;warnings:
   authors:{id:string;name:string;total:number;canReplace:boolean;grouped:boolean}[];
   replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createdBook:string|null}
 export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:boolean;confirm:string}
+export type ActiveSession = {id:string;created:number;expires:number;current:boolean}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
@@ -341,6 +342,7 @@ type Answers = {
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
   deleteBook:BookDeletion|{deleted:true}
+  sessions:{sessions:ActiveSession[]}; revokeSession:{sessions:ActiveSession[]}
   people:{people:Person[];invitations:Invitation[]}; peopleTotals:{totals:Record<string,number>}
   invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
@@ -396,7 +398,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
-    'installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
+    'sessions','revokeSession','installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData
   if(data instanceof FormData){

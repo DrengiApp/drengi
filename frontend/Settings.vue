@@ -13,12 +13,13 @@ import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import People from './People.vue'
 import Picker from './Picker.vue'
+import Sessions from './Sessions.vue'
 import TwoFactor from './TwoFactor.vue'
 
 defineProps<{go:Go}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
-  keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
+  sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
   installation:'Сведения об установке',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>('menu'), last=ref<Screen>()
@@ -77,6 +78,9 @@ async function save(){
           <Icon name="shield"/><span>{{titles.otp}}</span>
           <small id="otp-status" :class="{mint:account?.otp}">{{account?.otp?'Включены':'Выключены'}}</small><Icon name="next" :size="16"/>
         </button>
+        <button :autofocus="last==='sessions'" @click="screen='sessions'">
+          <Icon name="time"/><span>{{titles.sessions}}</span><Icon name="next" :size="16"/>
+        </button>
       </section>
       <section v-if="state" class="settings-group">
         <h3>Я в бюджете «{{state.book.name}}»</h3>
@@ -128,6 +132,7 @@ async function save(){
       <Credentials mode="credentials" @busy="busy=$event" @done="back();toast('Логин и пароль сохранены')"/>
     </template>
     <TwoFactor v-else-if="screen==='otp'" v-model:busy="busy" @done="back" @credentials="screen='account'"/>
+    <Sessions v-else-if="screen==='sessions'" v-model:busy="busy"/>
     <ApiKeys v-else-if="screen==='keys'"/>
     <template v-else-if="screen==='preferences'">
       <MemberZone v-model:busy="busy"/>

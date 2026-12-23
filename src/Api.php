@@ -190,6 +190,10 @@ final class Api
             }
             if ($action==='join') return new JsonResponse($budgets->join($p,$accounts,false));
             if ($action==='createBook') return new JsonResponse($budgets->create($p));
+            if ($action==='sessions' || $action==='revokeSession') {
+                Problem::check(isset($p['identity']),'Обнови страницу перед управлением сеансами.',409);
+                return new JsonResponse((new Sessions($db,$key))->manage($action,$p));
+            }
             if ($action === 'logout') {
                 $db->executeStatement('DELETE FROM sessions WHERE digest=?', [$key]);
                 $res = new JsonResponse(['ok'=>true]);
