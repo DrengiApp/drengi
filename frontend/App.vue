@@ -158,7 +158,7 @@ bootstrap()
     <div class="frame layout" :class="{home:page==='home',onlyBalances:page==='balances'}">
       <aside class="rail">
         <nav aria-label="Разделы">
-          <button v-for="[k,name] in desktopPages" :key="k" @click="go(k)" :aria-current="page===k?'page':undefined">
+          <button v-for="[k,name] in desktopPages" :key="k" :disabled="saving" @click="go(k)" :aria-current="page===k?'page':undefined">
             <Icon :name="navIcons[k]" :size="19"/>{{name}}
           </button>
         </nav>
@@ -171,7 +171,7 @@ bootstrap()
         <p v-if="networkError" class="warn" role="alert">{{networkError}} <button class="link" @click="bootstrap();changes++">Повторить</button></p>
         <div v-show="page==='home'" class="workspace">
           <Entry ref="entry" @saved="saved" @busy="saving=$event"/>
-          <Journal daily :go="go" :reset="reset" @open="op=$event"/>
+          <Journal daily :go="go" :saving="saving" :reset="reset" @open="op=$event"/>
         </div>
         <KeepAlive :max="5">
           <Journal v-if="page==='journal'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
@@ -184,10 +184,10 @@ bootstrap()
       <Balances v-show="page==='home'||page==='balances'" :wide="page==='balances'" :go="go"/>
     </div>
     <nav class="dock" aria-label="Навигация">
-      <button v-for="k in dock" :key="k" @click="go(k)" :aria-current="page===k?'page':undefined">
+      <button v-for="k in dock" :key="k" :disabled="saving" @click="go(k)" :aria-current="page===k?'page':undefined">
         <Icon :name="navIcons[k]" :size="20"/>{{short[k]}}
       </button>
-      <button @click="menu=true" :aria-current="page==='catalog'?'page':undefined"><Icon name="menu" :size="20"/>Ещё</button>
+      <button :disabled="saving" @click="menu=true" :aria-current="page==='catalog'?'page':undefined"><Icon name="menu" :size="20"/>Ещё</button>
     </nav>
     <Modal v-if="menu" title="Разделы" @close="menu=false">
       <nav class="all-pages"><button v-for="[k,name] in menuPages" :key="k" :aria-current="page===k?'page':undefined" @click="go(k)">

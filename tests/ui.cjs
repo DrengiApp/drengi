@@ -58,8 +58,24 @@ async function mobileEntry(browser,storageState,startUrl){
   assert.equal(await amount.inputValue(),'12,50')
   assert.equal(await phone.getByLabel('Дата операции',{exact:true}).inputValue(),'2026-12-22')
   assert.equal(await phone.getByLabel('Время',{exact:true}).inputValue(),'23:59')
+  const pending=Promise.withResolvers()
+  await phone.route(base+'api/save',async route=>{
+    await pending.promise
+    await route.abort('internetdisconnected')
+  })
+  const controls=phone.locator('.extras label, .extras button, .dock button, .rail nav button, .more-link')
+  const checkSaving=async busy=>assert.ok(await controls.evaluateAll((elements,busy)=>elements.every(el=>
+    (el.control||el).matches(':disabled')===busy && (Number(getComputedStyle(el).opacity)<1)===busy
+  ),busy))
+  await phone.locator('.composer .create').tap()
+  await phone.getByText('Сохраняю…',{exact:true}).waitFor()
+  await checkSaving(true)
+  pending.resolve()
+  await phone.getByRole('alert').filter({hasText:'Связь прервалась'}).waitFor()
+  await checkSaving(false)
+  await phone.unroute(base+'api/save')
   await phone.close()
-  console.log('OK startup, resume, touch entry, keyboard resize, picker autofocus and dismissal')
+  console.log('OK startup, resume, touch entry, keyboard resize, picker autofocus and recovery after network failure')
 }
 
 async function test(browser) {

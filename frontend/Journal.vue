@@ -13,7 +13,7 @@ import JournalRows from './JournalRows.vue'
 import Filters from './Filters.vue'
 import BulkActions from './BulkActions.vue'
 
-const p=defineProps<{daily?:boolean;initial?:Partial<Query>;go:Go;reset?:number}>()
+const p=defineProps<{daily?:boolean;initial?:Partial<Query>;go:Go;reset?:number;saving?:boolean}>()
 const emit=defineEmits<{open:[id:string]}>()
 const filter=ref<Query>({...period(),...p.initial})
 const offset=ref(0), top=ref<HTMLElement>()
@@ -107,6 +107,6 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
       </template>
     </template>
-    <button v-if="daily" class="more-link" @click="go('journal',{...filter,from:day.slice(0,7)+'-01',to:day})">Открыть журнал<Icon name="next" :size="15"/></button>
+    <button v-if="daily" class="more-link" :disabled="saving" @click="go('journal',{...filter,from:day.slice(0,7)+'-01',to:day})">Открыть журнал<Icon name="next" :size="15"/></button>
   </section>
 </template>
