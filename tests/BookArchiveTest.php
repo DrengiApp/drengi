@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{ApiKeys, ApiV1, BookArchive, BookData, Database, Editor, Problem, SnapshotFixture};
+use Drengi\{ApiKeys, ApiV1, BookArchive, BookData, Budgets, Database, Editor, Problem, SnapshotFixture};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
@@ -61,6 +61,10 @@ final class BookArchiveTest extends TestCase
     public function testKeysStayOutOfArchivesAndCannotSurviveUndo(): void
     {
         $db = $this->db;
+        $budgets = new Budgets($db);
+        $name = $db->fetchOne('SELECT name FROM books');
+        $budgets->rename(['name'=>$name,'previous'=>$name,'bookLogin'=>'family-first']);
+        $budgets->rename(['name'=>$name,'previous'=>$name,'bookLogin'=>'family-next','previousLogin'=>'family-first']);
         $keys = new ApiKeys($db);
         self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','digest','SELECT')"));
         $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration','scope'=>'catalog',
@@ -86,16 +90,18 @@ final class BookArchiveTest extends TestCase
         for ($i=0;$i<$zip->numFiles;$i++) {
             self::assertFalse(str_contains($zip->getNameIndex($i),'api_keys'));
             $file = $zip->getFromIndex($i);
-            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid,$catalogId] as $private) {
+            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid,$catalogId,'family-first','family-next'] as $private) {
                 self::assertFalse(str_contains($file,$private));
             }
         }
         $zip->close();
         $this->load($this->load()['confirm']);
+        self::assertSame('personal',$db->fetchOne("SELECT resolve_book('family-first')"));
         self::assertSame([],$keys->listing(true)['keys']);
         self::assertSame('eur',$db->fetchOne('SELECT preferred FROM objects WHERE id=?',[$account['resourceId']]));
         $issue();
         $this->load($this->load(undo:true)['confirm'],true);
+        self::assertSame(['personal','family-first','family-next'],$db->fetchFirstColumn('SELECT address FROM book_addresses ORDER BY slot'));
         self::assertSame([],$keys->listing(true)['keys']);
     }
 

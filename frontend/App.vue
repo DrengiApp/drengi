@@ -91,7 +91,7 @@ async function checkAccess(){
     const result=await api('ratesVersion')
     ratesVersion.value=result.ratesVersion
     if(state.value && (result.admin!==state.value.viewer.admin || result.name!==state.value.viewer.name ||
-        result.icon!==state.value.viewer.icon || result.title!==state.value.book.name ||
+        result.icon!==state.value.viewer.icon || result.title!==state.value.book.name || result.bookLogin!==state.value.viewer.bookLogin ||
         result.revision!==state.value.revision)){await bootstrap();changes.value++}
   }
   catch {/* Keep the current view while the local server is offline. */}

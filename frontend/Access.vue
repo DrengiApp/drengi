@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {account,api,books,bookUrl,Failure,inviteToken,local,useSession,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,findBook,inviteToken,local,useSession,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
 import Notice from './Notice.vue'
 
 const invite=ref<InviteInfo>(), error=ref(''), profile=ref(''), busy=ref(false), register=ref(true)
 function openIfMember(book:string){
-  if(!books.value.some(b=>b.book===book))return false
+  if(!findBook(book))return false
   invite.value=undefined
   location.replace(bookUrl(book))
   return true
@@ -29,7 +29,7 @@ async function signedIn(){
     return
   }
   const book=new URLSearchParams(location.search).get('book')
-  if(book&&!books.value.some(b=>b.book===book))location.replace('/')
+  if(book&&!findBook(book))location.replace('/')
   else location.reload()
 }
 async function join(){

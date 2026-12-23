@@ -24,7 +24,9 @@ final class Database
             if (!$write) {
                 $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
             }
-            $db->fetchOne("SELECT set_config('drengi.book',?,true), set_config('drengi.member',?,true)", [$book,$member]);
+            // Every address of a budget must take the same lock, including retired logins.
+            $book = $db->fetchOne("SELECT set_config('drengi.book',public.resolve_book(?),true),
+                set_config('drengi.member',?,true)", [$book,$member]);
             if ($write) {
                 // Serialize changes to the same book, including the reconciliation boundary.
                 $db->fetchOne('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [$book]);

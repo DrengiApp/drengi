@@ -28,18 +28,20 @@ printf '%s\n' "$root" | jq '{member, role, key, permissions, budgets}'
   "key": {"id": "de1eaa17-a9db-48d5-833b-a1649a0338ae", "name": "Отчёт", "scope": "ledger"},
   "permissions": ["budget:read", "catalog:read", "balances:read", "transactions:read"],
   "budgets": [{
-    "id": "b123", "name": "Мастерская",
-    "links": {"self": "https://drengi.example.com/api/v1/budgets/b123"}
+    "id": "b123", "name": "Мастерская", "login": "studio",
+    "links": {"self": "https://drengi.example.com/api/v1/budgets/studio"}
   }],
   "links": {
     "self": "https://drengi.example.com/api/v1",
     "root": "https://drengi.example.com/api/v1",
     "openapi": "https://drengi.example.com/api/v1/openapi.json",
     "budgets": "https://drengi.example.com/api/v1/budgets",
-    "budget": "https://drengi.example.com/api/v1/budgets/b123"
+    "budget": "https://drengi.example.com/api/v1/budgets/studio"
   }
 }
 ```
+
+Поле `id` остаётся постоянным. В `login` приходит [текущий логин бюджета](10-installations.md#логин-бюджета) или `null`. В примере `/api/v1/budgets/studio` и `/api/v1/budgets/b123` ведут к одному бюджету. Все прежние логины подходят для чтения и записи без перенаправлений. Смена логина сохраняет ключи и права. В `links`, `actions` и заголовке `Location` сервер использует текущий логин, а пока он не задан — ID.
 
 По ссылке `links.budget` получи бюджет. Посмотри остатки и сводку за месяц, затем открой выписку по первому счёту. В примере нужен хотя бы один счёт.
 
@@ -61,7 +63,7 @@ api "$statement?from=2026-11-01&to=2026-11-30" | jq '{totals, items, next: .link
 
 | Выбор при выпуске | `key.scope` | Что открывается |
 |---|---|---|
-| Только проверка подключения | `identity` | `budget:read` — профиль, роль, ключ, название и идентификатор бюджета |
+| Только проверка подключения | `identity` | `budget:read` — профиль, роль, ключ, название, логин и идентификатор бюджета |
 | Справочники без остатков | `catalog` | Дополнительно `catalog:read` — счета, активы, категории, источники и теги |
 | Справочники, остатки и курсы | `balances` | Дополнительно `balances:read` |
 | Весь учёт, включая операции и выписки | `ledger` | Дополнительно `transactions:read`, включая примечания и авторов |
@@ -117,7 +119,7 @@ api "$statement?from=2026-11-01&to=2026-11-30" | jq '{totals, items, next: .link
 ```json
 {
   "actions": {
-    "createTransaction": {"method": "POST", "href": "https://drengi.example.com/api/v1/budgets/b123/transactions"}
+    "createTransaction": {"method": "POST", "href": "https://drengi.example.com/api/v1/budgets/studio/transactions"}
   }
 }
 ```
@@ -157,9 +159,9 @@ api "$statement?from=2026-11-01&to=2026-11-30" | jq '{totals, items, next: .link
   "requestId": "a0799639-5aa4-4968-bf4b-11860860ef93",
   "transactionId": "n123", "action": "create", "version": "42", "replayed": false,
   "links": {
-    "budget": "https://drengi.example.com/api/v1/budgets/b123",
-    "self": "https://drengi.example.com/api/v1/budgets/b123/requests/a0799639-5aa4-4968-bf4b-11860860ef93",
-    "transaction": "https://drengi.example.com/api/v1/budgets/b123/transactions/n123"
+    "budget": "https://drengi.example.com/api/v1/budgets/studio",
+    "self": "https://drengi.example.com/api/v1/budgets/studio/requests/a0799639-5aa4-4968-bf4b-11860860ef93",
+    "transaction": "https://drengi.example.com/api/v1/budgets/studio/transactions/n123"
   }
 }
 ```
@@ -211,9 +213,9 @@ api "$statement?from=2026-11-01&to=2026-11-30" | jq '{totals, items, next: .link
   "requestId": "fd6b89eb-72ff-46a8-937e-08e4779a22a5",
   "resource": "categories", "resourceId": "x123", "action": "create", "version": "44", "replayed": false,
   "links": {
-    "budget": "https://drengi.example.com/api/v1/budgets/b123",
-    "self": "https://drengi.example.com/api/v1/budgets/b123/requests/fd6b89eb-72ff-46a8-937e-08e4779a22a5",
-    "resource": "https://drengi.example.com/api/v1/budgets/b123/categories/x123"
+    "budget": "https://drengi.example.com/api/v1/budgets/studio",
+    "self": "https://drengi.example.com/api/v1/budgets/studio/requests/fd6b89eb-72ff-46a8-937e-08e4779a22a5",
+    "resource": "https://drengi.example.com/api/v1/budgets/studio/categories/x123"
   }
 }
 ```
@@ -254,7 +256,7 @@ api "$statement?from=2026-11-01&to=2026-11-30" | jq '{totals, items, next: .link
 Если действие доступно, отправь `DELETE` по `actions.delete.href` без тела. В `If-Match` скопируй заголовок `ETag` ответа на `GET` вместе с кавычками. То же значение есть в `actions.delete.ifMatch`. Оно действует для этого элемента и ключа. Пример запроса для тега с вымышленной меткой версии.
 
 ```http
-DELETE /api/v1/budgets/b123/tags/x123 HTTP/1.1
+DELETE /api/v1/budgets/studio/tags/x123 HTTP/1.1
 Host: drengi.example.com
 Authorization: Bearer <ключ>
 Idempotency-Key: 2afb0e42-460c-459d-808e-a75fcb1357ea
@@ -270,7 +272,7 @@ If-Match: "09e4e75b55310111744078e8cd8d45d47db1ca7ecaa18ce659a91b5b74f48cb6"
 **В пути указывай дубль, в `targetId` — элемент, который останется.** Для всех пяти справочников сначала запроси предпросмотр. Например, у дубля категории `x123` открой `links.mergePreview` с параметром `targetId=food`.
 
 ```http
-GET /api/v1/budgets/b123/categories/x123/merge?targetId=food HTTP/1.1
+GET /api/v1/budgets/studio/categories/x123/merge?targetId=food HTTP/1.1
 Host: drengi.example.com
 Authorization: Bearer <ключ>
 ```

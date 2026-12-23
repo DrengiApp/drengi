@@ -289,6 +289,100 @@ async function createInvite(pg,profile,hours){
   await close(pg)
   return link
 }
+async function bookAddresses(owner){
+  await owner.setViewportSize({width:320,height:780})
+  const name='Бюджет с адресом', first='family-1', last='family-4'
+  const login=field(owner,'Логин бюджета')
+  await click(owner,/^Мои бюджеты/)
+  await click(owner,'Создать бюджет')
+  await fill(owner,'Название бюджета',name)
+  await fill(owner,'Моё имя в новом бюджете','Автор')
+  await login.fill('a/b')
+  await click(owner,'Создать и открыть')
+  assert.equal(await login.getAttribute('aria-invalid'),'true')
+  await login.fill('Family-1')
+  await wait(owner,base+'?book='+first)
+  await layout(owner)
+  await click(owner,'Создать и открыть')
+  await bookPage(owner,name)
+  assert.equal(new URL(owner.url()).searchParams.get('book'),first)
+  const ctx=context(await catalog(owner,first))
+  assert.match(ctx.book,/^b[a-f0-9]{24}$/)
+  const key=await api(owner,'createApiKey',{...ctx,owner:ctx.member,scope:'catalog',name:'Адрес',catalogWrites:['create']})
+  const edit={...ctx,name,previous:name,previousLogin:first}
+  for(const bookLogin of ['','_a','проект','a/b','a'.repeat(65),ctx.book,null]){
+    await api(owner,'renameBook',{...edit,bookLogin},422)
+  }
+  await api(owner,'renameBook',{...edit,bookLogin:'other',name:'Чужой ID'},409)
+  await api(owner,'renameBook',{...edit,bookLogin:'FAMILY-1'})
+  await click(owner,'Тёмная тема')
+  await click(owner,'Настройки')
+  await click(owner,'Бюджеты и аккаунт')
+  await click(owner,'Название и адрес бюджета')
+  assert.equal(await login.inputValue(),first)
+  await login.fill('family_2')
+  await layout(owner)
+  await click(owner,'Сохранить')
+  await owner.waitForURL(/book=family_2/)
+  await close(owner)
+  const race=await Promise.all(['family-3','home'].map(bookLogin=>owner.context().request.post(base+'api/renameBook',
+    {headers,data:{...edit,book:first,previousLogin:'family_2',bookLogin}})))
+  assert.deepEqual(race.map(r=>r.status()).sort(),[200,409])
+  const third=(await catalog(owner,first)).viewer.bookLogin
+  await api(owner,'renameBook',{...edit,bookLogin:last,previousLogin:third})
+  await api(owner,'renameBook',{...edit,bookLogin:first,previousLogin:last,name:'Лишняя смена'},409)
+  const session=await api(owner,'session')
+  await api(owner,'createBook',{identity:session.user.id,name,profile:'Автор',bookLogin:first},409)
+  assert.equal((await api(owner,'session')).books.length,session.books.length)
+  const auth={Authorization:'Bearer '+key.token}
+  const read=async url=>(await fetch(url,{headers:auth,redirect:'error'})).json()
+  const root=await read(base+'api/v1')
+  assert.deepEqual(root.budgets,[{id:ctx.book,name,login:last,links:{self:endpoint(last)}}])
+  assert.deepEqual((await read(root.links.budgets)).items,root.budgets)
+  await checkKey('personal',key.token,401)
+  for(const address of [first,'family_2',third,last,ctx.book]){
+    const data=await read(endpoint(address))
+    assert.deepEqual([data.id,data.login,data.links.self],[ctx.book,last,endpoint(last)])
+    await owner.goto(base+'?book='+address+'#journal')
+    await bookPage(owner,name)
+    assert.equal(owner.url(),base+'?book='+last+'#journal')
+  }
+  const request=randomUUID()
+  const results=await Promise.all([first,ctx.book,last].map(async address=>{
+    const res=await fetch(endpoint(address)+'/tags',{method:'POST',redirect:'error',body:JSON.stringify({name:'Дача'}),
+      headers:{...auth,'Content-Type':'application/json','Idempotency-Key':request}})
+    assert.equal(res.status,201)
+    const receipt=await res.json()
+    assert.equal(res.headers.get('location'),endpoint(last)+'/tags/'+receipt.resourceId)
+    return receipt
+  }))
+  assert.deepEqual(results.map(r=>r.replayed).sort(),[false,true,true])
+  assert.equal(new Set(results.map(r=>r.resourceId)).size,1)
+  await owner.setViewportSize({width:1280,height:840})
+  await keyPage(owner,last)
+  await close(owner)
+  await click(owner,/^Мои бюджеты/)
+  await click(owner,'Название и адрес бюджета')
+  assert.equal(await login.inputValue(),last)
+  assert.ok(!await login.isEditable())
+  await fill(owner,'Название бюджета','Новый заголовок')
+  await click(owner,'Сохранить')
+  await bookPage(owner,'Новый заголовок')
+  assert.equal((await catalog(owner,first)).viewer.bookLogin,last)
+
+  // A budget created before logins can still choose its first address and change it three times.
+  const original=await catalog(owner,'personal')
+  const change={...context(original),name:original.book.name,previous:original.book.name}
+  let previousLogin=null
+  for(const bookLogin of ['start','next','start','final']){
+    await api(owner,'renameBook',{...change,previousLogin,bookLogin})
+    previousLogin=bookLogin
+  }
+  await api(owner,'renameBook',{...change,previousLogin,bookLogin:'again'},409)
+  assert.equal((await catalog(owner,'next')).book.book,'personal')
+  console.log('OK budget ID, canonical and historical links, concurrent rename, login lock and single write across addresses')
+}
+
 async function test(browser){
   const errors=[]
   async function page(width=1280){
@@ -802,9 +896,14 @@ async function test(browser){
   await field(owner,'Создать новый бюджет').check()
   await self.selectOption('srcu7')
   await fill(owner,'Название нового бюджета','Из файла')
+  await fill(owner,'Логин бюджета','personal')
   await layout(owner)
   await click(owner,'Создать и импортировать')
+  await wait(owner,'Этот адрес уже занят. Выбери другой логин бюджета.')
+  await fill(owner,'Логин бюджета','from-file')
+  await click(owner,'Создать и импортировать')
   await bookPage(owner,'Из файла')
+  assert.equal(new URL(owner.url()).searchParams.get('book'),'from-file')
   await wait(owner,'Импорт завершён')
   await layout(owner)
   await click(owner,'Участники и приглашения')
@@ -833,6 +932,12 @@ async function test(browser){
   await bookPage(owner,'Из файла')
   assert.equal(await owner.getByText('Импорт завершён').count(),0)
   console.log('OK mobile import, self selection, one-time people prompt, profile reassignment and archive round trip')
+  await bookAddresses(owner)
+  const signedOut=await page(375)
+  await signedOut.goto(base+'?book=family-1')
+  await loginForm(signedOut,'local-owner',ownerPass)
+  await bookPage(signedOut,'Новый заголовок')
+  assert.equal(new URL(signedOut.url()).searchParams.get('book'),'family-4')
   assert.deepEqual(errors,[])
   console.log('OK password rotation, other sessions invalidated, reimport retains membership, atomic single-use race')
   console.log('OK draft stays in first tab, active profile rename, UI revocation, leaving last budget and creating another')

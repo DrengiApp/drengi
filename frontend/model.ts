@@ -38,7 +38,7 @@ export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;r
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
 export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null}
-type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean}[];setup?:boolean;zones?:string[]}
+type Overview = {user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;total:number;assigned_to:string|null}
 export type ApiKey = {id:string;member:string;name:string;created:number;scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
@@ -46,7 +46,8 @@ export type KeyDirectory = {root:string;endpoint:string;keys:ApiKey[];services:{
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean}
 export type Catalog = {revision:number;ratesVersion:string;
-  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string};
+  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
+    bookLogin:string|null;loginLocked:boolean};
   book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;frequent:{account:string;asset:string;ref:string;kind:Kind;n:number}[]}
 
@@ -121,9 +122,10 @@ export const ratesVersion = ref('')
 export const notice = ref('')
 const requested=new URLSearchParams(location.search).get('book')
 let book=requested||'personal'
-export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:id})
+export const findBook=(address:string)=>books.value.find(b=>b.book===address||b.logins.includes(address.toLowerCase()))
+export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:findBook(id)?.logins[0]??id})
 function startBook(){
-  if(requested)return requested
+  if(requested)return findBook(requested)?.book??requested
   try {
     const last=localStorage.getItem('drengi:lastBook:'+account.value!.id)
     if(last && books.value.some(b=>b.book===last))return last
@@ -332,7 +334,7 @@ type Answers = {
   apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:Blob; convert:Blob; exportTable:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
-  ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string}
+  ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string;bookLogin:string|null}
   myTimezone:{timezone:string}
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
@@ -343,7 +345,7 @@ type Answers = {
   bulkPreview:BulkPlan
 } & Record<'save'|'void'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
-  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
+  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){
@@ -503,11 +505,7 @@ export async function bootstrap() {
       if(!account.value || inviteToken!==null)return
     }
     if(inviteToken!==null || !books.value.length || unavailable.value)return
-    if(!state.value){
-      book=startBook()
-      if(!requested && (book!=='personal'||books.value.length>1))
-        history.replaceState(history.state,'',bookUrl(book)+location.hash)
-    }
+    if(!state.value)book=startBook()
     await savePreferences()
     const sent=snapshot
     const next=await api('catalog')
@@ -516,10 +514,19 @@ export async function bootstrap() {
       replaced.value=true
       return
     }
+    book=next.book.book
     if(!state.value)await legacySettings(next)
     if(id!==reloadId || !account.value || unavailable.value)return
     if(!state.value){
       try { localStorage.setItem('drengi:lastBook:'+account.value.id,next.book.book) } catch { /* Optional. */ }
+    }
+    if(next.viewer.bookLogin || (!requested && (book!=='personal'||books.value.length>1))){
+      const url=new URL(location.href)
+      const address=next.viewer.bookLogin??book
+      if(url.searchParams.get('book')!==address){
+        url.searchParams.set('book',address)
+        history.replaceState(history.state,'',url)
+      }
     }
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
     state.value=next;ratesVersion.value=next.ratesVersion;locked.value=false

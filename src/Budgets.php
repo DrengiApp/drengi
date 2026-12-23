@@ -26,8 +26,9 @@ final readonly class Budgets
         $account = $first ? self::name($p['firstAccount']??'') : null;
         $zone = $first ? ($p['timezone']??'device') : null;
         if ($first && $zone!=='device') Clock::zone($zone);
-        Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$main,$account,$zone) {
+        Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$main,$account,$zone,$p) {
             $db->fetchOne('SELECT create_book(?,?)',[$title,$profile]);
+            self::setLogin($db,$p);
             self::starter($db,$main,$account);
             if ($account!==null) {
                 $db->executeStatement("UPDATE book_members SET timezone=?,preferences=jsonb_build_object('defaultAccount','cash')
@@ -42,7 +43,7 @@ final readonly class Budgets
     {
         $title = self::name($p['name']??'');
         $profile = self::name($p['profile']??'');
-        Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$historical) {
+        Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$historical,$p) {
             Problem::check(!$db->fetchOne('SELECT 1 FROM public.books'),
                 'Бюджет по этой проверке уже создан. Открой «Мои бюджеты».',409);
             $creator = $historical ? 'u'.bin2hex(random_bytes(12)) : 'me';
@@ -50,6 +51,7 @@ final readonly class Budgets
             $db->fetchOne('SELECT public.create_import_book(?,?,?,
                 (SELECT jsonb_agg(to_jsonb(u)) FROM pg_temp.archive_users u))',[$title,$profile,$creator]);
             $db->fetchOne("SELECT set_config('drengi.member',?,true)",[$creator]);
+            self::setLogin($db,$p);
             if (!$historical) $db->executeStatement("DELETE FROM pg_temp.objects WHERE id='me'");
         },true);
     }
@@ -81,11 +83,13 @@ final readonly class Budgets
 
     public function viewer(array $p): array
     {
-        $member = $this->db->fetchOne("SELECT member FROM my_books WHERE book=current_setting('drengi.book')");
-        if (!is_string($member) || ($p['member']??$member)!==$member) {
+        $access = $this->db->fetchAssociative("SELECT member,CASE WHEN slot>0 THEN address END AS \"bookLogin\",
+            slot=4 AS \"loginLocked\" FROM my_books JOIN book_addresses USING(book)
+            WHERE book=current_setting('drengi.book') ORDER BY slot DESC LIMIT 1");
+        if (!$access || ($p['member']??$access['member'])!==$access['member']) {
             throw new Problem('У тебя нет доступа к этому бюджету.',403,['unavailable'=>true]);
         }
-        $this->db->fetchOne("SELECT set_config('drengi.member',?,true)",[$member]);
+        $this->db->fetchOne("SELECT set_config('drengi.member',?,true)",[$access['member']]);
         $viewer = $this->db->fetchAssociative("SELECT m.member,m.timezone,m.admin,m.preferences,m.access_id,o.name,o.icon,b.generation,b.name AS title
             FROM book_members m JOIN books b USING(book) JOIN public.objects o ON (o.book,o.id)=(m.book,m.member)
             WHERE o.kind='author'");
@@ -93,7 +97,7 @@ final readonly class Budgets
             throw new Problem('Доступ к бюджету изменился. Открой его заново.',403,['unavailable'=>true]);
         }
         $viewer['preferences'] = json_decode($viewer['preferences'],false,16,JSON_THROW_ON_ERROR);
-        return $viewer;
+        return $viewer+$access;
     }
 
     public function people(bool $admin): array
@@ -245,11 +249,39 @@ final readonly class Budgets
         return compact('name','icon');
     }
 
+    // Called only inside the book write lock. Returning to an old login is a change too.
+    private static function setLogin(Connection $db, array $p): void
+    {
+        if (!array_key_exists('bookLogin',$p)) return;
+        $login = $p['bookLogin'];
+        if (!is_string($login) || ($login!=='' && !preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/iD',$login))) {
+            throw new Problem('Введи до 64 знаков. Начни с латинской буквы или цифры, дальше можно также «-» и «_».',422,['field'=>'bookLogin']);
+        }
+        if (preg_match('/^b[0-9a-f]{24}$/iD',$login)) {
+            throw new Problem('Этот формат зарезервирован для внутреннего ID. Выбери другой логин бюджета.',422,['field'=>'bookLogin']);
+        }
+        $login = strtolower($login);
+        $current = $db->fetchAssociative("SELECT address,slot FROM book_addresses
+            WHERE book=current_setting('drengi.book') AND slot>0 ORDER BY slot DESC LIMIT 1");
+        if ($login===($current['address']??'')) return;
+        Problem::check(($p['previousLogin']??null)===($current['address']??null),'Логин бюджета уже изменён. Обнови страницу.',409);
+        Problem::check($login!=='','Укажи новый логин бюджета.');
+        $slot = ($current['slot']??0)+1;
+        Problem::check($slot<=4,'Логин этого бюджета больше нельзя изменить.',409);
+        if ($db->executeStatement("UPDATE book_addresses SET slot=?
+            WHERE book=current_setting('drengi.book') AND address=? AND slot>0",[$slot,$login])) return;
+        if (!$db->executeStatement("INSERT INTO book_addresses(address,book,slot)
+            VALUES (?,current_setting('drengi.book'),?) ON CONFLICT DO NOTHING",[$login,$slot])) {
+            throw new Problem('Этот адрес уже занят. Выбери другой логин бюджета.',409,['field'=>'bookLogin']);
+        }
+    }
+
     public function rename(array $p): array
     {
         $name = self::name($p['name']??'');
         Problem::check($this->db->executeStatement('UPDATE books SET name=? WHERE name=?',[$name,$p['previous']??null])===1,
             'Название бюджета изменилось. Обнови страницу.',409);
+        self::setLogin($this->db,$p);
         return compact('name');
     }
 

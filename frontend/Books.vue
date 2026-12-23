@@ -6,17 +6,20 @@ import Modal from './Modal.vue'
 import Picker from './Picker.vue'
 import Notice from './Notice.vue'
 import Credentials from './Credentials.vue'
+import BookLogin from './BookLogin.vue'
 
 const p=defineProps<{draft?:boolean}>()
 const emit=defineEmits<{close:[];people:[]}>()
 const form=ref<'create'|'rename'|'account'>(), busy=ref(false), error=ref(''), listError=ref('')
-const name=ref(''), profile=ref(''), main=ref('eur')
-const titles={create:'Новый бюджет',rename:'Название бюджета',account:'Мой аккаунт'}
+const name=ref(''), bookLogin=ref(''), profile=ref(''), main=ref('eur')
+const titles={create:'Новый бюджет',rename:'Название и адрес бюджета',account:'Мой аккаунт'}
 const created=ref('')
-let previous=''
+let previous='', previousLogin:string|null=null
 function open(value:keyof typeof titles){
   error.value=''
   previous=state.value?.book.name||''
+  previousLogin=value==='rename'?state.value?.viewer.bookLogin??null:null
+  bookLogin.value=previousLogin??''
   name.value=value==='rename'?previous:''
   form.value=value
 }
@@ -37,12 +40,12 @@ async function save(){
   error.value='';busy.value=true
   try{
     if(form.value==='create'){
-      const result=await api('createBook',{name:name.value,profile:profile.value,main:main.value})
+      const result=await api('createBook',{name:name.value,bookLogin:bookLogin.value,profile:profile.value,main:main.value})
       if(!p.draft){await choose(result.book);return}
       created.value=result.book;profile.value=''
     }else{
-      await api('renameBook',{name:name.value,previous})
-      await bootstrap();toast('Название бюджета изменено')
+      await api('renameBook',{name:name.value,previous,bookLogin:bookLogin.value,previousLogin})
+      await bootstrap();toast('Настройки бюджета сохранены')
     }
     form.value=undefined;await refresh()
   }catch(e){error.value=(e as Error).message}
@@ -76,7 +79,7 @@ async function save(){
     <template v-if="state">
       <h3>{{state.book.name}}</h3>
       <button class="soft" @click="emit('people')"><Icon name="people"/>Участники и приглашения</button>
-      <button class="soft" v-if="state.viewer.admin" @click="open('rename')"><Icon name="edit"/>Переименовать бюджет</button>
+      <button class="soft" v-if="state.viewer.admin" @click="open('rename')"><Icon name="edit"/>{{titles.rename}}</button>
     </template>
     <button class="link" v-else @click="api('logout').catch(e=>listError=e.message)">Выйти из аккаунта</button>
   </div>
@@ -90,6 +93,7 @@ async function save(){
       <label class="field">Название бюджета
         <input name="budget" required maxlength="80" v-model="name" autocomplete="off" placeholder="Например, Семья">
       </label>
+      <BookLogin v-model="bookLogin" :assigned="!!previousLogin" :locked="form==='rename'&&state?.viewer.loginLocked" :busy="busy"/>
       <template v-if="form==='create'">
         <label class="field">Моё имя в новом бюджете
           <input name="nickname" required maxlength="80" v-model="profile" autocomplete="nickname">
@@ -101,7 +105,7 @@ async function save(){
         <small>Начнёшь с пустого журнала, наличных и карты. Других участников можно пригласить позже.</small>
       </template>
       <Notice :error="error"/>
-      <button type="submit" class="primary" :disabled="busy">{{form==='rename'?'Сохранить название':draft?'Создать бюджет':'Создать и открыть'}}</button>
+      <button type="submit" class="primary" :disabled="busy">{{form==='rename'?'Сохранить':draft?'Создать бюджет':'Создать и открыть'}}</button>
     </form>
   </Modal>
 </template>

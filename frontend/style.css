@@ -72,6 +72,7 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .workspace {gap:var(--gap)}
 .field {gap:6px;color:var(--muted);font-weight:500;font-size:.86rem}
 .field :is(input,.picker) {font-weight:500;color:var(--ink);font-size:1rem}
+.field input[readonly] {background:var(--tint);border-color:var(--rule)}
 .field>:is(input,textarea,select):disabled {color:var(--dim);-webkit-text-fill-color:currentColor;opacity:1;background:var(--tint);border-color:var(--rule);cursor:not-allowed}
 .primary,.soft,.danger,.iconbtn,.chip {justify-content:center;border-radius:10px;min-height:39px;padding:9px 16px;font-weight:600;font-size:.94rem}
 .primary {background:var(--mint);color:var(--onmint)}

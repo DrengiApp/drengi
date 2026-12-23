@@ -2,13 +2,14 @@
 import {nextTick,reactive,ref,watch} from 'vue'
 import {api,bookUrl,currencyList,dark,Failure,zoneOptions} from './model'
 import Credentials from './Credentials.vue'
+import BookLogin from './BookLogin.vue'
 import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 
 const heading=ref<HTMLHeadingElement>(), codeInput=ref<HTMLInputElement>()
 const code=ref(''), budget=ref(false), busy=ref(false), complete=ref(false)
 const error=ref(''), badCode=ref(false)
-const fields=reactive({name:'Личный бюджет',profile:'',firstAccount:'Наличные',main:'eur',timezone:'device'})
+const fields=reactive({name:'Личный бюджет',bookLogin:'',profile:'',firstAccount:'Наличные',main:'eur',timezone:'device'})
 let credentials:{login:string;password:string}
 watch(budget,second=>{
   document.title=(second?'Первый бюджет':'Аккаунт владельца')+' · Настройка Дренег'
@@ -72,6 +73,7 @@ async function save(){
         <label for="setup-budget">Название бюджета</label>
         <input id="setup-budget" name="budget" v-model="fields.name" required maxlength="80" pattern=".*\S.*" autocomplete="off" enterkeyhint="next">
       </div>
+      <BookLogin v-model="fields.bookLogin" :busy="busy"/>
       <div class="field">
         <label for="setup-profile">Моё имя в бюджете</label>
         <small id="profile-help">Это имя увидят другие участники бюджета.</small>

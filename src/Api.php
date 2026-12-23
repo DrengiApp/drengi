@@ -227,7 +227,7 @@ final class Api
             'people' => $budgets->people($viewer['admin']),
             'apiKeys' => (new ApiKeys($db))->listing($viewer['admin']) + [
                 'root'=>$this->origin().ApiV1::PATHS['root'],
-                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($p['book']),ApiV1::PATHS['budget'])],
+                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookLogin']??$p['book']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
             'revokeApiKey' => (new ApiKeys($db))->revoke($p),
             'profile' => $budgets->profile($p,$viewer),
@@ -239,7 +239,8 @@ final class Api
             'renameBook' => $budgets->rename($p),
             'myTimezone' => $this->myTimezone($db,$p,$viewer['timezone']),
             'ratesVersion' => ['ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
-                'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title']],
+                'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title'],
+                'bookLogin'=>$viewer['bookLogin']],
             'journal' => $r->journal($p),
             'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through'])] :
                 ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone),

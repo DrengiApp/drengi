@@ -75,7 +75,8 @@ final class ApiV1
 
     private function url(string $resource, ?string $id=null, array $query=[]): string
     {
-        $path = strtr(self::PATHS[$resource],['{budget}'=>rawurlencode($this->identity['book']),'{id}'=>rawurlencode($id??'')]);
+        $path = strtr(self::PATHS[$resource],['{budget}'=>rawurlencode($this->identity['login']??$this->identity['book']),
+            '{id}'=>rawurlencode($id??'')]);
         return $this->origin.$path.($query ? '?'.http_build_query($query,'','&',PHP_QUERY_RFC3986) : '');
     }
 
@@ -83,9 +84,10 @@ final class ApiV1
     {
         $i = $this->identity;
         $self = $this->url($resource);
-        $budget = ['id'=>$i['book'],'name'=>$i['budget'],'links'=>['self'=>$this->url('budget')]];
+        $budget = ['id'=>$i['book'],'name'=>$i['budget'],'login'=>$i['login']];
+        $link = $budget+['links'=>['self'=>$this->url('budget')]];
         $links = ['self'=>$self,'root'=>$this->url('root'),'openapi'=>$this->url('openapi')];
-        if ($resource==='budgets') return ['items'=>[$budget],'links'=>$links];
+        if ($resource==='budgets') return ['items'=>[$link],'links'=>$links];
         $profile = [
             'member'=>['id'=>$i['member'],'name'=>$i['profile'],'service'=>$i['service']],
             'role'=>$i['admin']?'admin':'member',
@@ -94,15 +96,15 @@ final class ApiV1
         ];
         $links['budgets'] = $this->url('budgets');
         if ($resource==='root') {
-            $links['budget'] = $budget['links']['self'];
-            return ['version'=>'v1']+$profile+['budgets'=>[$budget],'links'=>$links];
+            $links['budget'] = $link['links']['self'];
+            return ['version'=>'v1']+$profile+['budgets'=>[$link],'links'=>$links];
         }
         foreach ($this->allowed as $name) {
             if (str_starts_with(self::PATHS[$name],self::BUDGET.'/') && !str_contains(self::PATHS[$name],'{id}')) {
                 $links[$name] = $this->url($name);
             }
         }
-        $data = ['id'=>$i['book'],'name'=>$i['budget']]+$profile+['links'=>$links];
+        $data = $budget+$profile+['links'=>$links];
         if (in_array('create',$i['writes'],true)) {
             $data['actions']['createTransaction'] = ['method'=>'POST','href'=>$this->url('transactions')];
         }
