@@ -29,9 +29,9 @@ const choices=computed(()=>balances?[
   ['detail','Подробно','Каждое движение отдельно, с автором, счетами и тегами.'],
   ['analysis','Для анализа','Отдельные столбцы для группировки по датам, счетам и операциям.']
 ])
-const formats={xlsx:'Книга Excel',ods:'Открытый формат OpenDocument для LibreOffice Calc',csv:'Текст UTF-8. Разделитель — точка с запятой, дробная часть через запятую.'}
+const formats={csv:'CSV',ods:'ODS',xlsx:'Excel'}
 const open=ref(false),busy=ref(false),failure=ref('')
-const layout=ref('visual'),format=ref<keyof typeof formats>('xlsx')
+const layout=ref('visual'),format=ref<keyof typeof formats>('csv')
 const onlyTotals=computed(()=>p.data&&'totals' in p.data&&!p.data.total&&!!p.data.totals.length)
 const hasData=computed(()=>{
   if(!p.data)return false
@@ -113,14 +113,13 @@ async function download(){
         <fieldset :disabled="busy">
           <legend>Формат файла</legend>
           <div class="formats">
-            <label v-for="(_,key) in formats" :key="key">
-              <input type="radio" :name="id+'-format'" v-model="format" :value="key"/>{{key.toUpperCase()}}
+            <label v-for="(name,key) in formats" :key="key">
+              <input type="radio" :name="id+'-format'" v-model="format" :value="key"/>{{name}}
             </label>
           </div>
-          <small>{{formats[format]}}</small>
         </fieldset>
         <Notice :error="failure"/>
-        <button type="submit" class="primary" :disabled="busy"><Icon name="download" :size="17"/>{{busy?'Готовлю файл…':'Скачать '+format.toUpperCase()}}</button>
+        <button type="submit" class="primary" :disabled="busy"><Icon name="download" :size="17"/>{{busy?'Готовлю файл…':'Скачать '+formats[format]}}</button>
       </form>
     </Modal>
   </Teleport>
@@ -130,7 +129,7 @@ async function download(){
 .table-export {overflow-wrap:anywhere}
 legend {padding:0;margin-bottom:6px;font-weight:600}
 .layouts,.formats {display:grid;gap:5px}
-.formats {grid-template-columns:repeat(3,1fr);margin-bottom:6px}
+.formats {grid-template-columns:repeat(3,1fr)}
 label {cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 12px;min-height:48px;border:1px solid var(--edge);border-radius:10px}
 label:has(input:checked) {border-color:var(--mint-text);background:var(--soft)}
 label:has(input:focus-visible) {outline:2px solid var(--ring);outline-offset:1px}

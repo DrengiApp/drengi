@@ -30,10 +30,16 @@ async function mobileEntry(browser,storageState,startUrl){
     assert.ok((await button.boundingBox()).height>=44)
     await button.tap()
     await phone.getByRole('radio',{name:'Наглядно',exact:true}).waitFor()
+    const formats=phone.locator('.table-export .formats')
+    assert.deepEqual(await formats.locator('label').allTextContents(),['CSV','ODS','Excel'])
+    assert.equal(await phone.locator('.table-export fieldset:last-of-type small').count(),0)
+    assert.ok(await phone.getByRole('radio',{name:'CSV'}).isChecked())
+    await phone.getByRole('radio',{name:'Excel'}).tap()
     const file=phone.waitForEvent('download')
-    await phone.getByRole('button',{name:'Скачать XLSX'}).tap()
+    await phone.getByRole('button',{name:'Скачать Excel'}).tap()
     const download=await file
     assert.equal(await download.failure(),null)
+    assert.ok(download.suggestedFilename().endsWith('.xlsx'))
     await download.delete()
   }
   await phone.locator('.dock').getByText('Ввод').tap()
@@ -178,9 +184,10 @@ async function test(browser) {
   const nav=async name=>pg.locator('.rail').getByRole('button',{name,exact:true}).click()
   const radio=name=>pg.getByRole('radio',{name,exact:true})
   const downloadTable=async format=>{
-    await radio(format).check()
+    const label=format==='XLSX'?'Excel':format
+    await radio(label).check()
     const downloading=pg.waitForEvent('download')
-    await click('Скачать '+format)
+    await click('Скачать '+label)
     const dl=await downloading
     assert.equal(await dl.failure(),null)
     assert.ok(dl.suggestedFilename().startsWith('Drengi-')&&dl.suggestedFilename().endsWith('.'+format.toLowerCase()))
