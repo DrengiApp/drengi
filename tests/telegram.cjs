@@ -7,8 +7,14 @@ module.exports=async({page,origin,sql,click,input})=>{
   await click('Telegram-бот')
   const {version,bot}=await (await ready).json()
   assert.equal(bot,null)
-  const token=page.locator('input[name=botToken]')
-  assert.equal(await token.getAttribute('type'),'password')
+  const secretField=async name=>{
+    const field=page.locator('input[name="'+name+'"]')
+    assert.equal(await field.getAttribute('type'),'password')
+    assert.equal(await field.getAttribute('autocomplete'),'off')
+    assert.ok(await field.evaluate(el=>el.hasAttribute('data-1p-ignore')),name)
+    return field
+  }
+  const token=await secretField('botToken')
   await input('botToken','invalid')
   await click('Проверить токен')
   await page.getByRole('alert').filter({hasText:'Вставь токен'}).waitFor()
@@ -24,8 +30,7 @@ module.exports=async({page,origin,sql,click,input})=>{
   await click('Скопировать адрес возврата')
   assert.equal(await page.evaluate(()=>window.copied),origin+'/auth/telegram')
   await page.getByRole('status').filter({hasText:'Скопировано'}).waitFor()
-  const field=page.locator('input[name=clientSecret]')
-  assert.equal(await field.getAttribute('type'),'password')
+  const field=await secretField('clientSecret')
   assert.ok(await field.evaluate(el=>el.required))
   assert.ok(await page.locator('dialog[open]').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   await input('clientSecret',secret)

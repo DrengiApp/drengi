@@ -85,6 +85,7 @@ async function submit(){
         <label :for="id+'token'">Токен бота</label>
         <small :id="id+'help'">Скопируй токен из BotFather. Для проверки Дреньги отправят его только в Telegram.</small>
         <input :id="id+'token'" v-model.trim="token" name="botToken" type="password" autocomplete="off"
+          data-1p-ignore data-bwignore="true" data-lpignore="true" data-protonpass-ignore="true" data-form-type="other"
           required maxlength="145" :aria-describedby="id+'help'" :disabled="busy" @input="error=''">
       </div>
     </template>
@@ -132,6 +133,7 @@ async function submit(){
             <label :for="id+'secret'">Client Secret</label>
             <small :id="id+'hint'">{{keepSecret?'Оставь пустым, чтобы сохранить прежний секрет.':'Скопируй из Login Widget. После сохранения секрет нельзя будет посмотреть.'}}</small>
             <input :id="id+'secret'" v-model.trim="secret" name="clientSecret" type="password" autocomplete="off"
+              data-1p-ignore data-bwignore="true" data-lpignore="true" data-protonpass-ignore="true" data-form-type="other"
               :aria-describedby="id+'hint'" :required="!keepSecret" maxlength="512" :disabled="busy" @input="error=''">
           </div>
         </template>
