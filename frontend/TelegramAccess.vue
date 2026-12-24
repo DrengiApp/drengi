@@ -46,7 +46,8 @@ async function save(){
 
 <template>
   <form v-if="chat" class="stack" :aria-labelledby="id+'title'" method="post" @submit.prevent="save">
-    <h3 class="inline" :id="id+'title'"><Icon class="mint" name="send"/><span>Личный чат с @{{chat.username}}</span></h3>
+    <h3 class="inline" :id="id+'title'"><Icon class="mint" name="send"/><span>Личный чат с
+      <a class="mint" :href="'https://t.me/'+chat.username" target="_blank" rel="noopener noreferrer">@{{chat.username}}</a></span></h3>
     <template v-if="!chat.linked">
       <p v-if="!account?.login">Для подключения Telegram нужны логин и пароль Дренег.</p>
       <p v-else-if="account.telegram">Telegram подключён. Подтверди свой аккаунт для этого бота, чтобы открыть настройки доступа.</p>
@@ -62,7 +63,7 @@ async function save(){
           :aria-describedby="id+'hint'" @change="message=error=''">
         Разрешить управление бюджетом «{{state?.book.name}}» через Telegram
       </label>
-      <small :id="id+'hint'">Бот сможет создавать и исправлять операции от твоего имени. Telegram увидит данные формы и справочников. В чате не потребуется пароль или одноразовый код.</small>
+      <small :id="id+'hint'">Бот сможет создавать и исправлять операции от твоего имени. Telegram увидит данные формы и справочников.</small>
       <template v-if="enabled && chat.provider">
         <label class="inline" :for="id+'ai'">
           <input :id="id+'ai'" v-model="ai" name="telegramAi" type="checkbox" :disabled="busy || (!chat.available && !ai)"
@@ -72,10 +73,7 @@ async function save(){
         <small :id="id+'provider'">Сервис {{chat.base}} получит сообщения, поля текущей формы и названия счетов, валют, категорий и источников. Кнопки работают без нейросети.{{chat.available?'':' Подключение сейчас выключено.'}}</small>
       </template>
       <button v-if="enabled!==chat.enabled || ai!==chat.ai" type="submit" class="primary" :disabled="busy">{{!enabled?'Отключить доступ':chat.enabled?'Сохранить доступ':'Разрешить доступ'}}</button>
-      <template v-else-if="chat.enabled">
-        <a class="soft" :href="'https://t.me/'+chat.username" target="_blank" rel="noopener noreferrer">Открыть чат</a>
-        <small><span v-if="chat.contact!=='started'">Отправь боту /start. </span>Часовой пояс бота · {{myZone==='device'?chat.zone:myZone}}</small>
-      </template>
+      <small v-else-if="chat.enabled"><span v-if="chat.contact!=='started'">Отправь боту /start. </span>Часовой пояс бота · {{myZone==='device'?chat.zone:myZone}}</small>
       <small v-if="message" class="mint" role="status">{{message}}</small>
     </template>
   </form>
@@ -88,6 +86,7 @@ async function save(){
 <style scoped>
 form {gap:10px;padding:14px;border:1px solid var(--edge);border-radius:14px;background:var(--well);overflow-wrap:anywhere}
 form p {font-size:.94rem}
-button,a {min-height:44px;text-align:center}
+a {text-decoration:underline;text-underline-offset:3px}
+button {min-height:44px;text-align:center}
 label {min-height:48px}
 </style>
