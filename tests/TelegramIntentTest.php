@@ -50,9 +50,12 @@ final class TelegramIntentTest extends TestCase
                 self::assertSame($base.'audio/transcriptions',$url);
                 self::assertSame('voice-model',$body['model']);
                 self::assertSame('voice.ogg',$body['file']->postname);
+                self::assertStringContainsString('Наличные. EUR.',$body['prompt']);
+                self::assertStringNotContainsString('private-id',$body['prompt']);
+                self::assertStringNotContainsString('Зарплата',$body['prompt']);
                 return ['text'=>' тест '];
             });
-        self::assertSame('тест',$client->transcribe('OggS'.str_repeat('x',10)));
+        self::assertSame('тест',TelegramIntent::transcribe($client,'OggS'.str_repeat('x',10),self::CHOICES));
         foreach (['http://drengi.example.com','https://127.0.0.1','https://[::1]','https://localhost',
             $base.'../x',$base.'?key=test','https://user:pass@drengi.example.com','https://drengi.example.com:65536'] as $url) {
             try {

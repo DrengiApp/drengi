@@ -10,16 +10,17 @@ if (!$token) exit("Set OPENAI_API_KEY for this optional live check.\n");
 $model = $argv[1]??AiClient::DEFAULTS['model'];
 $client = new AiClient(compact('token','model')+AiClient::DEFAULTS);
 $choices = [
-    'account'=>['cash'=>'Наличные','card'=>'Revolut','bank'=>'Банк · Карта','save'=>'Банк · Копилка'],
+    'account'=>['cash'=>'Мои счета › Нал Ира','card'=>'Мои счета › Revolut Ira','bank'=>'Банк · Карта','save'=>'Банк · Копилка'],
     'asset'=>['eur'=>'€ EUR евро','gel'=>'лари GEL','usd'=>'$ USD','rub'=>'₽ RUB','btc'=>'BTC'],
-    'category'=>['food'=>'Продукты','cafe'=>'Кафе и рестораны','fun'=>'Баловство · сладости и мороженое',
+    'category'=>['food'=>'Продукты','cafe'=>'Кафе и рестораны','fun'=>'Баловство',
         'bus'=>'Транспорт','fee'=>'Комиссии','health'=>'Аптека','home'=>'Жильё и коммунальные услуги'],
     'source'=>['pay'=>'Зарплата','gift'=>'Подарки','interest'=>'Проценты по вкладам'],
 ];
-$draft = ['kind'=>'expense','amount'=>'20','asset'=>'GEL','account'=>'Наличные','ref'=>'Баловство','note'=>'Мороженое'];
+$draft = ['kind'=>'expense','amount'=>'20','asset'=>'GEL','account'=>$choices['account']['cash'],'ref'=>'Баловство',
+    'note'=>'Мороженое','when'=>'2026-12-23 09:14:00'];
 $cases = [
-    ['20 замороженное',['kind'=>'expense','amount'=>'20','ref'=>'fun','asset'=>null,'account'=>null]],
-    ['не, это евро с революта',['account'=>'card','asset'=>'eur','amount'=>null,'note'=>null,'ref'=>null],$draft],
+    ['20 замороженное',['kind'=>'expense','amount'=>'20','ref'=>'fun','note'=>'мороженое','asset'=>null,'account'=>null]],
+    ['не, это евро с революта',['account'=>'card','asset'=>'eur','amount'=>null,'note'=>null,'ref'=>null,'when'=>null],$draft],
     ['ой, не 10, а 10 и 20 центов',['amount'=>'10.20','note'=>null,'ref'=>null],['amount'=>'10']+$draft],
     ['Вчера в 18:15 купил колбасу за 3 лари наличкой',['kind'=>'expense','amount'=>'3','account'=>'cash','asset'=>'gel','ref'=>'food','when'=>'2026-12-23 18:15:00']],
     ['На Револют пришла зарплата тысяча двести евро',['kind'=>'income','amount'=>'1200','asset'=>'eur','ref'=>'pay','account'=>'card']],
@@ -35,6 +36,11 @@ $cases = [
     ['Кофе за 3 евро со счёта в несуществующем Синем банке',['kind'=>'expense','account'=>'','amount'=>'3']],
     ['Расскажи анекдот',null],
     ['Два расхода. Такси за 8 и отдельно ужин за 30.',null],
+    ['Двадцать. Замороженная.',['kind'=>'expense','amount'=>'20','ref'=>'fun','note'=>'мороженое']],
+    ['Не, это Евросреволюта.',['account'=>'card','asset'=>'eur','amount'=>null,'when'=>null],$draft],
+    ['С карты банка ушло 100 евро на Револют, пришло 110 долларов',['kind'=>'transfer','amount'=>'100','asset'=>'eur','account'=>'bank','toAccount'=>'card','received'=>'110','toAsset'=>'usd']],
+    ['Ой, было вчера в половине восьмого вечера',['when'=>'2026-12-23 19:30:00','amount'=>null,'note'=>null],$draft],
+    ['Всё правильно. Запиши!',null,$draft],
 ];
 $pass = 0;
 foreach ($cases as $i=>$case) {
@@ -47,6 +53,8 @@ foreach ($cases as $i=>$case) {
             $got = $patch[$field]??null;
             if ($value!==null && $got && in_array($field,['amount','received','fee'],true)) {
                 $ok = $ok && TelegramAmount::parse($got,2)===TelegramAmount::parse($value,2);
+            } elseif ($field==='note' && $value!==null && $got) {
+                $ok = $ok && mb_strtolower($got)===mb_strtolower($value);
             } else {
                 $ok = $ok && $got===$value;
             }

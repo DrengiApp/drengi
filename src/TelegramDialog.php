@@ -297,7 +297,7 @@ final class TelegramDialog
         if ($result===null) {
             return static function (\Closure $download) use ($client,$now,$event,$choices,$draft,$field,$stamp) {
                 try {
-                    $text = $event['text']??$client->transcribe($download($event['voice']));
+                    $text = $event['text']??TelegramIntent::transcribe($client,$download($event['voice']),$choices);
                     if ($field==='note') return compact('stamp','text');
                     if ($field) $text = 'Измени только поле '.$field.' на следующее значение. '.$text;
                     $patch = TelegramIntent::suggest($client,$text,$choices,$draft,$now);

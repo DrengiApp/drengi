@@ -62,11 +62,12 @@ final readonly class AiClient
         return ($this->send)(self::base($this->config['base']).'/'.$route,$this->config['token'],$fields);
     }
 
-    public function transcribe(#[\SensitiveParameter] string $audio): string
+    public function transcribe(#[\SensitiveParameter] string $audio, #[\SensitiveParameter] string $prompt=''): string
     {
         Problem::check(str_starts_with($audio,'OggS') && strlen($audio)<=5*1024*1024,'Нужно голосовое сообщение Telegram до 5 МБ.');
-        $data = $this->call('audio/transcriptions',['model'=>$this->config['voice'],
-            'file'=>new \CURLStringFile($audio,'voice.ogg','audio/ogg')]);
+        $fields = ['model'=>$this->config['voice'],'file'=>new \CURLStringFile($audio,'voice.ogg','audio/ogg')];
+        if ($prompt!=='') $fields['prompt'] = $prompt;
+        $data = $this->call('audio/transcriptions',$fields);
         $text = $data['text']??null;
         Problem::check(is_string($text) && trim($text)!=='','Не удалось разобрать голосовое сообщение.');
         return trim($text);
