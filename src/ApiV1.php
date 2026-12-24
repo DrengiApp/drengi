@@ -293,15 +293,21 @@ final class ApiV1
         return $receipt + ['action'=>$row['action'],'transactionId'=>$row['op'],'links'=>$links];
     }
 
-    public function write(string $resource, ?string $id, Request $request): array
+    private function writeAccess(string $resource, string $method, string $token): string|array
     {
-        $right = self::writes($resource)[$request->getRealMethod()]??null;
+        $right = self::writes($resource)[$method]??null;
         Problem::check($right!==null && !array_diff((array)$right,$this->permissions),'Ключ не даёт права на это действие.',403);
-        Problem::check(!$request->query->count(),'Запрос записи не принимает параметры URL.');
-        $token = strtolower($request->headers->get('Idempotency-Key',''));
         if (!preg_match(Editor::REQUEST_ID,$token)) {
             throw new Problem('Передай уникальный UUID в заголовке Idempotency-Key.',400,['code'=>'invalid_idempotency_key']);
         }
+        return $right;
+    }
+
+    public function write(string $resource, ?string $id, Request $request): array
+    {
+        $token = strtolower($request->headers->get('Idempotency-Key',''));
+        $right = $this->writeAccess($resource,$request->getRealMethod(),$token);
+        Problem::check(!$request->query->count(),'Запрос записи не принимает параметры URL.');
         $data = ['request'=>$token];
         if ($right==='catalog:delete') {
             Problem::check($request->getContent()==='','Для DELETE передай If-Match без тела запроса.');
@@ -317,6 +323,19 @@ final class ApiV1
             }
             Problem::check($body instanceof \stdClass,'Передай объект JSON.');
         }
+        return $this->apply($resource,$id,$right,$data,$body,'API');
+    }
+
+    public function mcpWrite(string $resource, ?string $id, string $request, array $fields): array
+    {
+        $request = strtolower($request);
+        $right = $this->writeAccess($resource,$resource==='transaction'?'PATCH':'POST',$request);
+        if (isset($fields['lines'])) $fields['lines'] = array_map(static fn($row)=>(object)$row,$fields['lines']);
+        return $this->apply($resource,$id,$right,compact('request'),(object)$fields,'MCP');
+    }
+
+    private function apply(string $resource, ?string $id, string|array $right, array $data, \stdClass $body, string $channel): array
+    {
         $merge = $right===self::MERGE;
         $catalog = $merge || str_starts_with($right,'catalog:');
         if (!$catalog) $data['op'] = $id??'';
@@ -333,7 +352,7 @@ final class ApiV1
             unset($body->reason);
         }
         $actor = $this->identity;
-        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · API',$merge?$this->mergeSession():'');
+        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$merge?$this->mergeSession():'');
         if ($catalog) {
             $fields = (array)$body;
             ksort($fields);
@@ -353,7 +372,7 @@ final class ApiV1
             }
             $saved = $editor->run('save',$data,$actor['id'],new ApiTransaction($this->db,$this->zone));
         }
-        return $this->receipt($token)+['replayed'=>$saved['replayed']];
+        return $this->receipt($data['request'])+['replayed'=>$saved['replayed']];
     }
 
     private function today(): string

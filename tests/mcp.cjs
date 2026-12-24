@@ -98,3 +98,82 @@ module.exports=async function testMcp(base,member,token,browser){
   }
   console.log('OK MCP: protocol negotiation, budget isolation, permissions, catalogs, balances, reports and cursor paging')
 }
+
+module.exports.writes=async function testMcpWrites(base,member,browser){
+  const url=base+'mcp/'+member.book
+  async function connect(options){
+    const key=await browser('createApiKey',{owner:member.member,name:randomUUID(),...options})
+    return {...client(url,key.token),revoke:()=>browser('revokeApiKey',{id:key.id})}
+  }
+  const writer=await connect({scope:'ledger',writes:['create','update','void'],catalogWrites:['create']})
+  const {call,rpc}=writer
+  const tools=(await rpc('tools/list')).result.tools
+  assert.equal(tools.length,16)
+  assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','void_transaction'])
+  assert.ok(tools.every(t=>t.annotations.readOnlyHint || t.annotations.idempotentHint && t.inputSchema.required.includes('requestId')))
+  const restricted=await connect({scope:'catalog',writes:['create']})
+  assert.deepEqual(await restricted.list(),['get_budget','find_catalog','create_expense','create_income','create_transfer','create_exchange','request_status'])
+  assert.equal((await restricted.rpc('tools/call',{name:'create_catalog_item'})).error.code,-32602)
+  const add=async(catalog,name,more={})=>{
+    const args={catalog,name,requestId:randomUUID(),...more}
+    const made=await call('create_catalog_item',args)
+    assert.equal(made.item.id,made.resourceId)
+    assert.equal(made.item.name,name)
+    assert.equal((await call('create_catalog_item',args)).replayed,true)
+    assert.equal((await call('request_status',{requestId:args.requestId})).resourceId,made.resourceId)
+    return made.resourceId
+  }
+  const parentId=await add('categories','Дом')
+  const categoryId=await add('categories','Ремонт',{parentId})
+  const tag=await add('tags','Новый тег')
+  const sourceId=await add('sources','Грант')
+  const asset=await add('assets','Баллы',{code:'POINT',scale:3})
+  const folder=await add('accounts','Проекты',{kind:'folder'})
+  const accountId=await add('accounts','Мастерская',{parentId:folder,preferredAssetId:'eur'})
+  const found=await call('find_catalog',{catalog:'categories',query:'Дом / Ремонт'})
+  assert.deepEqual(found.items.map(i=>i.id),[categoryId])
+  await call('create_catalog_item',{requestId:randomUUID(),catalog:'tags',name:'Новый тег'},'invalid_parameter')
+  const common={accountId,assetId:'eur',occurredAt:'2026-10-25T02:30:00+02:00'}
+  const requestId=randomUUID()
+  const check={...common,requestId,items:[{amount:'2.40',categoryId,tagIds:[tag]},{amount:'1',categoryId:'food'}]}
+  const both=await Promise.all([call('create_expense',check),call('create_expense',check)])
+  assert.deepEqual(both.map(t=>t.replayed).sort(),[false,true])
+  const tx=both.find(t=>!t.replayed).transaction
+  assert.deepEqual(tx.lines.map(l=>l.amount),['-2.40','-1.00'])
+  assert.deepEqual(tx.lines[0].tags,['Новый тег'])
+  assert.equal(tx.lines[0].category,'Дом / Ремонт')
+  assert.equal(tx.lines[0].occurredAt,'2026-10-25T00:30:00Z')
+  assert.equal((await call('request_status',{requestId})).transactionId,tx.id)
+  await restricted.call('request_status',{requestId},'not_found')
+  await call('create_expense',{...check,items:[check.items[0]]},'idempotency_conflict')
+  const bad={...check,requestId:randomUUID(),items:[...check.items,{amount:'1.234',categoryId}]}
+  await call('create_expense',bad,'invalid_parameter')
+  await call('request_status',{requestId:bad.requestId},'not_found')
+  const edit={id:tx.id,expectedVersion:tx.version,lines:[{id:tx.lines[0].id,note:'Материалы'}]}
+  const revised=await call('edit_transaction',{requestId:randomUUID(),...edit})
+  assert.equal(revised.transactionId,tx.id)
+  assert.equal(revised.transaction.lines[0].note,'Материалы')
+  assert.equal(revised.transaction.lines[1].amount,'-1.00')
+  await call('edit_transaction',{requestId:randomUUID(),...edit},'version_conflict')
+  const cancel={requestId:randomUUID(),id:tx.id,expectedVersion:revised.version,reason:'Проверка отмены'}
+  assert.equal((await call('void_transaction',cancel)).action,'void')
+  assert.equal((await call('void_transaction',cancel)).replayed,true)
+  assert.equal((await call('create_expense',check)).transaction,undefined)
+  await call('get_transaction',{id:tx.id},'not_found')
+  const changes=(await browser('history',{op:tx.id})).changes
+  assert.deepEqual(changes.map(c=>c.action),['void','edit','create'])
+  assert.ok(changes.every(c=>c.actor.endsWith(' · MCP')))
+  const income={...common,requestId:randomUUID(),items:[{amount:'123.45',sourceId}]}
+  const limited=await restricted.call('create_income',income)
+  assert.ok(limited.transactionId && !limited.transaction)
+  assert.equal((await call('get_transaction',{id:limited.transactionId})).lines[0].source,'Грант')
+  const transfer={occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
+    amount:'10',requestId:randomUUID(),fee:{amount:'0.01',categoryId:'fee'}}
+  const moved=await call('create_transfer',transfer)
+  assert.deepEqual(moved.transaction.lines.map(l=>l.amount),['-10.00','10.00','-0.01'])
+  const exchanged=await call('create_exchange',{...common,amount:'1',receivedAmount:'1.234',receivedAssetId:asset,requestId:randomUUID()})
+  assert.deepEqual(exchanged.transaction.lines.map(l=>l.amount),['-1.00','1.234'])
+  await writer.revoke()
+  await restricted.revoke()
+  console.log('OK MCP: five catalogs, create-only rights, receipts, atomic transfers, edits, cancellations, replay and conflicts')
+}

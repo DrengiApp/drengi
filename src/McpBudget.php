@@ -29,8 +29,79 @@ final class McpBudget
             'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],[]))+['timezone'=>$this->zone],
             'search_transactions','statement'=>$this->page($tool,$args),
             'balances','summary'=>$this->totals($tool,$args),
+            'request_status'=>self::receipt($this->api->read('request',$args['requestId'],[])),
+            default=>$this->write($tool,$args),
         };
         return compact('budget')+$result;
+    }
+
+    private static function receipt(array $data): array
+    {
+        unset($data['links']);
+        return $data;
+    }
+
+    private function write(string $tool, array $args): array
+    {
+        $request = $args['requestId'];
+        unset($args['requestId']);
+        if ($tool==='create_catalog_item') {
+            $catalog = $args['catalog'];
+            Problem::check(isset(ApiCatalog::ITEMS[$catalog]),'Выбери справочник.');
+            unset($args['catalog']);
+            $saved = self::receipt($this->api->mcpWrite($catalog,null,$request,$args));
+            if (!$saved['replayed']) $saved['item'] = $this->catalog($catalog)[$saved['resourceId']];
+            return $saved;
+        }
+        if ($tool==='edit_transaction' || $tool==='void_transaction') {
+            $resource = $tool==='edit_transaction' ? 'transaction' : 'void';
+            $id = $args['id'];
+            unset($args['id']);
+            $saved = $this->api->mcpWrite($resource,$id,$request,$args);
+        } else {
+            $fields = ['lines'=>self::createLines($tool,$args)];
+            if (isset($args['reason'])) $fields['reason'] = $args['reason'];
+            $saved = $this->api->mcpWrite('transactions',null,$request,$fields);
+        }
+        // A replay can refer to an operation edited or cancelled later. Keep the historical receipt intact.
+        if (!$saved['replayed'] && isset($saved['links']['transaction'])) {
+            $saved['transaction'] = $this->transaction($this->api->read('transaction',$saved['transactionId'],[]));
+        }
+        return self::receipt($saved);
+    }
+
+    private static function createLines(string $tool, array $args): array
+    {
+        $type = match ($tool) {
+            'create_expense'=>'expense','create_income'=>'income','create_transfer'=>'transfer','create_exchange'=>'exchange',
+        };
+        $line = ['type'=>$type,'occurredAt'=>$args['occurredAt']];
+        $asset = $args['assetId'];
+        if ($type==='expense' || $type==='income') {
+            $line += ['accountId'=>$args['accountId'],'assetId'=>$asset];
+            $lines = [];
+            foreach ($args['items'] as $item) {
+                $item = (array)$item;
+                if ($type==='expense') $item['amount'] = '-'.$item['amount'];
+                $lines[] = $line+$item;
+            }
+            return $lines;
+        }
+        Problem::check(isset($args['receivedAssetId'])===isset($args['receivedAmount']),
+            'Вместе укажи валюту и сумму зачисления.');
+        $from = $args['accountId']??$args['fromAccountId'];
+        $to = $args['accountId']??$args['toAccountId'];
+        $line += array_intersect_key($args,['note'=>true,'tagIds'=>true]);
+        $lines = [
+            $line+['accountId'=>$from,'assetId'=>$asset,'amount'=>'-'.$args['amount']],
+            $line+['accountId'=>$to,'assetId'=>$args['receivedAssetId']??$asset,'amount'=>$args['receivedAmount']??$args['amount']],
+        ];
+        if (isset($args['fee'])) {
+            $fee = (array)$args['fee'];
+            $fee['amount'] = '-'.$fee['amount'];
+            $lines[] = ['type'=>'expense','occurredAt'=>$args['occurredAt']]+$fee+['accountId'=>$from,'assetId'=>$asset];
+        }
+        return $lines;
     }
 
     private function catalog(string $kind): array

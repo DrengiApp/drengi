@@ -13,6 +13,8 @@ final class McpTools
     private const DATE = ['type'=>'string','format'=>'date'];
     private const PAGE = ['limit'=>['type'=>'integer','minimum'=>1,'maximum'=>100,'default'=>20]];
     private const OFFSET = ['offset'=>['type'=>'integer','minimum'=>0]];
+    private const NEXT = ['nextOffset'=>['type'=>['integer','null']]];
+    private const MONEY = ['assetId'=>self::ID,'assetCode'=>self::TEXT,'amount'=>self::TEXT];
     private const ZONE = ['timezone'=>['type'=>'string','description'=>'IANA zone. Defaults to member zone or UTC.']];
     private const PERIOD = ['from'=>self::DATE,'to'=>self::DATE]+self::ZONE;
     private const FILTERS = ['account'=>self::ID,'asset'=>self::ID,'author'=>self::ID,'tag'=>self::ID];
@@ -29,11 +31,12 @@ final class McpTools
     }
 
     private static function tool(string $name, string $title, string $description, array $input, array $required,
-                                 array $output): Tool
+                                 array $output, bool $write=false): Tool
     {
         $fields = ['budget'=>self::object(['id'=>self::TEXT,'name'=>self::TEXT],['id','name'])]+$output;
         return new Tool($name,$title,self::object($input,$required),$description,
-            new ToolAnnotations(readOnlyHint:true,openWorldHint:false),
+            new ToolAnnotations(readOnlyHint:!$write,destructiveHint:in_array($name,['edit_transaction','void_transaction'],true),
+                idempotentHint:true,openWorldHint:false),
             outputSchema:self::object($fields,array_keys($fields),true));
     }
 
@@ -51,31 +54,36 @@ final class McpTools
         $ledger = in_array('transactions:read',$permissions,true);
         $catalogs = ['accounts','assets','categories','sources','tags','instruments'];
         if ($ledger) $catalogs[] = 'authors';
-        $offset = ['nextOffset'=>['type'=>['integer','null']]];
         yield self::tool('find_catalog','Поиск в справочниках',
             'Look up IDs by case-insensitive name, code or full path. Skip hidden items by default. Accounts include folders. '
             .'Assets belong to the budget, instruments are available currencies. Repeat with nextOffset until null.',
             ['catalog'=>['type'=>'string','enum'=>$catalogs],'query'=>['type'=>'string','maxLength'=>160],
                 'includeHidden'=>['type'=>'boolean']]+self::PAGE+self::OFFSET,['catalog'],
-            ['catalog'=>$text]+self::items(['id'=>$text,'name'=>$text])+$offset);
+            ['catalog'=>$text]+self::items(['id'=>$text,'name'=>$text])+self::NEXT);
 
-        $money = ['assetId'=>$id,'assetCode'=>$text,'amount'=>$text];
         if (in_array('balances:read',$permissions,true)) {
             yield self::tool('balances','Остатки',
                 'Balances by account and asset including hidden accounts. Choose either end of date or exact through (UTC). '
                 .'Optional target values eligible balances on a date. A missing rate means null, never zero.',
                 ['account'=>$id,'date'=>self::DATE,'through'=>['type'=>'string','format'=>'date-time'],
-                    'target'=>$id]+self::ZONE,[],self::items(['accountId'=>$id,'account'=>$text]+$money)+self::ZONE);
+                    'target'=>$id]+self::ZONE,[],self::items(['accountId'=>$id,'account'=>$text]+self::MONEY)+self::ZONE);
         }
-        if (!$ledger) return;
-        $range = ['from'=>self::DATE,'to'=>self::DATE]+self::ZONE;
+        if ($ledger) yield from self::ledger();
+        yield from self::writes($permissions);
+    }
+
+    private static function ledger(): iterable
+    {
+        $text = self::TEXT;
+        $id = self::ID;
+        $range = self::PERIOD;
         yield self::tool('summary','Сводка за период',
             'Income, expenses (positive, including fees) and net separately per asset for inclusive dates. '
             .'Excludes transfers, exchanges and openings. Use breakdown to filter by category.',
             self::PERIOD+self::FILTERS,['from','to'],
             $range+self::items(['assetId'=>$id,'assetCode'=>$text,'income'=>$text,'expense'=>$text,'net'=>$text]));
         yield self::tool('breakdown','Расходы и доходы по статьям и периодам',
-            'Server-side totals for one kind, converted to target (default main asset). Use ref for one category or source '
+            'Server-side totals for one kind, converted to target (defaults to asset or main asset). Use ref for one category or source '
             .'with descendants. Groups are disjoint. Total covers every page. Missing rates make the affected totals null.',
             ['kind'=>['type'=>'string','enum'=>['expense','income']],'ref'=>$id,'target'=>$id,
              'groupBy'=>['type'=>'string','enum'=>['category','period','both'],'default'=>'category'],
@@ -84,12 +92,12 @@ final class McpTools
              'exceptions'=>['type'=>'string','enum'=>['only','exclude']]]
                 +self::PERIOD+self::FILTERS+self::PAGE+self::OFFSET,['kind','from','to'],
             $range+['assetId'=>$id,'assetCode'=>$text,'total'=>['type'=>['string','null']],
-                'missingAssetIds'=>['type'=>'array','items'=>$id]]+self::items(['amount'=>['type'=>['string','null']]])+$offset);
+                'missingAssetIds'=>['type'=>'array','items'=>$id]]+self::items(['amount'=>['type'=>['string','null']]])+self::NEXT);
 
         $page = self::PAGE+['cursor'=>$text];
         $next = ['nextCursor'=>['type'=>['string','null']],'revision'=>$text];
         $line = self::object(['id'=>$text,'type'=>self::KIND,'accountId'=>$id,'account'=>$text,
-            'occurredAt'=>['type'=>['string','null']],'localTime'=>['type'=>['string','null']],'note'=>$text]+$money,
+            'occurredAt'=>['type'=>['string','null']],'localTime'=>['type'=>['string','null']],'note'=>$text]+self::MONEY,
             ['id','type','accountId','assetId','amount','occurredAt','localTime'],true);
         $transaction = ['id'=>$id,'type'=>self::KIND,'version'=>$text,'lines'=>['type'=>'array','items'=>$line]];
         yield self::tool('search_transactions','Поиск операций',
@@ -104,6 +112,80 @@ final class McpTools
             'Account movements, running balances and full-period totals per asset. Repeat filters and limit with nextCursor.',
             ['account'=>$id,'asset'=>$id]+self::PERIOD+$page,['account','from','to'],
             $range+['accountId'=>$id,'totals'=>['type'=>'array','items'=>['type'=>'object']]]
-                +self::items(['transactionId'=>$id,'running'=>$text]+$money)+$next);
+                +self::items(['transactionId'=>$id,'running'=>$text]+self::MONEY)+$next);
+    }
+
+    private static function writes(array $permissions): iterable
+    {
+        $text = self::TEXT;
+        $id = self::ID;
+        $uuid = ['type'=>'string','format'=>'uuid','description'=>'New UUID per instruction. Reuse unchanged on a retry.'];
+        $reason = ['type'=>'string','maxLength'=>500];
+        $request = ['requestId'=>$uuid,'reason'=>$reason];
+        $receipt = ['requestId'=>$text,'action'=>$text,'version'=>$text];
+        $saved = $receipt+['transactionId'=>$text,'replayed'=>['type'=>'boolean']];
+        $when = ['type'=>'string','format'=>'date-time','description'=>'To the second with Z or a UTC offset.'];
+        $amount = ['type'=>'string','pattern'=>'^(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$',
+            'description'=>'Positive decimal string, no rounding.'];
+        $notes = ['note'=>['type'=>'string','maxLength'=>1500],
+            'tagIds'=>['type'=>'array','items'=>$id,'uniqueItems'=>true,'maxItems'=>50]];
+        $account = ['accountId'=>$id,'assetId'=>$id];
+        $lines = ['type'=>'array','minItems'=>1,'maxItems'=>150];
+        $can = static fn($scope)=>in_array($scope,$permissions,true);
+
+        if ($can('transactions:create')) {
+            $create = $request+['occurredAt'=>$when];
+            foreach (['expense'=>'categoryId','income'=>'sourceId'] as $type=>$ref) {
+                $item = self::object([$ref=>$id,'amount'=>$amount]+$notes,[$ref,'amount']);
+                yield self::tool('create_'.$type,$type==='expense'?'Добавить расход':'Добавить доход',
+                    "Record one $type with one or more items on one account. Each amount is positive. Use exact $ref values.",
+                    $create+$account+['items'=>$lines+['items'=>$item]],
+                    ['requestId','occurredAt','accountId','assetId','items'],$saved,true);
+            }
+            $pair = $create+$notes+['assetId'=>$id,'amount'=>$amount,'receivedAssetId'=>$id,'receivedAmount'=>$amount,
+                'fee'=>self::object(['categoryId'=>$id,'amount'=>$amount]+$account+$notes,['categoryId','amount'])];
+            $required = ['requestId','occurredAt','assetId','amount'];
+            yield self::tool('create_transfer','Добавить перевод',
+                'Move funds between different accounts. Supply both received fields for a currency change. '
+                .'Fee is separate and defaults to the sending account and asset.',
+                $pair+['fromAccountId'=>$id,'toAccountId'=>$id],[...$required,'fromAccountId','toAccountId'],$saved,true);
+            yield self::tool('create_exchange','Добавить обмен',
+                'Exchange two different assets on one account. Fee is separate and defaults to the sold asset.',
+                $pair+['accountId'=>$id],[...$required,'accountId','receivedAssetId','receivedAmount'],$saved,true);
+        }
+        $edit = $request+['id'=>$id,'expectedVersion'=>['type'=>'string','pattern'=>'^(0|[1-9][0-9]*)$']];
+        if ($can('transactions:update')) {
+            $patch = self::object(['id'=>$id,'type'=>['type'=>'string','enum'=>['expense','income','transfer','exchange']],
+                'add'=>['type'=>'boolean','const'=>true],'remove'=>['type'=>'boolean','const'=>true],
+                'occurredAt'=>$when,'categoryId'=>$id,'sourceId'=>$id,
+                'amount'=>['type'=>'string','pattern'=>'^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$']]+$account+$notes);
+            yield self::tool('edit_transaction','Исправить операцию',
+                'Read get_transaction first. Pass changed lines by line id, with signed amounts (negative for expense, debit or fee). '
+                .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true with all fields to append one.',
+                $edit+['lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion','lines'],$saved,true);
+        }
+        if ($can('transactions:void')) {
+            yield self::tool('void_transaction','Отменить операцию',
+                'After get_transaction and explicit approval, cancel the entire transaction including all lines and fees.',
+                $edit,['requestId','id','expectedVersion','reason'],$saved,true);
+        }
+        if ($can('catalog:create')) {
+            yield self::tool('create_catalog_item','Добавить элемент справочника',
+                'Check find_catalog first. Create one named item, optionally inside parentId. For accounts choose account or folder. '
+                .'For assets pass an instrument ID from instruments or name, code and scale. Use resourceId in subsequent calls.',
+                $request+['catalog'=>['type'=>'string','enum'=>array_keys(ApiCatalog::ITEMS)],
+                    'name'=>['type'=>'string','minLength'=>1,'maxLength'=>64],'parentId'=>$id,
+                    'kind'=>['type'=>'string','enum'=>['account','folder']],'debt'=>['type'=>'boolean'],
+                    'excluded'=>['type'=>'boolean'],'preferredAssetId'=>$id,'allowed'=>['type'=>'array','items'=>$id],
+                    'instrument'=>$text,'code'=>['type'=>'string','maxLength'=>18],
+                    'scale'=>['type'=>'integer','minimum'=>0,'maximum'=>18],'crypto'=>['type'=>'boolean']],
+                ['requestId','catalog'],$receipt+['resource'=>$text,'resourceId'=>$id,'replayed'=>['type'=>'boolean']],true);
+        }
+        if (array_diff($permissions,['budget:read','catalog:read','balances:read','transactions:read'])) {
+            yield self::tool('request_status','Проверить результат записи',
+                'Check a write by UUID using the same credential. A receipt is historical. A missing receipt may still be in flight. '
+                .'Retry with exactly the same arguments and UUID, never a new one.',
+                ['requestId'=>$uuid],['requestId'],$receipt);
+        }
     }
 }
