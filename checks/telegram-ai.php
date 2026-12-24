@@ -10,8 +10,8 @@ if (!$token) exit("Set OPENAI_API_KEY for this optional live check.\n");
 $model = $argv[1]??AiClient::DEFAULTS['model'];
 $client = new AiClient(compact('token','model')+AiClient::DEFAULTS);
 $choices = [
-    'account'=>['cash'=>'Мои счета / Нал Ира','card'=>'Мои счета / Revolut Ira','bank'=>'Банк · Карта','save'=>'Банк · Копилка'],
-    'asset'=>['eur'=>'€ EUR евро','gel'=>'лари GEL','usd'=>'$ USD','rub'=>'₽ RUB','btc'=>'BTC'],
+    'account'=>['cash'=>'Мои счета / Нал Ира','card'=>'Мои счета / Revolut Ira','bank'=>'Банк / Карта','save'=>'Банк / Копилка'],
+    'asset'=>['eur'=>'€ · EUR','gel'=>'лари · GEL','usd'=>'$ · USD','rub'=>'₽ · RUB','btc'=>'₿ · BTC'],
     'category'=>['food'=>'Продукты','cafe'=>'Кафе и рестораны','fun'=>'Баловство',
         'bus'=>'Транспорт','fee'=>'Комиссии','health'=>'Аптека','home'=>'Жильё и коммунальные услуги'],
     'source'=>['pay'=>'Зарплата','gift'=>'Подарки','interest'=>'Проценты по вкладам'],
@@ -28,6 +28,8 @@ $cases = [
     ['Поменял в наличке 100 евро на 296,70 лари',['kind'=>'exchange','amount'=>'100','received'=>'296.70','account'=>'cash','asset'=>'eur','toAsset'=>'gel']],
     ['С карты банка в копилку перевёл 200 евро, сверху комиссия 1,50',['kind'=>'transfer','amount'=>'200','account'=>'bank','toAccount'=>'save','fee'=>'1.50']],
     ['За такси с карты банка 12.35 долларов',['kind'=>'expense','asset'=>'usd','amount'=>'12.35','ref'=>'bus','account'=>'bank']],
+    ['Такси 50 канадских долларов',['kind'=>'expense','asset'=>'','amount'=>'50','ref'=>'bus']],
+    ['Такси с карты банка 12.35',['kind'=>'expense','asset'=>null,'amount'=>'12.35','ref'=>'bus','account'=>'bank']],
     ['За кофе три по два с половиной евро',['kind'=>'expense','asset'=>'eur','amount'=>'7.50','ref'=>'cafe']],
     ['Бабушка подарила 5 тысяч рублей налом',['kind'=>'income','asset'=>'rub','amount'=>'5000','account'=>'cash','ref'=>'gift']],
     ['Аптека, двенадцать евро сорок центов',['kind'=>'expense','amount'=>'12.40','asset'=>'eur','ref'=>'health']],
