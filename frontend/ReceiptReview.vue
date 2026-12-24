@@ -338,7 +338,8 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
         <button type="button" class="link negative" :disabled="busy" @click="ask='delete'">Удалить чек</button>
       </div>
       <ReceiptPosition v-if="edit!==undefined" :position="edit+1" :item="data.items[edit]||preset" :currency="data.currency"
-        :fixed="!!data.fiscalItems" :discount="data.discount" @save="update" @remove="update()" @close="edit=preset=undefined"/>
+        :fixed="!!data.fiscalItems" :seller="data.seller" :issuer="data.issuer" :discount="data.discount"
+        @save="update" @remove="update()" @close="edit=preset=undefined"/>
     </template>
     <p v-else-if="!error" class="empty">Открываю чек…</p>
   </Modal>

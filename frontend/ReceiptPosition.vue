@@ -2,16 +2,27 @@
 import {computed,ref,useId} from 'vue'
 import {list,type ReceiptItem} from './model'
 import {description,numberPattern,numberText} from './receipt'
+import {useData} from './useData'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Picker from './Picker.vue'
 
-const p=defineProps<{item?:ReceiptItem;position:number;currency:string;fixed:boolean;discount?:string}>()
+const p=defineProps<{item?:ReceiptItem;position:number;currency:string;fixed:boolean;seller?:string;issuer?:string;discount?:string}>()
 const emit=defineEmits<{close:[];save:[item:ReceiptItem];remove:[]}>()
 const id=useId(), template=ref<HTMLInputElement>()
 const row=ref<ReceiptItem>({name:'',amount:'',...p.item})
 const categories=computed(()=>list('category').filter(c=>!c.hidden))
-const qty=computed(()=>!!row.value.template?.includes('___'))
+const {data:rule}=useData('receiptRule',()=>{
+  const {seller,issuer}=p
+  const {name,unit}=row.value
+  if(p.fixed||!name.trim()||!(issuer||seller?.trim())||p.item?.ref)return null
+  return {seller,issuer,name,unit}
+},200)
+// A late match must never overwrite a field that the user has edited or cleared.
+const chosen=computed(()=>row.value.ref??rule.value?.ref??undefined)
+const note=computed(()=>row.value.template??rule.value?.template??'')
+const filled=computed(()=>({...row.value,ref:chosen.value,template:note.value}))
+const qty=computed(()=>note.value.includes('___'))
 function insert(){
   const input=template.value!
   input.focus()
@@ -19,8 +30,7 @@ function insert(){
   row.value.template=input.value
 }
 function save(){
-  row.value.checked=true
-  emit('save',row.value)
+  emit('save',{...filled.value,checked:true})
 }
 </script>
 
@@ -55,7 +65,8 @@ function save(){
       </label>
       <div class="field">
         <span>Категория</span>
-        <Picker :options="categories" v-model="row.ref" label="Категория товара" placeholder="Выбрать категорию"/>
+        <Picker :options="categories" :model-value="chosen" @update:model-value="row.ref=$event"
+          label="Категория товара" placeholder="Выбрать категорию"/>
       </div>
       <div class="field">
         <div class="between">
@@ -63,9 +74,10 @@ function save(){
           <button type="button" class="link" @click="insert"><Icon name="add" :size="15"/>Количество</button>
         </div>
         <small :id="id+'-help'">Вместо ___ подставим количество. Например, «Бананы, ___ кг».</small>
-        <input ref="template" :id="id+'-template'" name="template" :aria-describedby="id+'-help'" v-model="row.template"
+        <input ref="template" :id="id+'-template'" name="template" :aria-describedby="id+'-help'" :value="note"
+          @input="row.template=($event.target as HTMLInputElement).value"
           :placeholder="row.name" maxlength="1500">
-        <small v-if="description(row)">В журнале · <strong class="mint">{{description(row)}}</strong></small>
+        <small v-if="description(filled)">В журнале · <strong class="mint">{{description(filled)}}</strong></small>
       </div>
       <label class="inline micro" :for="id+'-skip'">
         <input name="skip" :id="id+'-skip'" type="checkbox" v-model="row.skip">Не запоминать в этот раз

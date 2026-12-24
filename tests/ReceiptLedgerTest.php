@@ -125,6 +125,36 @@ final class ReceiptLedgerTest extends TestCase
         self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
     }
 
+    public function testChangingOneOfTwoMatchingLinesDoesNotOverwriteTheRule(): void
+    {
+        $row = $this->process($this->add()['receipt']['id'])['receipt'];
+        $this->inbox->change($this->confirm($row));
+        $key = ['issuer'=>$row['data']['issuer'],'name'=>' BANANE ','unit'=>'kg'];
+        $rule = ['ref'=>'food','template'=>'Бананы, ___ кг'];
+        self::assertSame($rule,$this->inbox->rule($key));
+        self::assertNull($this->inbox->rule(['unit'=>'шт']+$key)['ref']);
+        self::assertNull($this->inbox->rule(['issuer'=>'other']+$key)['ref']);
+        $row = $this->process($this->add(2)['receipt']['id'],['items'=>[
+            ['name'=>'Banane','priceAfterVat'=>3,'quantity'=>1.7,'unit'=>'kg'],
+            ['name'=>'Banane','priceAfterVat'=>2,'quantity'=>1.2,'unit'=>'kg'],
+        ]])['receipt'];
+        $p = ['action'=>'confirm','id'=>$row['id'],'version'=>$row['revision'],'data'=>$row['data']];
+        $p['data']['items'][1]['ref'] = 'hobby';
+        try {
+            $this->inbox->change($p);
+            self::fail('Conflicting rules must not be stored');
+        } catch (Problem $e) {
+            self::assertStringContainsString('Не запоминать',$e->getMessage());
+        }
+        self::assertCount(1,$this->read->operation($row['op'])['lines']);
+        $p['data']['items'][1]['skip'] = true;
+        $this->inbox->change($p);
+        self::assertSame(['food','hobby'],array_column($this->read->operation($row['op'])['lines'],'ref'));
+        self::assertSame($rule,$this->inbox->rule($key));
+        $this->db->executeStatement("UPDATE objects SET hidden=true WHERE id='food'");
+        self::assertNull($this->inbox->rule($key)['ref']);
+    }
+
     public function testExistingExpenseAndReviewByAnotherMember(): void
     {
         $line = ['kind'=>'expense','when'=>'2026-03-01 10:20:30','minor'=>'-500','account'=>'bank',

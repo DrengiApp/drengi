@@ -66,7 +66,7 @@ final class ReceiptDocument
 
     public static function key(string $shop, array $item): string
     {
-        $text = implode("\0",[$shop,$item['name']??'',$item['unit']??'']);
+        $text = implode("\0",[$shop,trim($item['name']??''),trim($item['unit']??'')]);
         return hash('sha256',mb_strtolower(preg_replace('/\s+/u',' ',$text)));
     }
 }

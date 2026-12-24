@@ -41,10 +41,12 @@ final class ReceiptLedger
     public function suggest(array &$data): void
     {
         $shop = self::shop($data);
-        if ($shop==='') return;
-        $rules = $this->db->fetchAllAssociativeIndexed('SELECT id,ref,template FROM receipt_rules WHERE shop=?',[$shop]);
-        foreach ($data['items'] as &$item) {
-            $rule = $rules[ReceiptDocument::key($shop,$item)]??null;
+        if ($shop==='' || !$data['items']) return;
+        $keys = array_map(fn($item)=>ReceiptDocument::key($shop,$item),$data['items']);
+        $rules = $this->db->fetchAllAssociativeIndexed('SELECT id,ref,template FROM receipt_rules
+            WHERE shop=? AND id IN (SELECT jsonb_array_elements_text(?::jsonb))',[$shop,json_encode($keys,JSON_THROW_ON_ERROR)]);
+        foreach ($data['items'] as $i=>&$item) {
+            $rule = $rules[$keys[$i]]??null;
             if ($rule && ($this->visible[$rule['ref']]??null)==='category') {
                 $item = $rule+$item;
                 unset($item['ai']);

@@ -167,6 +167,15 @@ final readonly class Receipts
         return $this->show($id)+['duplicate'=>false];
     }
 
+    public function rule(array $p): array
+    {
+        $data = ['zone'=>$this->zone,'seller'=>$p['seller']??'','issuer'=>$p['issuer']??'',
+            'items'=>[['name'=>$p['name']??'','unit'=>$p['unit']??'']]];
+        ReceiptDocument::check($data);
+        $this->ledger($this->zone)->suggest($data);
+        return ['ref'=>$data['items'][0]['ref']??null,'template'=>$data['items'][0]['template']??null];
+    }
+
     public function preview(array $data): array
     {
         ReceiptDocument::check($data);
