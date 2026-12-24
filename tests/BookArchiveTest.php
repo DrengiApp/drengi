@@ -145,6 +145,10 @@ final class BookArchiveTest extends TestCase
     public function testRoundTripAndUndo(): void
     {
         $db = $this->db;
+        $db->executeStatement("INSERT INTO receipts(id,buyer,source,data,due)
+            VALUES(gen_random_uuid(),'me','Test',jsonb_build_object('items','[]'::jsonb,'zone','UTC'),now())");
+        $db->executeStatement("INSERT INTO receipt_rules(id,shop,name,unit,ref,template)
+            VALUES(repeat('a',64),'Demo','Kefir','l','food','Кефир, ___ л')");
         $db->executeStatement("UPDATE book_members SET timezone='device'");
         $db->executeStatement("UPDATE objects SET through='2020-01-01T12:03:04Z' WHERE id='cash'");
         $db->executeStatement("UPDATE books SET fee_category='fee',exception_tags=ARRAY['t2','t1']");
@@ -158,6 +162,9 @@ final class BookArchiveTest extends TestCase
         self::assertSame('me',$previous['history'][0]['actor_id']);
         $generation = $db->fetchOne('SELECT generation FROM books');
         $native = $this->archive->export();
+        $files = $this->contents($native);
+        self::assertSame('drengi-book/4',json_decode($files['manifest.json'],true)['format']);
+        self::assertStringNotContainsString('"due"',$files['receipts.jsonl']);
         SnapshotFixture::create($this->path);
         $review = $this->load();
         self::assertFalse($review['applied']);
@@ -167,6 +174,8 @@ final class BookArchiveTest extends TestCase
         self::assertFalse($db->fetchOne('SELECT 1 FROM book_copies'));
         self::assertTrue($this->load($review['confirm'])['applied']);
         self::assertNotSame($generation,$db->fetchOne('SELECT generation FROM books'));
+        self::assertFalse($db->fetchOne('SELECT 1 FROM receipts'));
+        self::assertFalse($db->fetchOne('SELECT 1 FROM receipt_rules'));
         self::assertSame(4,$db->fetchOne('SELECT controls FROM books'));
         self::assertSame('{}',$db->fetchOne('SELECT exception_tags FROM books'));
         self::assertSame('srcu7',$db->fetchOne("SELECT author FROM entries WHERE op='p102'"));
@@ -188,6 +197,7 @@ final class BookArchiveTest extends TestCase
         self::assertSame($snapshot,$this->snapshot());
         file_put_contents($this->path,$native);
         $this->load($this->load()['confirm']);
+        self::assertFalse($db->fetchOne('SELECT 1 FROM receipts WHERE due IS NOT NULL'));
         self::assertSame($previous,$this->snapshot());
         $db->fetchOne("SELECT set_config('drengi.book','other',true),set_config('drengi.member','u2',true)");
         self::assertSame('Чужая книга',$db->fetchOne("SELECT name FROM objects WHERE id='secret'"));

@@ -17,6 +17,8 @@ class BookData
         'entries'=>'op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author',
         'history'=>'op,action,actor,actor_id,changed,reason,prior,result',
         'book_sources'=>'section,key,fields',
+        'receipts'=>'id,created,buyer,source,fiscal,digest,evidence,data,op,revision,completed,issue',
+        'receipt_rules'=>'id,shop,name,unit,ref,template',
     ];
     private array $batch = [];
     private int $bytes = 0;
@@ -68,6 +70,13 @@ class BookData
             $png = base64_decode($row['png']??'',true);
             $size = $png && strlen($png)<=524288 ? @getimagesizefromstring($png) : false;
             Problem::check($size && $size[2]===IMAGETYPE_PNG && max($size[0],$size[1])<=2048, 'Неверная иконка PNG.');
+        } elseif ($table==='receipts') {
+            Problem::check(is_object($row['data']) && is_array($row['data']->items??null)
+                && is_string($row['buyer']) && is_bool($row['completed']) && is_int($row['revision'])
+                && is_string($row['source']) && is_string($row['issue'])
+                && ($row['fiscal']===null || is_string($row['fiscal']))
+                && ($row['digest']===null || is_string($row['digest'])),'Повреждён чек в архиве.');
+            ReceiptDocument::check(json_decode(json_encode($row['data'],JSON_THROW_ON_ERROR),true,48,JSON_THROW_ON_ERROR));
         } elseif ($table==='entries') {
             if (in_array($row['kind']??null,['expense','income'],true) && ($row['ref']??'')==='') {
                 // Older files may omit the article. Never replace an explicit, unknown ID.
@@ -106,6 +115,7 @@ class BookData
             }
         }
         foreach (['id','op'] as $field) {
+            if ($field==='op' && $table==='receipts' && $row[$field]===null) continue;
             if (array_key_exists($field,$row)) {
                 Problem::check(is_string($row[$field]) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$row[$field])
                     && $row[$field]!=='__proto__', 'Неверный идентификатор в архиве.');
@@ -159,7 +169,8 @@ class BookData
             Problem::check($db->fetchOne("SELECT 1 FROM archive_users WHERE member")
                 && !$db->fetchOne("SELECT 1 FROM archive_users u FULL JOIN (SELECT * FROM objects WHERE kind='author') o USING(id)
                     WHERE u.name IS DISTINCT FROM o.name OR o.preferred IS NOT NULL OR o.parent IS NOT NULL")
-                && !$db->fetchOne("SELECT 1 FROM history WHERE actor_id IS NOT NULL AND actor_id NOT IN (SELECT id FROM archive_users)"),
+                && !$db->fetchOne("SELECT 1 FROM history WHERE actor_id IS NOT NULL AND actor_id NOT IN (SELECT id FROM archive_users)")
+                && !$db->fetchOne("SELECT 1 FROM receipts WHERE buyer NOT IN (SELECT id FROM archive_users)"),
                 'Не совпали авторы и участники бюджета.');
         }
         Problem::check(($partial || $db->fetchOne("SELECT count(*)=1 FROM assets WHERE main"))
@@ -234,6 +245,7 @@ class BookData
     public function historicalOwner(): bool
     {
         return (bool)$this->db->fetchOne("SELECT EXISTS (SELECT FROM pg_temp.entries WHERE author='me')
+            OR EXISTS (SELECT FROM pg_temp.receipts WHERE buyer='me')
             OR EXISTS (SELECT FROM pg_temp.history WHERE actor_id='me')
             OR EXISTS (SELECT FROM pg_temp.objects WHERE assigned_to='me' OR
                 (id='me' AND (kind<>'author' OR icon IS NOT NULL OR assigned_to IS NOT NULL OR name<>'Вы · Дреньги')))");
@@ -296,6 +308,7 @@ class BookData
             $db->executeStatement('UPDATE pg_temp.objects SET assigned_to=? WHERE assigned_to=?',[$id,$old]);
             $db->executeStatement('UPDATE pg_temp.archive_users SET id=? WHERE id=?',[$id,$old]);
             $db->executeStatement('UPDATE pg_temp.entries SET author=? WHERE author=?',[$id,$old]);
+            $db->executeStatement('UPDATE pg_temp.receipts SET buyer=? WHERE buyer=?',[$id,$old]);
             $db->executeStatement('UPDATE pg_temp.history SET actor_id=? WHERE actor_id=?',[$id,$old]);
             foreach (['prior','result'] as $field) {
                 // History also contains snapshots of lines. Remap references only, never notes or signatures.
@@ -326,6 +339,8 @@ class BookData
             (SELECT jsonb_agg(to_jsonb(u)) FROM pg_temp.archive_users u),?)",
             [base64_encode($backup),$settings['name']??null,(int)$undo]);
         $db->executeStatement('DELETE FROM public.book_sources');
+        $db->executeStatement('DELETE FROM public.receipts');
+        $db->executeStatement('DELETE FROM public.receipt_rules');
         $this->install($settings,$native);
     }
 

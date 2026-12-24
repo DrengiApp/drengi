@@ -10,6 +10,7 @@ use ZipArchive;
 final readonly class BookArchive
 {
     private const FORMAT = 'drengi-book/3';
+    private const RECEIPTS = 'drengi-book/4';
     private const TRANSACTIONS = 'drengi-transactions/1';
     private const TRANSACTION_SECTIONS = [
         'assets'=>'id,name,code,scale,crypto',
@@ -35,6 +36,7 @@ final readonly class BookArchive
     private static function sections(string $format=self::FORMAT): array
     {
         $tables = BookData::COLUMNS;
+        if ($format!==self::RECEIPTS) unset($tables['receipts'],$tables['receipt_rules']);
         if ($format==='drengi-book/1') {
             unset($tables['book_sources']);
             $tables['history'] = str_replace('actor_id,','',$tables['history']);
@@ -59,12 +61,15 @@ final readonly class BookArchive
         $files = [];
         $zip = new ZipArchive();
         try {
-            $meta = ['format'=>self::FORMAT,'settings'=>$settings];
+            $format = !$operations && !$converted && $this->db->fetchOne(
+                'SELECT EXISTS(SELECT FROM public.receipts) OR EXISTS(SELECT FROM public.receipt_rules)')
+                ? self::RECEIPTS : self::FORMAT;
+            $meta = ['format'=>$format,'settings'=>$settings];
             if ($operations) $meta = ['format'=>self::TRANSACTIONS];
             elseif (!$converted) $meta['origin'] = $this->db->fetchOne('SELECT archive_id FROM public.books');
             Problem::check($path && $zip->open($path,ZipArchive::OVERWRITE)===true, 'Не удалось создать архив.',500);
             $total = 524288; // Reserve space for the manifest within the same read/write limit.
-            foreach ($operations ? self::TRANSACTION_SECTIONS : self::sections() as $table=>$cols) {
+            foreach ($operations ? self::TRANSACTION_SECTIONS : self::sections($format) as $table=>$cols) {
                 $name = self::section($table);
                 $fields = preg_replace('/\b(wall|moment|minor|factor|eur)\b/','$1::text AS $1',$cols);
                 if ($table==='objects') {
@@ -97,7 +102,7 @@ final readonly class BookArchive
                         $png = base64_decode($icon['png'],true);
                         $file = "icons/$id.png";
                         Problem::check($png && strlen($png)<=524288 && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$id)
-                            && $rows<8182 && $zip->addFromString($file,$png),'Не удалось сохранить базу значков.');
+                            && $rows<8191-count(self::sections($format)) && $zip->addFromString($file,$png),'Не удалось сохранить базу значков.');
                         $total += strlen($png);
                         $row = json_encode(['id'=>$id,'path'=>$file,'sha256'=>hash('sha256',$png)],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
                     }
@@ -138,7 +143,8 @@ final readonly class BookArchive
             && ($settings['fee_category']===null || is_string($settings['fee_category']))
             && is_int($settings['movements']) && $settings['movements']>=0 && is_int($settings['controls']) && $settings['controls']>=0,
             'Неполное описание бюджета Drengi.');
-        $oldZone = $partial || $meta['format']===self::FORMAT ? null : Clock::zone($settings['timezone']??'')->getName();
+        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS],true)
+            ? null : Clock::zone($settings['timezone']??'')->getName();
         unset($settings['timezone']);
         if (isset($settings['imported_through'])) Clock::day($settings['imported_through']);
         foreach ($tables as $table=>$cols) {
@@ -256,7 +262,7 @@ final readonly class BookArchive
             if ($partial && !$operations) {
                 throw new Problem('Этот файл содержит только операции. Выбери «Добавить операции».',422,['transactionsOnly'=>true]);
             }
-            if ($partial || in_array($meta['format']??null,[self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
+            if ($partial || in_array($meta['format']??null,[self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
                 Problem::check(!$convert,'Этот файл уже в формате Drengi.');
                 $legacy = $meta['format']==='drengi-book/1';
                 $format = $partial ? 'Операции Drengi' : ($undo ? 'Предыдущая копия' : 'Архив Drengi');
@@ -314,6 +320,7 @@ final readonly class BookArchive
             $zip = new ZipArchive();
             Problem::check($zip->open($path,ZipArchive::RDONLY|ZipArchive::CHECKCONS)===true,'Не удалось открыть ZIP.');
             $current = $this->db->fetchAssociative('SELECT book,name,generation,archive_id,
+                (SELECT md5(string_agg(id::text||revision::text,\'\' ORDER BY id)) FROM public.receipts) AS receipts,
                 (SELECT timezone FROM public.book_members) AS viewer_timezone,
                 (SELECT json_agg(p ORDER BY id) FROM public.book_people p WHERE linked) AS linked,
                 (SELECT json_agg(id ORDER BY id) FROM public.book_invitations WHERE expires>now()) AS pending,

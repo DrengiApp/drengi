@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+final class ReceiptDocument
+{
+    private const FIELDS = ['seller'=>500,'when'=>19,'currency'=>32,'total'=>40,'discount'=>40,
+        'asset'=>160,'account'=>160,'debit'=>40];
+    private const ITEM = ['name'=>500,'unit'=>50,'quantity'=>40,'amount'=>40,'template'=>1500,'ref'=>160];
+
+    private static function strings(array $row, array $fields): void
+    {
+        foreach ($fields as $key=>$limit) {
+            $s = array_key_exists($key,$row) ? $row[$key] : '';
+            Problem::check(is_string($s) && mb_strlen($s)<=$limit && !str_contains($s,"\0"),'Проверь поля чека.');
+        }
+    }
+
+    /** Structural validation also applies to drafts. Money and references are checked at posting time. */
+    public static function check(array $data): void
+    {
+        self::strings($data,self::FIELDS+['zone'=>100,'issuer'=>500]);
+        Clock::zone($data['zone']??'');
+        $items = $data['items']??null;
+        $payments = $data['payments']??[];
+        Problem::check(is_array($items) && array_is_list($items) && count($items)<=1000
+            && is_array($payments) && array_is_list($payments) && count($payments)<=50,'Проверь список товаров и оплат.');
+        foreach ($items as $item) {
+            Problem::check(is_array($item),'Проверь позицию чека.');
+            self::strings($item,self::ITEM+['note'=>1500,'minor'=>20]);
+        }
+        foreach ($payments as $payment) {
+            Problem::check(is_array($payment),'Проверь способ оплаты.');
+            self::strings($payment,['method'=>80,'amount'=>40]);
+        }
+    }
+
+    public static function edit(array $data, array $input): array
+    {
+        $items = $input['items']??null;
+        Problem::check(is_array($items) && array_is_list($items),'Проверь список товаров.');
+        if (!empty($data['fiscalItems'])) {
+            Problem::check(count($items)===$data['fiscalItems'],'Внеси все позиции чека.');
+        }
+        $out = array_intersect_key($input,self::FIELDS)+$data;
+        $out['items'] = [];
+        foreach ($items as $i=>$row) {
+            Problem::check(is_array($row) && is_bool($row['skip']??false) && is_bool($row['exclude']??false));
+            $item = array_intersect_key($row,self::ITEM+['skip'=>true,'exclude'=>true]);
+            if (!empty($data['fiscalItems'])) {
+                $item['name'] = $data['items'][$i]['name'];
+            }
+            if (!empty($data['items'][$i]['ai'])) $item['ai'] = true;
+            if (isset($data['items'][$i]['page'])) $item['page'] = $data['items'][$i]['page'];
+            $out['items'][] = $item;
+        }
+        self::check($out);
+        return $out;
+    }
+
+    public static function key(string $shop, array $item): string
+    {
+        $text = implode("\0",[$shop,$item['name']??'',$item['unit']??'']);
+        return hash('sha256',mb_strtolower(preg_replace('/\s+/u',' ',$text)));
+    }
+}
