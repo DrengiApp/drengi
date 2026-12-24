@@ -613,7 +613,8 @@ final class TelegramDialogTest extends TestCase
             $message(1234,3,['voice'=>['file_id'=>'demo','file_size'=>4,'duration'=>2]])];
         $calls = [];
         $blocked = true;
-        $send = static function ($url,$fields) use (&$batch,&$calls,&$blocked) {
+        $messageIds = [4,17];
+        $send = static function ($url,$fields) use (&$batch,&$calls,&$blocked,&$messageIds) {
             $method = basename($url);
             $calls[] = [$method,$fields];
             if ($method==='file.oga') return [200,'OggS'];
@@ -624,7 +625,7 @@ final class TelegramDialogTest extends TestCase
             $result = match ($method) {
                 'getUpdates'=>$batch,
                 'getFile'=>['file_path'=>'voice/file.oga'],
-                'sendMessage'=>['message_id'=>$batch[0]['update_id']+1],
+                'sendMessage'=>['message_id'=>array_shift($messageIds)],
                 'editMessageText'=>['message_id'=>$fields['message_id']],
             };
             return [200,json_encode(['ok'=>true,'result'=>$result])];
@@ -647,9 +648,10 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
         $worker->poll();
         self::assertSame('editMessageText',$calls[6][0]);
+        self::assertSame(4,$calls[6][1]['message_id']);
         self::assertSame('sendMessage',$calls[7][0]);
-        self::assertSame(6,$this->chat->dialog()['message']);
-        self::assertNull($this->chat->receipt(6));
+        self::assertSame(17,$this->chat->dialog()['message']);
+        self::assertNull($this->chat->receipt(17));
         self::assertSame(6,$calls[8][1]['offset']);
         self::assertSame($version,$this->chat->receipt(4)['version']);
         self::assertSame(1,$this->db->fetchOne("SELECT count(*) FROM history WHERE action='create'"));
