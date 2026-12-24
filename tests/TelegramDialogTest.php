@@ -333,6 +333,40 @@ final class TelegramDialogTest extends TestCase
         self::assertSame([],$this->chat->dialog()['draft']['tags']??[]);
     }
 
+    public function testArchivedBranchCannotBeSelectedOrPostedFromAnOldKeyboard(): void
+    {
+        $id = $this->send('20 замороженное');
+        $this->tap($id,'Теги:');
+        $this->tap($id,'Зимняя поездка');
+        $old = $this->key($id,'Зимняя поездка');
+        Database::inBook($this->db,'personal',static fn($db)=>$db->executeStatement(
+            "UPDATE objects SET hidden=true WHERE id='t1'"),true);
+        $this->chat->scope();
+        $this->send($old);
+        self::assertStringContainsString('Справочник изменился',$this->messages[$id]['text']);
+        self::assertStringNotContainsString('поездка',json_encode($this->messages[$id],JSON_UNESCAPED_UNICODE));
+        $this->tap($id,'Готово →');
+        self::assertStringContainsString('Убрал недоступные теги',$this->messages[$id]['text']);
+        self::assertSame([],$this->chat->dialog()['draft']['tags']);
+        $this->key($id,'Применить');
+        self::assertNull($this->chat->receipt($id));
+    }
+
+    public function testAnArchivedTagStaysInHistoryAndCannotBeReused(): void
+    {
+        $id = $this->send('20 замороженное');
+        foreach (['Теги:','Зимняя поездка','Готово →','Применить'] as $label) $this->tap($id,$label);
+        $original = $this->chat->receipt($id);
+        Database::inBook($this->db,'personal',static fn($db)=>$db->executeStatement(
+            "UPDATE objects SET hidden=true WHERE id='t2'"),true);
+        $this->chat->scope();
+        $warning = $this->send('не 20, а 25',$id);
+        self::assertStringContainsString('из архива',$this->messages[$warning]['text']);
+        self::assertStringContainsString('Поездка / Зимняя поездка',$this->messages[$id]['text']);
+        self::assertSame($original,$this->chat->receipt($id));
+        self::assertArrayNotHasKey('draft',$this->chat->dialog());
+    }
+
     public function testManualEntryReloadAndConflict(): void
     {
         $this->consent('personal',true,false);

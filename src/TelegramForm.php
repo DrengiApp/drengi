@@ -79,6 +79,11 @@ final class TelegramForm
         return $this->choices;
     }
 
+    public function activeTags(array $tags): array
+    {
+        return array_values(array_filter($tags,fn($id)=>isset($this->choices['tag'][$id])));
+    }
+
     /** The keyboard and search must see exactly the same selectable entries. */
     public function options(string $field, ?array $d): array
     {
@@ -185,8 +190,10 @@ final class TelegramForm
         Problem::check(isset(self::KINDS[$first['kind']]) && ($paired ? in_array(count($lines),[2,3],true) : count($lines)===1),
             'У этой операции несколько позиций или особый вид. Открой её на сайте.');
         foreach ($lines as $line) {
-            Problem::check(isset($this->assets[$line['asset']],$this->accounts[$line['account']]),
-                'Счёт или валюта в архиве. Открой операцию на сайте.');
+            $refs = $this->choices[$line['kind']==='income'?'source':'category'];
+            Problem::check(isset($this->assets[$line['asset']],$this->accounts[$line['account']])
+                && ($line['ref']===null || isset($refs[$line['ref']])) && $line['tags']===$this->activeTags($line['tags']),
+                'В операции есть данные из архива. Открой её на сайте.');
         }
         $amount = fn($line)=>TelegramAmount::display($line['minor'],$this->assets[$line['asset']]['scale']);
         $d = ['op'=>$op,'version'=>$operation['version'],'ids'=>array_column($lines,'id'),'amount'=>$amount($first)]
@@ -248,6 +255,9 @@ final class TelegramForm
                 $lines[] = $line(2,'expense',$d['feeAccount']??$d['account'],$d['feeAsset']??$d['asset'],
                     $d['fee'],$d['feeRef'],$d['feeNote'],$d['feeTags']);
             }
+        }
+        foreach ($lines as $item) {
+            Problem::check($item['tags']===$this->activeTags($item['tags']),'Теги изменились. Проверь операцию на сайте.');
         }
         return compact('lines')+array_intersect_key($d,['op'=>true,'version'=>true]);
     }

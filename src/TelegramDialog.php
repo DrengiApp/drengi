@@ -167,6 +167,10 @@ final class TelegramDialog
     private function editor(array $draft, bool $new=false, string $lead=''): array
     {
         unset($this->state['input'],$this->state['picker'],$this->state['filter']);
+        if (!isset($draft['op']) && $draft['tags']!==($active = $this->form->activeTags($draft['tags']))) {
+            $draft['tags'] = $active;
+            $lead = trim($lead."\nУбрал недоступные теги из черновика. Проверь выбор.");
+        }
         $this->state['draft'] = $draft;
         $this->state['catalog'] = (new Reports($this->db,$draft['zone']))->catalogVersion();
         return $this->show(TelegramScreen::editor($this->form,$draft,$lead),$new);
@@ -206,7 +210,11 @@ final class TelegramDialog
                 return $this->search($inference);
             case 'pick':
                 $value = $action[2];
-                Problem::check(isset($form->options($arg,$d)[$value]),'Справочник изменился. Открой список заново.');
+                if (!isset($form->options($arg,$d)[$value])) {
+                    $this->state['picker'] = $arg;
+                    unset($this->state['filter']);
+                    return $this->picker(0,false,'Справочник изменился. Выбери другой пункт.');
+                }
                 if ($arg==='defaultAccount' || $arg==='defaultAsset') {
                     $values = $form->defaults();
                     $values[$arg==='defaultAccount'?'account':'asset'] = $value;

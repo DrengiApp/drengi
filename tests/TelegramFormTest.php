@@ -77,6 +77,23 @@ final class TelegramFormTest extends TestCase
         $this->form->open('group1');
     }
 
+    public function testArchivedBranchesAreAbsentFromEntryDefaultsAndModelInput(): void
+    {
+        $this->db->executeStatement("UPDATE objects SET hidden=true WHERE id IN ('family','food','wage','t1')");
+        $this->db->executeStatement("UPDATE assets SET hidden=true WHERE id='gel'");
+        $form = new TelegramForm($this->db,$this->form->budget);
+        foreach (['account'=>'bank','category'=>'milk','source'=>'wage','tag'=>'t2','asset'=>'gel'] as $list=>$id) {
+            self::assertArrayNotHasKey($id,$form->choices()[$list]);
+        }
+        self::assertNotSame('bank',$form->defaults()['account']);
+        self::assertNotSame('gel',$form->defaults(true)['asset']);
+        $draft = ['ref'=>'milk','asset'=>'gel']+$this->form->fresh('expense');
+        self::assertSame(['account'=>'','asset'=>'','ref'=>''],array_intersect_key($form->describe($draft),
+            ['account'=>true,'asset'=>true,'ref'=>true]));
+        $this->expectException(Problem::class);
+        $form->save(['amount'=>'7','ref'=>'cafe','tags'=>['t2'],'account'=>'store','asset'=>'eur']+$form->fresh('expense'));
+    }
+
     public function testTwoDifferentAmountsInOneCurrencyNeedClarification(): void
     {
         $form = $this->form;
