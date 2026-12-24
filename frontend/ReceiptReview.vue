@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} from 'vue'
-import {accounts,api,changes,Failure,hidden,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,
+import {accounts,api,changes,Failure,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,zone,
   type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
 import {localDate} from './dateTime'
-import {description,missing,numberPattern,numberText} from './receipt'
+import {description,missing,numberPattern,numberText,price} from './receipt'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
@@ -41,6 +41,12 @@ const items=computed(()=>(data.value?.items||[]).map((item,i)=>({
 const pending=computed(()=>items.value.filter(r=>r.missing||r.ai))
 const visible=computed(()=>only.value?pending.value:items.value)
 const free=computed(()=>numberText(data.value?.total)==='0')
+const method=(code:string)=>code==='CASH'?'Наличные':code==='CARD'?'Карта':code
+const singlePayment=computed(()=>{
+  const d=data.value
+  const p=d?.payments?.[0]
+  return p&&d?.payments?.length===1&&numberText(p.amount)===numberText(d.total)?method(p.method):''
+})
 const issue=computed(()=>!row.value?.completed&&data.value&&(!data.value.asset||!data.value.currency||!data.value.total
   ||!data.value.when||(!data.value.account&&!free.value)||(foreign.value&&!data.value.debit)))
 const {data:preview,error:calculation,loading:calculating}=useData('previewReceipt',()=>{
@@ -51,6 +57,8 @@ const {data:preview,error:calculation,loading:calculating}=useData('previewRecei
   return {data:{zone,when,currency,asset,total,discount,debit,items:d.items.map(({amount,exclude})=>({amount,exclude}))}}
 },350)
 const matches=computed(()=>row.value?.op?[]:preview.value?.matches??review.value?.matches??[])
+const sameDebit=computed(()=>original.value&&preview.value&&original.value.asset===data.value?.asset
+  && original.value.minor==='-'+preview.value.debit)
 watch(()=>matches.value.map(m=>m.op).join(','),()=>different.value=false)
 function set(result:ReceiptReview){
   review.value=result
@@ -171,11 +179,11 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
     </p>
     <div v-if="newer" class="stack comparison">
       <strong>Данные в бюджете</strong>
-      <span>{{newer.receipt.data.seller}} · {{newer.receipt.data.when}} · {{hidden?'••••':newer.receipt.data.total}} {{newer.receipt.data.currency}}</span>
+      <span>{{newer.receipt.data.seller}} · {{newer.receipt.data.when}} · {{price(newer.receipt.data.total,newer.receipt.data.currency)}}</span>
       <small>{{newer.receipt.completed?'Чек уже разобран. ':''}}Твой вариант остался в форме.</small>
       <details>
         <summary>Сравнить позиции</summary>
-        <p v-for="(v,i) in newer.receipt.data.items" :key="i">{{i+1}}. {{description(v)}} · {{label(v.ref)}} · {{hidden?'••••':v.amount}}</p>
+        <p v-for="(v,i) in newer.receipt.data.items" :key="i">{{i+1}}. {{description(v)}} · {{label(v.ref)}} · {{price(v.amount,newer.receipt.data.currency)}}</p>
       </details>
       <button class="soft" @click="ask='replace'">Загрузить версию из бюджета</button>
     </div>
@@ -183,9 +191,9 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
       <div class="between headline">
         <div class="field">
           <h3>{{data.seller||'Без названия'}}</h3>
-          <small>{{label(row.buyer)}} · {{iso(data.when)}} {{data.when.slice(11,16)}} · {{data.zone}}</small>
+          <small>{{label(row.buyer)}} · {{iso(data.when)}} {{data.when.slice(11,16)}}<template v-if="zone!==data.zone"> · {{data.zone}}</template></small>
         </div>
-        <strong v-if="data.total">{{hidden?'••••':numberText(data.total)}} {{data.currency}}</strong>
+        <strong v-if="data.total">{{price(data.total,data.currency)}}</strong>
       </div>
       <div class="between wrap">
         <button v-if="row.op" class="link" type="button" @click="emit('open',row.op)">
@@ -193,7 +201,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
           <Money v-if="original" :asset="original.asset" :n="original.minor"/>
         </button>
         <small v-else>{{row.completed?'Без списания':'Деньги пока не списаны'}}</small>
-        <small v-if="data.account">{{path(data.account)}}</small>
+        <small v-if="data.account||singlePayment">{{[singlePayment,data.account&&path(data.account)].filter(Boolean).join(' · ')}}</small>
       </div>
       <div v-if="row.source||row.files.length" class="flex wrap">
         <details v-if="row.source" class="source">
@@ -215,9 +223,9 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
         <p v-if="data.ai" class="inline ai micro">
           <Icon name="sparkle" :size="17"/>Распознал ИИ. {{data.calculated?'Итог рассчитан по товарам. ':''}}{{row.completed?'':'Сверь с оригиналом.'}}
         </p>
-        <div v-if="data.payments?.length" class="flex wrap">
+        <div v-if="data.payments?.length&&!singlePayment" class="flex wrap">
           <small v-for="(payment,i) in data.payments" :key="i">
-            {{payment.method==='CASH'?'Наличные':payment.method==='CARD'?'Карта':payment.method}} · {{hidden?'••••':numberText(payment.amount)}} {{data.currency}}
+            {{method(payment.method)}} · {{price(payment.amount,data.currency)}}
           </small>
         </div>
         <p v-if="(data.payments?.length||0)>1" class="warn">Оплата с нескольких счетов. Сохрани чек и внеси платежи вручную.</p>
@@ -296,9 +304,9 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
               </span>
               <span class="field price">
                 <strong v-if="numberText(r.item.amount)==='0'">Подарок</strong>
-                <strong v-else-if="r.item.amount">{{hidden?'••••':numberText(r.item.amount)}} {{data.currency}}</strong>
-                <small v-if="r.item.quantity">{{numberText(r.item.quantity)}} {{r.item.unit}}</small>
-                <Money v-if="(foreign||Number(data.discount?.replace(',','.'))>0||row.completed)&&
+                <strong v-else-if="r.item.amount">{{price(r.item.amount,data.currency)}}</strong>
+                <small v-if="r.item.quantity&&!r.item.template?.includes('___')">{{r.item.unit?'':'× '}}{{numberText(r.item.quantity)}} {{r.item.unit}}</small>
+                <Money v-if="(foreign||Number(data.discount?.replace(',','.'))>0)&&
                     (r.item.minor||preview?.amounts[r.i])" :asset="data.asset" :n="r.item.minor||preview!.amounts[r.i]"/>
               </span>
               <Icon v-if="!row.completed" name="next" :size="16" class="muted"/>
@@ -311,11 +319,13 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
           <button type="button" v-if="!data.items.length&&data.total" class="soft" :disabled="busy" @click="single">Внести итог одной строкой</button>
         </div>
         <p v-if="calculation&&!calculating" class="warn">{{calculation}}</p>
-        <div v-if="!row.completed" class="stack review-actions">
+        <div v-if="!row.completed" class="stack review-actions" :class="{fixed:!details&&items.length}">
           <div class="between wrap">
-            <small v-if="row.op">При совпадении суммы остаток не изменится</small>
+            <small v-if="sameDebit">Деньги уже списаны. Остаток не изменится.</small>
+            <small v-else-if="row.op&&preview" class="negative">Сумма отличается от расхода</small>
+            <small v-else-if="row.op">Расход уже в журнале</small>
             <small v-else>{{free?'Без списания':'К списанию'}}</small>
-            <Money v-if="preview" :asset="data.asset" :n="preview.debit"/>
+            <Money v-if="preview&&!sameDebit" :asset="data.asset" :n="preview.debit"/>
           </div>
           <div class="flex wrap">
             <button class="soft" type="button" :disabled="busy" @click="change('draft')">Сохранить черновик</button>
@@ -357,7 +367,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
 
 <style scoped>
 .headline h3 {color:var(--ink);font-size:1.28rem;overflow-wrap:anywhere}
-.headline>strong {font-size:1.18rem;overflow-wrap:anywhere;text-align:right}
+.headline>strong {font-size:1.18rem;overflow-wrap:anywhere;text-align:right;flex:none;max-width:45%}
 .source {max-width:100%;overflow-wrap:anywhere}
 .source p {margin-top:8px;white-space:pre-wrap}
 summary {color:var(--mint-text);padding-block:7px;min-height:32px;font-weight:550}
@@ -376,16 +386,20 @@ summary {color:var(--mint-text);padding-block:7px;min-height:32px;font-weight:55
 .position.missing {border-color:var(--red);background:color-mix(in srgb,var(--red) 6%,transparent)}
 .ai {color:var(--lilac)}
 .position.suggested {border-color:var(--lilac);background:color-mix(in srgb,var(--lilac) 6%,transparent)}
-.review-actions {border-top:1px solid var(--edge);padding-top:14px;gap:12px}
-.review-actions button {flex:auto}
+.review-actions {border-top:1px solid var(--edge);padding:10px 0;gap:8px;background:var(--surface)}
+.review-actions button {flex:1 1 0;line-height:1.25;text-align:center}
+@media (min-height:640px){
+  .review-actions.fixed {position:sticky;bottom:0}
+  .receipt-review {scroll-padding-bottom:136px}
+}
 .original {width:100%;height:auto}
 @media (hover:hover){.position:not(:disabled):hover {background:var(--tint)}}
 @media (max-width:540px){
   .purchase-grid {grid-template-columns:minmax(0,1fr)}
   .position {grid-template-columns:18px minmax(0,1fr) minmax(62px,32%);gap:5px;padding:12px 5px}
   .position>.icon {display:none}
-  .headline {flex-wrap:wrap}
-  .review-actions button {flex:1 0 100%}
+  .headline {align-items:start}
+  .review-actions button {padding-inline:7px;min-height:44px}
 }
 @media (pointer:coarse){button,summary {min-height:44px}}
 </style>

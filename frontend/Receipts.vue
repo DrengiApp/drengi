@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {onActivated,onBeforeUnmount,onDeactivated,ref,watch} from 'vue'
-import {changes,hidden,iso,label,receiptCount,type ReceiptRow} from './model'
+import {changes,iso,label,receiptCount,type ReceiptRow} from './model'
+import {price} from './receipt'
 import {useData} from './useData'
 import Icon from './Icon.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
@@ -70,7 +71,7 @@ function status(row:ReceiptRow){
               <small v-else-if="row.ai&&!completed" class="inline ai"><Icon name="sparkle" :size="14"/>Распознал ИИ</small>
             </span>
             <span class="field value">
-              <strong v-if="row.total">{{hidden?'••••':row.total.replace('.',',')}} {{row.currency}}</strong>
+              <strong v-if="row.total">{{price(row.total,row.currency)}}</strong>
               <small v-else>Итог неизвестен</small>
               <small :class="{mint:row.posted}">{{status(row)}}</small>
               <small v-if="row.account">{{label(row.account)}}</small>

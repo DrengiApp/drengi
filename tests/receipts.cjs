@@ -36,6 +36,7 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
   await card.click()
   const review=dialog('Разбор чека')
   await button(review,'Добавить позицию').waitFor({timeout:15000})
+  assert.match(await review.locator('.headline').innerText(),/15,20\s*€/)
   await width('.receipt-review')
   await button(review,'Снимок 1').click()
   await button(dialog('Оригинал чека'),'Закрыть').click()
