@@ -118,6 +118,21 @@ final class TransactionImportTest extends TestCase
         self::assertGreaterThan(2,count($this->load()['rows']));
     }
 
+    public function testTagColumnPathAndShortMentionResolveToOneHiddenTag(): void
+    {
+        $this->db->executeStatement("UPDATE objects SET hidden=true WHERE id='t1'");
+        file_put_contents($this->path,<<<'CSV'
+            Дата;Сумма;Валюта;Счёт;Категория;Комментарий;Теги
+            2025-03-01 11:00;-5;EUR;Наличные;Продукты;Для [зимняя поездка];Поездка / Зимняя поездка
+            CSV);
+        $plan=$this->load();
+        self::assertSame([],$plan['newTags']);
+        self::assertSame('Для [Зимняя поездка]',$plan['rows'][0]['lines'][0]['note']);
+        self::assertSame(0,$this->load($this->apply($plan,[1]))['created']);
+        self::assertSame(['{t2}','t2','t2'],$this->db->fetchNumeric(
+            "SELECT tags,mentions->'manual'->>0,mentions->'parts'->>1 FROM entries WHERE note='Для [Зимняя поездка]'"));
+    }
+
     public function testCommentChoicesPreserveExplicitTagsAndRemapEveryMention(): void
     {
         file_put_contents($this->path,<<<'CSV'

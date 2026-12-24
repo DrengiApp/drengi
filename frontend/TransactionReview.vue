@@ -21,6 +21,18 @@ function destination(i:ImportItem){
   return i.kind==='asset'?units.value[i.target]?.code||i.path:path(i.target)||i.path
 }
 const names=computed(()=>Object.fromEntries(p.plan.items.map(i=>[i.id,destination(i)])))
+function extraTags(line:ImportLine){
+  const into=(id:string)=>items.value.get(id)!.into
+  const shown=new Set(['@skip'])
+  line.mentions?.parts.forEach((s,i)=>{if(i%2)shown.add(into(s))})
+  const extra=[]
+  for(const id of line.tags){
+    if(shown.has(into(id)))continue
+    shown.add(into(id))
+    extra.push('#'+names.value[id])
+  }
+  return extra.join(' ')
+}
 const accounts=computed(()=>p.plan.items.filter(i=>i.kind==='account').map(i=>({
   id:i.id,name:i.path,hint:i.path!==names.value[i.id]?names.value[i.id]:undefined
 })))
@@ -184,7 +196,7 @@ function close(){
               <template v-for="(l,j) in row.lines" :key="j">
                 <span v-if="l.note&&l.note!==row.lines[j-1]?.note">{{l.note}}</span>
                 <small v-if="l.tags.length&&l.tags.join()!==row.lines[j-1]?.tags.join()">
-                  {{l.tags.filter(t=>items.get(t)?.target!=='@skip'&&!l.mentions?.parts.some((s,i)=>i%2&&s===t)).map(t=>'#'+names[t]).join(' ')}}
+                  {{extraTags(l)}}
                 </small>
               </template>
             </td>

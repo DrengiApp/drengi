@@ -388,7 +388,7 @@ final class TransactionTable
         $tags = [];
         foreach (preg_split('/[,;|]/u',$r['tags']??'') as $tag) {
             $tag = trim($tag,"[] \t");
-            if ($tag!=='') $tags[]=$this->file->item('tag',$tag);
+            if ($tag!=='') $tags[]=$this->file->item('tag',$tag,['tagColumn'=>true]);
         }
         $line = $when+$money+compact('account')+$this->file->notes->imported($note,$tags,$this->file->tagMode,
             fn($name)=>$this->file->item('tag',$name));

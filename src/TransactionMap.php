@@ -29,9 +29,9 @@ final class TransactionMap
             $name = $o['kind']==='tag' ? TagNotes::key($o['name']) : TransactionFile::key($o['name']);
             $key = $o['kind'].(int)$o['debt'];
             if ($o['kind']==='tag' || ($o['parent']===null && !$o['excluded'])) $taken[$key][$name] = true;
-            if ($hidden) continue;
+            if ($hidden && $o['kind']!=='tag') continue;
             $names[$key][$name][] = (string)$id;
-            $paths[$key][TransactionFile::key($path)][] = (string)$id;
+            $paths[$key][$o['kind']==='tag' ? TagNotes::key($path) : TransactionFile::key($path)][] = (string)$id;
         }
         foreach ($assets as $id=>$a) {
             $code = strtoupper($a['code']);
@@ -58,7 +58,8 @@ final class TransactionMap
             if ($item['is_default']??false) {
                 $matches = [DefaultArticles::id($db,$kind)];
             } elseif ($kind==='tag') {
-                $matches = $names[$key][$name]??[];
+                // Table exports include the complete path in the separate tags column.
+                $matches = $names[$key][$name]??(!empty($item['tagColumn']) ? ($paths[$key][$name]??[]) : []);
             } elseif ($isAsset) {
                 $byCode = $codes[$code]??[];
                 $byName = $names['asset'][$name]??[];
