@@ -7,6 +7,7 @@ namespace Drengi;
 final class TelegramScreen
 {
     private const PAGE = 8;
+    private const ICONS = ['expense'=>'💸','income'=>'💰','transfer'=>'🔁','exchange'=>'💱'];
     private const MONTHS = [1=>'января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
     private const CITIES = [
         'Europe/Belgrade'=>'Белград','Europe/Berlin'=>'Берлин','Asia/Jerusalem'=>'Иерусалим','Europe/London'=>'Лондон',
@@ -29,7 +30,7 @@ final class TelegramScreen
 
     public static function heard(string $text): string
     {
-        return 'Распознано · «'.self::clean($text,300).'»';
+        return '🎙 Распознано: «'.self::clean($text,300).'»';
     }
 
     public static function welcome(string $name): string
@@ -41,7 +42,14 @@ final class TelegramScreen
             'Затем отправь мне /start.';
     }
 
-    public static function render(array &$state, string $text, array $rows): array
+    // Telegram counts entity offsets and lengths in UTF-16 code units, including for emoji.
+    private static function entity(string $type, string $before, string $value): array
+    {
+        $units = static fn($s)=>intdiv(strlen(mb_convert_encoding($s,'UTF-16LE','UTF-8')),2);
+        return ['type'=>$type,'offset'=>$units($before),'length'=>$units($value)];
+    }
+
+    public static function render(array &$state, string $text, array $rows, array $entities=[]): array
     {
         $state['keys'] = $keyboard = [];
         foreach ($rows as $row) {
@@ -49,17 +57,27 @@ final class TelegramScreen
             foreach ($row as $action) {
                 $label = array_shift($action);
                 $key = bin2hex(random_bytes(10));
+                $button = ['text'=>self::clean($label,60) ?: '…','callback_data'=>$key];
+                if (isset($action['style'])) {
+                    $button['style'] = $action['style'];
+                    unset($action['style']);
+                }
                 $state['keys'][$key] = $action;
-                $buttons[] = ['text'=>self::clean($label,60) ?: '…','callback_data'=>$key];
+                $buttons[] = $button;
             }
             $keyboard[] = $buttons;
         }
-        return ['text'=>$text,'reply_markup'=>['inline_keyboard'=>$keyboard]];
+        return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>$keyboard]];
     }
 
     private static function title(array $b): string
     {
-        return self::clean($b['name']).' · '.self::clean($b['profile']);
+        return self::clean($b['name']).', '.self::clean($b['profile']);
+    }
+
+    private static function kind(string $kind): string
+    {
+        return self::ICONS[$kind].' '.TelegramForm::KINDS[$kind];
     }
 
     public static function home(TelegramForm $form, bool $ai): array
@@ -68,14 +86,15 @@ final class TelegramScreen
         $defaults = $form->defaults();
         $choices = $form->choices();
         $account = self::clean($choices['account'][$defaults['account']]??'Выбери счёт');
-        $asset = self::clean($choices['asset'][$defaults['asset']]??'Выбери валюту');
-        $text = "Бюджет · ".self::clean($b['name'])."\nУчастник · ".self::clean($b['profile'])."\n\n$account · $asset\n".
+        $asset = self::clean($form->assetName($defaults['asset']));
+        $title = 'Бюджет: '.self::title($b);
+        $text = "$title\n\n💳 Счёт: $account\n🪙 Валюта: $asset\n\n".
             ($ai ? 'Выбери операцию или опиши её текстом или голосом.' : 'Выбери операцию.');
         return [$text,[
-            [['Расход','create','expense'],['Доход','create','income']],
-            [['Перевод','create','transfer'],['Обмен','create','exchange']],
-            [['Сменить бюджет','books','switch'],['Настройки','settings']],
-        ]];
+            [[self::kind('expense'),'create','expense','style'=>'success'],[self::kind('income'),'create','income']],
+            [[self::kind('transfer'),'create','transfer'],[self::kind('exchange'),'create','exchange']],
+            [['💼 Сменить бюджет','books','switch'],['⚙️ Настройки','settings']],
+        ],[self::entity('bold','',$title)]];
     }
 
     public static function settings(TelegramForm $form, array $books): array
@@ -83,15 +102,16 @@ final class TelegramScreen
         $defaults = $form->defaults();
         $choices = $form->choices();
         $main = array_find($books,static fn($b)=>$b['favorite'] && !$b['excluded']);
-        $text = "Настройки Telegram\nОсновной бюджет · ".($main ? self::title($main) : 'автоматически').
-            "\n\n".self::title($form->budget)."\nЗначения по умолчанию для чата";
+        $title = 'Настройки';
+        $text = "$title\n\n⭐ Основной бюджет: ".($main ? self::title($main) : 'автоматически').
+            "\n💼 Текущий бюджет: ".self::title($form->budget)."\n\nПо умолчанию в этом бюджете";
         return [$text,[
-            [['Счёт: '.($choices['account'][$defaults['account']]??'выбрать'),'choose','defaultAccount']],
-            [['Валюта: '.($choices['asset'][$defaults['asset']]??'выбрать'),'choose','defaultAsset']],
-            [['Основной бюджет','books','main']],
-            [['Скрыть или вернуть бюджет','books','hide']],
-            [['Главное меню','home']],
-        ]];
+            [['💳 Счёт: '.self::clean($choices['account'][$defaults['account']]??'выбрать',48),'choose','defaultAccount']],
+            [['🪙 Валюта: '.$form->assetName($defaults['asset']),'choose','defaultAsset']],
+            [['⭐ Основной бюджет','books','main']],
+            [['👁 Скрыть или вернуть бюджет','books','hide']],
+            [['← Главное меню','home']],
+        ],[self::entity('bold','',$title)]];
     }
 
     private static function page(array $rows, int $page, array $action): array
@@ -101,8 +121,8 @@ final class TelegramScreen
         $visible = array_slice($rows,$page*self::PAGE,self::PAGE);
         if ($total>1) {
             $nav = [];
-            if ($page>0) $nav[] = ['‹ Назад',...$action,$page-1];
-            if ($page+1<$total) $nav[] = ['Ещё ›',...$action,$page+1];
+            if ($page>0) $nav[] = ['← Ранее',...$action,$page-1];
+            if ($page+1<$total) $nav[] = ['Ещё →',...$action,$page+1];
             $visible[] = $nav;
         }
         return $visible;
@@ -118,19 +138,21 @@ final class TelegramScreen
         $rows = [];
         foreach ($books as $id=>$b) {
             if ($mode!=='hide' && $b['excluded']) continue;
-            $mark = $mode==='hide' ? ($b['excluded'] ? 'Вернуть · ' : 'Скрыть · ') :
-                (($mode==='main' ? $b['favorite'] : $id===$active) ? '✓ ' : '');
-            $rows[] = [[$mark.self::title($b),'book',$mode,$id,$b['permission'],$page]];
+            $mark = $mode==='hide' ? ($b['excluded'] ? '👁 Вернуть: ' : '🙈 Скрыть: ') :
+                (($mode==='main' ? $b['favorite'] : $id===$active) ? '✅ ' : '💼 ');
+            $rows[] = [[$mark.self::clean(self::title($b),45),'book',$mode,$id,$b['permission'],$page]];
         }
         $rows = self::page($rows,$page,['books',$mode]);
-        if ($active) $rows[] = [['Назад',$mode==='switch'?'home':'settings']];
-        else $text = "Все бюджеты скрыты.\n".$text;
-        return [$text,$rows];
+        if ($active) $rows[] = [[$mode==='switch'?'← Главное меню':'← Назад',$mode==='switch'?'home':'settings']];
+        $title = !$active ? 'Все бюджеты скрыты' : match ($mode) {
+            'switch'=>'Сменить бюджет','main'=>'Основной бюджет','hide'=>'Бюджеты в чате',
+        };
+        return [$title."\n\n".$text,$rows,[self::entity('bold','',$title)]];
     }
 
     private static function amount(TelegramForm $form, string $raw, string $asset): string
     {
-        if ($raw==='') return 'не указана';
+        if ($raw==='') return '—';
         try {
             return $form->amount($raw,$asset);
         } catch (Problem) {
@@ -149,38 +171,58 @@ final class TelegramScreen
         return $date->format('H:i j').' '.self::MONTHS[(int)$date->format('n')].$year.', '.$city.$fold;
     }
 
-    private static function summary(TelegramForm $form, array $d): string
+    private static function money(TelegramForm $form, string $raw, string $asset): string
+    {
+        $amount = self::amount($form,$raw,$asset);
+        return $asset==='' ? $amount : $amount.($raw===''?' ':"\u{a0}").self::clean($form->assetName($asset));
+    }
+
+    private static function summary(TelegramForm $form, array $d, string $lead=''): array
     {
         $f = $form->describe($d);
         $kind = $d['kind'];
-        $sum = self::amount($form,$d['amount'],$d['asset']);
-        $rows = [self::title($form->budget),TelegramForm::KINDS[$kind].' · '.$sum.' '.self::clean($f['asset'] ?: '—'),
-            ($kind==='transfer' ? 'Откуда' : 'Счёт').' · '.self::clean($f['account'] ?: '—')];
+        $rows = $entities = [];
+        if ($lead!=='') {
+            $rows[] = $lead."\n";
+            $entities[] = self::entity('bold','',explode("\n",$lead,2)[0]);
+        }
+        $rows[] = '💼 '.self::title($form->budget);
+        $rows[] = self::kind($kind).': '.self::money($form,$d['amount'],$d['asset']);
+        $rows[] = ($kind==='transfer' ? '📤 Откуда' : '💳 Счёт').': '.self::clean($f['account'] ?: '—');
         if (TelegramForm::paired($d)) {
-            if ($kind==='transfer') $rows[] = 'Куда · '.self::clean($f['toAccount'] ?: '—');
-            if ($d['toAsset']!==null) $rows[] = 'Зачислить · '.self::amount($form,$d['received'],$d['toAsset']).' '.self::clean($f['toAsset'] ?: '—');
+            if ($kind==='transfer') $rows[] = '📥 Куда: '.self::clean($f['toAccount'] ?: '—');
+            if ($d['toAsset']!==null) $rows[] = '💵 Зачислить: '.self::money($form,$d['received'],$d['toAsset']);
             if ($d['fee']!=='') {
-                $rows[] = 'Комиссия · '.self::amount($form,$d['fee'],$d['feeAsset']??$d['asset']).' '.self::clean($f['feeAsset']).
-                    ' · '.self::clean($f['feeAccount']).' · '.self::clean($f['feeRef'] ?: '—');
-                if ($d['feeNote']!=='') $rows[] = 'К комиссии · '.self::clean($d['feeNote'],300);
+                $rows[] = '🧾 Комиссия: '.self::money($form,$d['fee'],$d['feeAsset']??$d['asset']);
+                $rows[] = '💳 Счёт комиссии: '.self::clean($f['feeAccount'] ?: '—');
+                $rows[] = '📂 Категория комиссии: '.self::clean($f['feeRef'] ?: '—');
             }
         } else {
-            $rows[] = ($kind==='income'?'Источник':'Категория').' · '.self::clean($f['ref'] ?: '—');
+            $rows[] = ($kind==='income'?'📥 Источник':'📂 Категория').': '.self::clean($f['ref'] ?: '—');
         }
-        if ($d['note']!=='') $rows[] = 'Примечание · '.self::clean($d['note'],500);
         if ($d['tags']) {
             $tags = $form->choices()['tag'];
-            $rows[] = 'Теги · '.self::clean(implode(', ',array_map(static fn($id)=>$tags[$id]??'архив',$d['tags'])),250);
+            $rows[] = '🏷️ Теги: '.self::clean(implode(', ',array_map(static fn($id)=>$tags[$id]??'архив',$d['tags'])),250);
         }
         $rows[] = '🕒 Время: '.self::time($form,$d);
-        if ($d['recent']??false) $rows[] = 'Валюта взята из последней операции в чате за час.';
-        return implode("\n",$rows);
+        $text = implode("\n",$rows);
+        foreach (['note'=>'Примечание','feeNote'=>'Примечание к комиссии'] as $field=>$label) {
+            if ($field==='feeNote' && $d['fee']==='') continue;
+            $note = self::clean($d[$field],$field==='note'?500:300);
+            if ($note==='') continue;
+            $text .= "\n📝 $label: ";
+            $entities[] = self::entity('italic',$text,$note);
+            $text .= $note;
+        }
+        if ($d['recent']??false) $text .= "\n\nВалюта взята из последней операции в чате за час.";
+        return [$text,$entities];
     }
 
     public static function posted(TelegramForm $form, array $d): array
     {
-        return ['text'=>"✓ Записано\n".self::summary($form,$d),'reply_markup'=>['inline_keyboard'=>[
-            [['text'=>'Редактировать','callback_data'=>'edit'],['text'=>'Новая операция','callback_data'=>'new']],
+        [$text,$entities] = self::summary($form,$d,'✅ Записано');
+        return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>[
+            [['text'=>'✏️ Редактировать','callback_data'=>'edit'],['text'=>'➕ Новая операция','callback_data'=>'new']],
         ]]];
     }
 
@@ -188,50 +230,53 @@ final class TelegramScreen
     {
         $f = $form->describe($d);
         $kind = $d['kind'];
-        $text = ($lead!=='' ? $lead."\n\n" : '').self::summary($form,$d);
-        $account = self::clean($f['account'] ?: 'выбрать',34);
+        [$text,$entities] = self::summary($form,$d,$lead);
+        $account = self::clean($f['account'] ?: 'выбрать',44);
         $rows = [
-            [[($kind==='transfer'?'Откуда':'Счёт').': '.$account,'choose','account']],
-            [['Сумма: '.self::amount($form,$d['amount'],$d['asset']),'input','amount'],['Валюта: '.($f['asset'] ?: '—'),'choose','asset']],
+            [[($kind==='transfer'?'📤 Откуда':'💳 Счёт').': '.$account,'choose','account']],
+            [[self::ICONS[$kind].' Сумма: '.self::amount($form,$d['amount'],$d['asset']),'input','amount'],
+                ['🪙 Валюта: '.$form->assetName($d['asset']),'choose','asset']],
         ];
         if (TelegramForm::paired($d)) {
-            if ($kind==='transfer') $rows[] = [['Куда: '.($f['toAccount'] ?: 'выбрать'),'choose','toAccount']];
-            $row = [['Получить: '.($f['toAsset'] ?: 'валюта'),'choose','toAsset']];
-            if ($d['toAsset']!==null) $row[] = ['Сумма: '.self::amount($form,$d['received'],$d['toAsset']),'input','received'];
+            if ($kind==='transfer') $rows[] = [['📥 Куда: '.self::clean($f['toAccount'] ?: 'выбрать',44),'choose','toAccount']];
+            $row = [['💵 Получить: '.$form->assetName($d['toAsset']??$d['asset']),'choose','toAsset']];
+            if ($d['toAsset']!==null) $row[] = ['💵 Сумма: '.self::amount($form,$d['received'],$d['toAsset']),'input','received'];
             $rows[] = $row;
-            $rows[] = [['Комиссия: '.($d['fee']!=='' ? $d['fee'] : 'нет'),'input','fee']];
+            $rows[] = [['🧾 Комиссия: '.($d['fee']!=='' ? $d['fee'] : 'нет'),'input','fee']];
             if ($d['fee']!=='') {
-                $rows[] = [['Счёт: '.$f['feeAccount'],'choose','feeAccount'],['Валюта: '.$f['feeAsset'],'choose','feeAsset']];
-                $rows[] = [['Категория комиссии: '.($f['feeRef'] ?: 'выбрать'),'choose','feeRef']];
+                $rows[] = [['💳 Счёт: '.self::clean($f['feeAccount'],36),'choose','feeAccount'],
+                    ['🪙 Валюта: '.$form->assetName($d['feeAsset']??$d['asset']),'choose','feeAsset']];
+                $rows[] = [['📂 Категория комиссии: '.self::clean($f['feeRef'] ?: 'выбрать',34),'choose','feeRef']];
             }
         } else {
-            $rows[] = [[($kind==='income'?'Источник':'Категория').': '.($f['ref'] ?: 'выбрать'),'choose','ref']];
+            $rows[] = [[($kind==='income'?'📥 Источник':'📂 Категория').': '.self::clean($f['ref'] ?: 'выбрать',40),'choose','ref']];
         }
-        $rows[] = [['Примечание'.($d['note']!==''?' ✓':''),'input','note'],['Теги: '.count($d['tags']),'choose','tags']];
         $rows[] = [['🕒 Дата: '.self::time($form,$d),'input','when']];
+        $rows[] = [['📝 Примечание'.($d['note']!==''?' ✅':''),'input','note'],['🏷️ Теги: '.count($d['tags']),'choose','tags']];
         try {
             $form->validate($d);
-            $rows[] = [['Применить','apply']];
+            $rows[] = [['✅ Применить','apply','style'=>'success']];
             $text .= "\n\nВсё верно?";
         } catch (Problem $e) {
             $text .= "\n\n".$e->getMessage();
             if (isset($e->fields['offsets'])) {
                 $buttons = [];
-                foreach ($e->fields['offsets'] as $i=>$offset) $buttons[] = ['UTC'.$offset,'fold',$i];
+                foreach ($e->fields['offsets'] as $i=>$offset) $buttons[] = ['🕒 UTC'.$offset,'fold',$i];
                 $rows[] = $buttons;
             }
-            if (($e->fields['code']??null)==='version_conflict') $rows[] = [['Загрузить с сайта','reload']];
+            if (($e->fields['code']??null)==='version_conflict') $rows[] = [['🔄 Загрузить с сайта','reload']];
         }
-        $rows[] = [['Отменить','cancel']];
-        return [$text,$rows];
+        $rows[] = [['❌ Отменить','cancel','style'=>'danger']];
+        return [$text,$rows,$entities];
     }
 
     public static function confirmCancel(TelegramForm $form, array $d): array
     {
         $warning = isset($d['op']) ? 'Правки пропадут. Сама операция останется.' : 'Черновик будет удалён.';
-        return ["Уверен?\n\n".$warning."\n\n".self::summary($form,$d),[
-            [['← Вернуться','form'],['Да, отменить','discard']],
-        ]];
+        [$text,$entities] = self::summary($form,$d,"Уверен?\n\n".$warning);
+        return [$text,[
+            [['← Вернуться','form'],['Да, отменить','discard','style'=>'danger']],
+        ],$entities];
     }
 
     public static function picker(TelegramForm $form, ?array $d, string $field, int $page): array
@@ -240,16 +285,19 @@ final class TelegramScreen
         $d ??= $form->defaults();
         $items = $form->choices();
         [$title,$options] = match ($field) {
-            'defaultAccount','account','feeAccount'=>['Выбери счёт',$items['account']],
-            'defaultAsset','asset'=>['Выбери валюту',$form->allowed($d['account'])],
-            'toAccount'=>['Куда перевести?',array_diff_key($items['account'],[$d['account']=>true])],
-            'toAsset'=>['Валюта зачисления',$form->allowed($d['kind']==='exchange' ? $d['account'] : $d['toAccount'])],
-            'feeAsset'=>['Валюта комиссии',$form->allowed($d['feeAccount']??$d['account'])],
-            'ref'=>$d['kind']==='income' ? ['Выбери источник',$items['source']] : ['Выбери категорию',$items['category']],
-            'feeRef'=>['Категория комиссии',$items['category']],
-            'tags'=>['Выбери теги',$items['tag']],
+            'defaultAccount','account','feeAccount'=>['💳 Выбери счёт',$items['account']],
+            'defaultAsset','asset'=>['🪙 Выбери валюту',$form->allowed($d['account'])],
+            'toAccount'=>['📥 Куда перевести?',array_diff_key($items['account'],[$d['account']=>true])],
+            'toAsset'=>['💵 Валюта зачисления',$form->allowed($d['kind']==='exchange' ? $d['account'] : $d['toAccount'])],
+            'feeAsset'=>['🪙 Валюта комиссии',$form->allowed($d['feeAccount']??$d['account'])],
+            'ref'=>$d['kind']==='income' ? ['📥 Выбери источник',$items['source']] : ['📂 Выбери категорию',$items['category']],
+            'feeRef'=>['📂 Категория комиссии',$items['category']],
+            'tags'=>['🏷️ Выбери теги',$items['tag']],
         };
         if ($field==='toAsset' && $d['kind']==='exchange') unset($options[$d['asset']]);
+        if (in_array($field,['asset','defaultAsset','toAsset','feeAsset'],true)) {
+            foreach ($options as $id=>$name) $options[$id] = $form->assetName((string)$id);
+        }
         $rows = [];
         foreach ($options as $id=>$name) {
             $id = (string)$id;
@@ -257,21 +305,26 @@ final class TelegramScreen
                 'defaultAccount'=>$d['account'],'defaultAsset'=>$d['asset'],'toAsset','feeAsset'=>$d[$field]??$d['asset'],
                 'feeAccount'=>$d[$field]??$d['account'],default=>$d[$field],
             };
-            $rows[] = [[($on?'✓ ':'').self::clean($name,50),'pick',$field,$id,$page]];
+            $rows[] = [[($on?'✅ ':'').self::clean($name,50),'pick',$field,$id,$page]];
         }
-        if (!$rows) $title .= "\nНет доступных вариантов. Проверь справочники на сайте.";
+        $text = $title."\n\n💼 ".self::title($form->budget);
+        if (!$rows) $text .= "\nНет доступных вариантов. Проверь справочники на сайте.";
         $rows = self::page($rows,$page,['choose',$field]);
-        $rows[] = [[$field==='tags'?'Готово':'Назад',$default?'settings':'form']];
-        return [self::title($form->budget)."\n".$title,$rows];
+        $rows[] = [$field==='tags' ? ['Готово →','form','style'=>'success'] : ['← Назад',$default?'settings':'form']];
+        return [$text,$rows,[self::entity('bold','',$title)]];
     }
 
     public static function prompt(TelegramForm $form, array $d, string $field, string $error=''): array
     {
         $rows = [];
-        if (in_array($field,['fee','note'],true) && $d[$field]!=='') $rows[] = [['Убрать','clear',$field]];
+        if (in_array($field,['fee','note'],true) && $d[$field]!=='') $rows[] = [['🗑 Убрать','clear',$field,'style'=>'danger']];
         if ($field==='when' && $d['when']!==null) $rows[] = [['🕒 Сейчас','now']];
-        $rows[] = [['Назад','form']];
-        $text = self::summary($form,$d)."\n\n".self::INPUTS[$field];
-        return [$error==='' ? $text : $text."\n".$error,$rows];
+        $rows[] = [['← Назад','form']];
+        [$text,$entities] = self::summary($form,$d);
+        $icon = match ($field) {
+            'amount'=>self::ICONS[$d['kind']],'received'=>'💵','fee'=>'🧾','when'=>'🕒','note'=>'📝',
+        };
+        $text .= "\n\n".$icon.' '.self::INPUTS[$field];
+        return [$error==='' ? $text : $text."\n".$error,$rows,$entities];
     }
 }

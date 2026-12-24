@@ -10,7 +10,7 @@ if (!$token) exit("Set OPENAI_API_KEY for this optional live check.\n");
 $model = $argv[1]??AiClient::DEFAULTS['model'];
 $client = new AiClient(compact('token','model')+AiClient::DEFAULTS);
 $choices = [
-    'account'=>['cash'=>'Мои счета › Нал Ира','card'=>'Мои счета › Revolut Ira','bank'=>'Банк · Карта','save'=>'Банк · Копилка'],
+    'account'=>['cash'=>'Мои счета / Нал Ира','card'=>'Мои счета / Revolut Ira','bank'=>'Банк · Карта','save'=>'Банк · Копилка'],
     'asset'=>['eur'=>'€ EUR евро','gel'=>'лари GEL','usd'=>'$ USD','rub'=>'₽ RUB','btc'=>'BTC'],
     'category'=>['food'=>'Продукты','cafe'=>'Кафе и рестораны','fun'=>'Баловство',
         'bus'=>'Транспорт','fee'=>'Комиссии','health'=>'Аптека','home'=>'Жильё и коммунальные услуги'],
@@ -48,9 +48,9 @@ $cases = [
 // A second catalog forces the parser to distinguish similar cards and ambiguous requests.
 $firstCount = count($cases);
 $extended = $choices;
-$extended['account']['bank'] = 'Банк › Карта для покупок';
-$extended['account']['wage'] = 'Банк › Карта для зарплаты';
-$extended['account']['dollar'] = 'Другой банк › Валютная карта';
+$extended['account']['bank'] = 'Банк / Карта для покупок';
+$extended['account']['wage'] = 'Банк / Карта для зарплаты';
+$extended['account']['dollar'] = 'Другой банк / Валютная карта';
 $extended['category']['presents'] = 'Подарки близким';
 $extended['category']['travel'] = 'Путешествия';
 $transfer = ['kind'=>'transfer','amount'=>'100','asset'=>'EUR','account'=>$extended['account']['card'],

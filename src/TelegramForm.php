@@ -32,15 +32,17 @@ final class TelegramForm
             while ($parent!==null && isset($items[$parent])) {
                 if ($items[$parent]['hidden'] || isset($seen[$parent])) continue 2;
                 $seen[$parent] = true;
-                $name = $items[$parent]['name'].' › '.$name;
+                $name = $items[$parent]['name'].' / '.$name;
                 $parent = $items[$parent]['parent'];
             }
             $this->choices[$item['kind']][$id] = $name;
             if ($item['kind']==='account') $this->accounts[$id] = $item+['allowed'=>json_decode($item['rules'],true)];
         }
         $this->assets = $db->fetchAllAssociativeIndexed('SELECT id,name,code,scale,crypto FROM assets WHERE NOT hidden ORDER BY main DESC,position,id');
+        $names = array_count_values(array_column($this->assets,'name'));
         foreach ($this->assets as $id=>$asset) {
             $this->choices['asset'][$id] = $asset['name'].($asset['name']===$asset['code'] ? '' : ' · '.$asset['code']);
+            if ($names[$asset['name']]>1) $this->assets[$id]['name'] .= ' ('.$asset['code'].')';
         }
     }
 
@@ -75,6 +77,11 @@ final class TelegramForm
     public function choices(): array
     {
         return $this->choices;
+    }
+
+    public function assetName(string $id): string
+    {
+        return $this->assets[$id]['name']??'—';
     }
 
     public function fresh(string $kind, bool $recent=false): array

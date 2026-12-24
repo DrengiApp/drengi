@@ -125,17 +125,17 @@ final class TelegramDialogTest extends TestCase
         self::assertStringContainsString('Другой участник',$this->messages[$menu]['text']);
         $this->tap($menu,'Настройки');
         $this->tap($menu,'Валюта:');
-        $this->tap($menu,'GEL');
+        $this->tap($menu,'лари');
         $first = $this->send(['voice'=>['file_id'=>'demo']]);
-        self::assertStringContainsString('Распознано · «20 замороженное»',$this->messages[$first]['text']);
+        self::assertStringContainsString('Распознано: «20 замороженное»',$this->messages[$first]['text']);
         self::assertStringNotContainsString('замороженное',json_encode($this->chat->dialog(),JSON_UNESCAPED_UNICODE));
-        self::assertStringContainsString('20 лари',$this->messages[$first]['text']);
-        self::assertStringContainsString('Примечание · Мороженое',$this->messages[$first]['text']);
+        self::assertStringContainsString('20 лари',$this->messages[$first]['text']);
+        self::assertStringContainsString('Примечание: Мороженое',$this->messages[$first]['text']);
         $apply = $this->key($first,'Применить');
         $second = $this->send('не, это евро с карты');
         self::assertNotSame($first,$second);
         self::assertSame([],$this->messages[$first]['reply_markup']['inline_keyboard']);
-        self::assertStringContainsString('Распознано · «20 замороженное»',$this->messages[$first]['text']);
+        self::assertStringContainsString('Распознано: «20 замороженное»',$this->messages[$first]['text']);
         self::assertStringNotContainsString('Распознано',$this->messages[$second]['text']);
         self::assertStringContainsString('Основная карта',$this->messages[$second]['text']);
         self::assertStringContainsString('Мороженое',$this->messages[$second]['text']);
@@ -167,7 +167,14 @@ final class TelegramDialogTest extends TestCase
     public function testCancelCanBeUndoneAndRetiresEarlierButtons(): void
     {
         $id = $this->send('20 замороженное');
+        foreach (['Теги:','Поездка','Готово →','Дата:'] as $label) $this->tap($id,$label);
+        $this->send('10:00');
+        self::assertStringContainsString('🕒 Время: 10:00',$this->messages[$id]['text']);
+        $this->tap($id,'Дата:');
+        $this->tap($id,'Сейчас');
+        self::assertStringContainsString('🕒 Время: сейчас',$this->messages[$id]['text']);
         $draft = $this->chat->dialog()['draft'];
+        self::assertSame(['t1'],$draft['tags']);
         $apply = $this->key($id,'Применить');
         $this->tap($id,'Отменить');
         self::assertStringContainsString('Уверен?',$this->messages[$id]['text']);
@@ -197,7 +204,7 @@ final class TelegramDialogTest extends TestCase
         $this->send('2,50*4');
         $this->tap($id,'Примечание');
         $this->send('как написано');
-        self::assertStringContainsString('Примечание · как написано',$this->messages[$id]['text']);
+        self::assertStringContainsString('Примечание: как написано',$this->messages[$id]['text']);
         $apply = $this->key($id,'Применить');
         $this->send($apply);
         $this->send($apply);
@@ -236,7 +243,7 @@ final class TelegramDialogTest extends TestCase
     public function testCentsDoNotAutomaticallyChangeAnExpenseInLari(): void
     {
         $id = $this->send('/start');
-        foreach (['Настройки','Валюта:','GEL'] as $label) $this->tap($id,$label);
+        foreach (['Настройки','Валюта:','лари'] as $label) $this->tap($id,$label);
         $posted = $this->send('20 замороженное');
         $this->tap($posted,'Применить');
         $record = $this->chat->receipt($posted);
@@ -278,10 +285,10 @@ final class TelegramDialogTest extends TestCase
         foreach (['Настройки','Основной бюджет','Личный бюджет'] as $label) $this->tap($id,$label);
         $id = $this->send('/start');
         self::assertStringContainsString('Личный бюджет',$this->messages[$id]['text']);
-        foreach (['Настройки','Скрыть или вернуть','Скрыть · Личный'] as $label) $this->tap($id,$label);
+        foreach (['Настройки','Скрыть или вернуть','Скрыть: Личный'] as $label) $this->tap($id,$label);
         $id = $this->send('/start');
         self::assertStringContainsString('Другая книга',$this->messages[$id]['text']);
-        foreach (['Настройки','Скрыть или вернуть','Вернуть · Личный','Назад','Главное меню','Сменить бюджет','Личный бюджет'] as $label) {
+        foreach (['Настройки','Скрыть или вернуть','Вернуть: Личный','Назад','Главное меню','Сменить бюджет','Личный бюджет'] as $label) {
             $this->tap($id,$label);
         }
         $this->send('20 замороженное',null,fn()=>$this->consent('personal',false));

@@ -39,7 +39,7 @@ final class TelegramFormTest extends TestCase
         self::assertArrayNotHasKey('oldfee',$form->choices()['category']);
         $revised = $form->revise($first,['account'=>'cash','asset'=>'eur']);
         self::assertSame('Мороженое',$form->describe($revised)['note']);
-        self::assertSame('Мои счета › Наличные',$form->describe($revised)['account']);
+        self::assertSame('Мои счета / Наличные',$form->describe($revised)['account']);
         $cases = [
             [$revised,['-2000']],
             [['amount'=>'2*3,50+1','ref'=>'wage','tags'=>['t1']]+$form->fresh('income'),['800']],
@@ -83,7 +83,7 @@ final class TelegramFormTest extends TestCase
         $d = $form->revise(null,['kind'=>'transfer','asset'=>'eur','amount'=>'100','received'=>'95','toAccount'=>'cash']);
         $state = [];
         $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$d));
-        self::assertStringContainsString('Зачислить · 95',$screen['text']);
+        self::assertStringContainsString('Зачислить: 95',$screen['text']);
         self::assertStringContainsString('должны совпадать',$screen['text']);
         self::assertNotContains(['apply'],$state['keys']);
         $same = $form->revise($d,['received'=>'100']);
@@ -93,6 +93,46 @@ final class TelegramFormTest extends TestCase
         $form->validate($revised);
         $this->expectException(Problem::class);
         $form->revise(null,['kind'=>'expense','asset'=>'eur','amount'=>'100','fee'=>'5']);
+    }
+
+    public function testScreenLabelsStylesAndUtf16Entities(): void
+    {
+        $form = $this->form;
+        $state = [];
+        $buttons = static fn($screen)=>array_merge(...$screen['reply_markup']['inline_keyboard']);
+        $styles = static fn($screen)=>array_column($buttons($screen),'style','text');
+        $home = TelegramScreen::render($state,...TelegramScreen::home($form,true));
+        self::assertStringStartsWith("Бюджет: Семья, Автор\n\n💳 Счёт: Мои счета / Основная карта\n🪙 Валюта: €\n",$home['text']);
+        self::assertSame(['💸 Расход','💰 Доход','🔁 Перевод','💱 Обмен','💼 Сменить бюджет','⚙️ Настройки'],
+            array_column($buttons($home),'text'));
+        self::assertSame(['💸 Расход'=>'success'],$styles($home));
+        self::assertContains(['create','expense'],$state['keys']);
+        $settings = TelegramScreen::render($state,...TelegramScreen::settings($form,[]));
+        self::assertStringStartsWith("Настройки\n\n",$settings['text']);
+        self::assertSame([['type'=>'bold','offset'=>0,'length'=>mb_strlen('Настройки')]],$settings['entities']);
+        self::assertContains('← Главное меню',array_column($buttons($settings),'text'));
+
+        $draft = $form->fresh('expense');
+        $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$draft));
+        self::assertStringStartsWith("💼 Семья, Автор\n💸 Расход: — €\n💳 Счёт: Мои счета / Основная карта\n📂 Категория: —\n🕒 Время: сейчас",$screen['text']);
+        self::assertContains('🕒 Дата: сейчас',array_column($buttons($screen),'text'));
+        self::assertSame(['❌ Отменить'=>'danger'],$styles($screen));
+        $note = 'Торт 🍰 <i> & чай';
+        $draft = $form->revise($draft,['ref'=>'milk','amount'=>'3','tags'=>['t1'],'note'=>$note]);
+        $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$draft,"Проверь\n🎙 Распознано: «🍰»"));
+        self::assertSame(['✅ Применить'=>'success','❌ Отменить'=>'danger'],$styles($screen));
+        $saved = $form->open($form->save($draft)['op']);
+        foreach ([$screen,TelegramScreen::posted($form,$saved)] as $message) {
+            self::assertStringContainsString("📂 Категория: Продукты / Молоко\n🏷️ Теги: Поездка\n🕒 Время:",$message['text']);
+            self::assertStringContainsString("\n📝 Примечание: ".$note,$message['text']);
+            self::assertStringNotContainsString('EUR',$message['text']);
+            $italic = array_find($message['entities'],static fn($e)=>$e['type']==='italic');
+            $utf16 = mb_convert_encoding($message['text'],'UTF-16LE','UTF-8');
+            self::assertSame(mb_convert_encoding($note,'UTF-16LE','UTF-8'),substr($utf16,2*$italic['offset'],2*$italic['length']));
+        }
+        $tags = TelegramScreen::render($state,...TelegramScreen::picker($form,$draft,'tags',0));
+        self::assertContains('✅ Поездка',array_column($buttons($tags),'text'));
+        self::assertSame(['Готово →'=>'success'],$styles($tags));
     }
 
     public function testLiveTimeUntilPostingAndExplicitLocalTime(): void
