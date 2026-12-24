@@ -41,6 +41,8 @@ $cases = [
     ['С карты банка ушло 100 евро на Револют, пришло 110 долларов',['kind'=>'transfer','amount'=>'100','asset'=>'eur','account'=>'bank','toAccount'=>'card','received'=>'110','toAsset'=>'usd']],
     ['Ой, было вчера в половине восьмого вечера',['when'=>'2026-12-23 19:30:00','amount'=>null,'note'=>null],$draft],
     ['Всё правильно. Запиши!',null,$draft],
+    ['Снял с Революта 40 € наличными',['kind'=>'transfer','amount'=>'40','asset'=>'eur','account'=>'card','toAccount'=>'cash']],
+    ['На Revolut через банкомат положил 40 евро наличными',['kind'=>'transfer','amount'=>'40','asset'=>'eur','account'=>'cash','toAccount'=>'card']],
 ];
 
 // A second catalog forces the parser to distinguish similar cards and ambiguous requests.
