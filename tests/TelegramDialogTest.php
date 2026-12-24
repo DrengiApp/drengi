@@ -1,0 +1,216 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{Accounts,AiSettings,Budgets,Database,Editor,Reports,TelegramAccess,TelegramChat,TelegramDialog,TelegramSettings};
+use PHPUnit\Framework\TestCase;
+
+final class TelegramDialogTest extends TestCase
+{
+    private Connection $db;
+    private AiSettings $ai;
+    private TelegramChat $chat;
+    private array $messages = [];
+    private int $id = 10;
+    private int $calls = 0;
+    private array $grant;
+
+    protected function setUp(): void
+    {
+        $db = $this->db = Database::open();
+        self::assertSame('drengi_test',$db->fetchOne('SELECT current_database()'));
+        $db->beginTransaction();
+        $db->executeStatement("UPDATE app_users SET login='owner',password_hash='fixture',otp_secret='fixture',otp_step=1 WHERE launcher");
+        $db->executeStatement("UPDATE app_users SET telegram_sub='test-member' WHERE login='fixture'");
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires,verified_until,verified_by)
+            SELECT login,id,now()+interval '1 day',now()+interval '10 minutes',CASE WHEN launcher THEN 'app' ELSE 'password' END
+            FROM app_users WHERE login IN ('owner','fixture')");
+        new Accounts($db,'owner');
+        $settings = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),static fn()=>
+            ['id'=>100,'is_bot'=>true,'username'=>'TestBot','first_name'=>'Demo']);
+        $saved = $settings->handle('telegramSave',['version'=>$settings->handle('telegramSettings',[])['version'],
+            'token'=>'100:'.bin2hex(random_bytes(24)),'botId'=>'100','chat'=>true,'login'=>true,'clientSecret'=>bin2hex(random_bytes(24))]);
+        $this->ai = new AiSettings($db,sodium_crypto_secretbox_keygen());
+        $this->ai->manage(true,true,['own'=>true,'telegram'=>true,'token'=>bin2hex(random_bytes(28))]+$this->ai->manage(true,false));
+        $member = new Accounts($db,'fixture');
+        $identity = $member->current([])['id'];
+        $db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id) VALUES (?,100,1234)',[$identity]);
+        $this->grant = ['identity'=>$identity,'version'=>$saved['version'],'zone'=>'Europe/Berlin'];
+        $this->chat = new TelegramChat($db,100,1234);
+        $this->consent('personal',true,true);
+    }
+
+    private function consent(string $book, bool $enabled, bool $ai=false): void
+    {
+        $member = new Accounts($this->db,'fixture');
+        Database::inBook($this->db,$book,function ($db) use ($enabled,$ai,$member) {
+            $viewer = (new Budgets($db))->viewer([]);
+            $access = new TelegramAccess($db);
+            $provider = $ai ? $access->settings($member,$viewer,[],false)['provider'] : null;
+            $access->settings($member,$viewer,compact('enabled','provider')+$this->grant,true);
+        },true);
+        $this->chat->scope();
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
+    }
+
+    private function model(string $url, string $token, array $body): array
+    {
+        ++$this->calls;
+        if (isset($body['file'])) return ['text'=>'20 замороженное'];
+        $input = json_decode($body['messages'][1]['content'],true);
+        $index = static fn($type,$match)=>array_find_key($input['catalog'][$type],static fn($name)=>str_contains($name,$match));
+        $patch = match ($input['text']) {
+            '20 замороженное'=>['kind'=>'expense','amount'=>'20','note'=>'Мороженое','ref'=>$index('category','Кафе')],
+            'не, это евро с карты'=>['kind'=>'keep','account'=>$index('account','Основная карта'),'asset'=>$index('asset','EUR')],
+            'всё-таки наличными'=>['kind'=>'keep','account'=>$index('account','Наличные')],
+            default=>['kind'=>'unclear'],
+        };
+        $answers = $patch+array_fill_keys($body['response_format']['json_schema']['schema']['required'],null);
+        return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode($answers)]]]];
+    }
+
+    private function send(string|array $event, ?int $reply=null, ?Closure $during=null): int
+    {
+        if (is_string($event)) $event = ['text'=>$event];
+        if ($reply) $event['reply'] = $reply;
+        $event += ['id'=>++$this->id,'date'=>time()];
+        $dialog = fn()=>new TelegramDialog($this->db,$this->chat,$this->ai,$event,$this->model(...));
+        $out = $dialog()->respond();
+        if ($out instanceof Closure) {
+            $parsed = $out(static fn()=>'OggS');
+            if ($during) $during();
+            $out = $dialog()->respond($parsed);
+        }
+        $id = 0;
+        foreach ($out as ['method'=>$method,'fields'=>$fields]) {
+            if ($method==='answerCallbackQuery') continue;
+            $id = $fields['message_id']??++$this->id;
+            $this->messages[$id] = $fields+($this->messages[$id]??[]);
+            if (!empty($fields['reply_markup']['inline_keyboard']) && $method==='sendMessage') {
+                $this->chat->remember(['message'=>$id]+$this->chat->dialog());
+            }
+        }
+        return $id;
+    }
+
+    private function key(int $id, string $label): array
+    {
+        foreach ($this->messages[$id]['reply_markup']['inline_keyboard']??[] as $row) {
+            foreach ($row as $b) {
+                if (str_contains($b['text'],$label)) return ['callback'=>'fixture','data'=>$b['callback_data'],'id'=>$id];
+            }
+        }
+        self::fail('Не найдена кнопка '.$label.' в '.json_encode($this->messages[$id],JSON_UNESCAPED_UNICODE));
+    }
+
+    private function tap(int $id, string $label): int
+    {
+        return $this->send($this->key($id,$label));
+    }
+
+    public function testVoiceRefinementAndPostedReplies(): void
+    {
+        $menu = $this->send('/start');
+        self::assertStringContainsString('Другой участник',$this->messages[$menu]['text']);
+        $this->tap($menu,'Настройки');
+        $this->tap($menu,'Валюта:');
+        $this->tap($menu,'GEL');
+        $first = $this->send(['voice'=>['file_id'=>'demo']]);
+        self::assertStringContainsString('20 лари',$this->messages[$first]['text']);
+        $apply = $this->key($first,'Применить');
+        $second = $this->send('не, это евро с карты');
+        self::assertNotSame($first,$second);
+        self::assertSame([],$this->messages[$first]['reply_markup']['inline_keyboard']);
+        self::assertStringContainsString('Основная карта',$this->messages[$second]['text']);
+        self::assertStringContainsString('Мороженое',$this->messages[$second]['text']);
+        $third = $this->send('всё-таки наличными',$second);
+        self::assertSame([],$this->messages[$second]['reply_markup']['inline_keyboard']);
+        self::assertSame(0,$this->send($apply));
+        self::assertNull($this->chat->receipt($first));
+        self::assertNull($this->chat->receipt($third));
+        self::assertSame($third,$this->send('Да, верно!'));
+        $record = $this->chat->receipt($third);
+        $read = new Reports($this->db,'Europe/Berlin');
+        $line = $read->lines($record['op'])[0];
+        self::assertSame(['cash','eur','-2000','u2','Мороженое'],array_map(static fn($k)=>$line[$k],['account','asset','minor','author','note']));
+        $this->key($third,'Редактировать');
+        $ack = $this->send('Ой, не 20, а 20 и 5 центов',$third);
+        self::assertSame($this->id-1,$this->messages[$ack]['reply_parameters']['message_id']);
+        self::assertSame('Окей, поправил.',$this->messages[$ack]['text']);
+        self::assertSame('-2005',$read->lines($record['op'])[0]['minor']);
+        self::assertStringContainsString('20,05',$this->messages[$third]['text']);
+        self::assertSame(4,$this->calls);
+        $draft = $this->send('не, это евро с карты',$third);
+        self::assertSame('cash',$read->lines($record['op'])[0]['account']);
+        $this->tap($draft,'Применить');
+        self::assertSame('bank',$read->lines($record['op'])[0]['account']);
+        self::assertStringContainsString('Основная карта',$this->messages[$third]['text']);
+        self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
+    }
+
+    public function testManualEntryReloadAndConflict(): void
+    {
+        $this->consent('personal',true,false);
+        $this->send(['voice'=>['file_id'=>'demo']]);
+        self::assertSame(0,$this->calls);
+        $id = $this->send('/start');
+        foreach (['Расход','Категория:','Продукты','Сумма:'] as $label) $this->tap($id,$label);
+        $this->send('10/0');
+        self::assertStringContainsString('ноль',$this->messages[$id]['text']);
+        $this->send('2,50*4');
+        $apply = $this->key($id,'Применить');
+        $this->send($apply);
+        $this->send($apply);
+        $record = $this->chat->receipt($id);
+        $read = new Reports($this->db,'Europe/Berlin');
+        $edit = function ($note) use ($record,$read) {
+            $current = $read->operation($record['op'],false);
+            $current['lines'][0]['note'] = $note;
+            $current['request'] = $this->db->fetchOne('SELECT gen_random_uuid()');
+            (new Editor($this->db,'Europe/Berlin'))->run('save',$current);
+        };
+        self::assertSame(1,$this->db->fetchOne("SELECT count(*) FROM history WHERE action='create'"));
+        $edit('Изменено на сайте');
+        $check = $this->send('Ой, не 10, а 10 и 20 центов',$id);
+        self::assertStringContainsString('Изменено на сайте',$this->messages[$check]['text']);
+        self::assertSame('-1000',$read->lines($record['op'])[0]['minor']);
+        $this->tap($check,'Отменить');
+        $draft = $this->tap($id,'Редактировать');
+        self::assertStringContainsString('Изменено на сайте',$this->messages[$draft]['text']);
+        $this->tap($draft,'Сумма:');
+        $this->send('10.20');
+        $edit('Ещё одна правка');
+        $this->tap($draft,'Применить');
+        self::assertSame('-1000',$read->lines($record['op'])[0]['minor']);
+        $this->tap($draft,'Загрузить с сайта');
+        $this->tap($draft,'Сумма:');
+        $this->send('10.20');
+        $this->tap($draft,'Применить');
+        $line = $read->lines($record['op'])[0];
+        self::assertSame(['Ещё одна правка','-1020'],[$line['note'],$line['minor']]);
+        self::assertSame(0,$this->calls);
+    }
+
+    public function testBudgetSwitchAndRevocationDuringRecognition(): void
+    {
+        $this->consent('other',true);
+        $id = $this->send('/start');
+        foreach (['Настройки','Основной бюджет','Личный бюджет'] as $label) $this->tap($id,$label);
+        $id = $this->send('/start');
+        self::assertStringContainsString('Личный бюджет',$this->messages[$id]['text']);
+        foreach (['Настройки','Скрыть или вернуть','Скрыть · Личный'] as $label) $this->tap($id,$label);
+        $id = $this->send('/start');
+        self::assertStringContainsString('Другая книга',$this->messages[$id]['text']);
+        foreach (['Настройки','Скрыть или вернуть','Вернуть · Личный','Назад','Главное меню','Сменить бюджет','Личный бюджет'] as $label) {
+            $this->tap($id,$label);
+        }
+        $this->send('20 замороженное',null,fn()=>$this->consent('personal',false));
+        self::assertSame(1,$this->calls);
+        self::assertArrayNotHasKey('draft',$this->chat->dialog());
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
+    }
+}
