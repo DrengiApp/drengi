@@ -1,0 +1,387 @@
+<script setup lang="ts">
+import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} from 'vue'
+import {accounts,api,changes,Failure,hidden,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,
+  type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
+import {localDate} from './dateTime'
+import {description,missing,numberPattern,numberText} from './receipt'
+import {useData} from './useData'
+import Modal from './Modal.vue'
+import Icon from './Icon.vue'
+import Money from './Money.vue'
+import Picker from './Picker.vue'
+import ReceiptPosition from './ReceiptPosition.vue'
+
+const p=defineProps<{id:string;next:boolean}>()
+const emit=defineEmits<{close:[];next:[];receipt:[id:string];open:[op:string]}>()
+const id=useId(), review=shallowRef<ReceiptReview>(), data=ref<ReceiptData>(), newer=shallowRef<ReceiptReview>()
+const row=computed(()=>review.value?.receipt), original=computed(()=>review.value?.original)
+const busy=ref(false),error=ref(''),warning=ref<HTMLElement>(),details=ref(false),only=ref(false),different=ref(false)
+const ask=ref<'delete'|'leave'|'retry'|'replace'>(), edit=ref<number>()
+const before=ref(''), dirty=computed(()=>data.value&&JSON.stringify(data.value)!==before.value)
+const preset=ref<ReceiptItem>()
+const file=shallowRef<File>(), picture=ref('')
+const foreign=computed(()=>!!data.value?.asset && units.value[data.value.asset]?.code!==data.value.currency)
+const when=computed({
+  get:()=>data.value?.when.replace(' ','T')||'',
+  set:(v:string)=>{data.value!.when=v.replace('T',' ')+(v.length===16?':00':'')}
+})
+const currency=computed({
+  get:()=>data.value?.currency||'',
+  set:(code:string)=>{
+    const d=data.value!
+    const auto=!d.asset||!row.value?.op&&units.value[d.asset]?.code===d.currency
+    d.currency=code.toUpperCase().trim()
+    const matches=unitOptions.value.filter(o=>!o.hidden&&o.code===d.currency)
+    if(auto&&!row.value?.op)d.asset=matches.length===1?matches[0].id:''
+  }
+})
+const items=computed(()=>(data.value?.items||[]).map((item,i)=>({
+  item,i,missing:missing(item),ai:!item.checked&&(item.ai||item.origin!==undefined)
+})))
+const pending=computed(()=>items.value.filter(r=>r.missing||r.ai))
+const visible=computed(()=>only.value?pending.value:items.value)
+const free=computed(()=>numberText(data.value?.total)==='0')
+const issue=computed(()=>!row.value?.completed&&data.value&&(!data.value.asset||!data.value.currency||!data.value.total
+  ||!data.value.when||(!data.value.account&&!free.value)||(foreign.value&&!data.value.debit)))
+const {data:preview,error:calculation,loading:calculating}=useData('previewReceipt',()=>{
+  const d=data.value
+  if(!d||row.value?.completed||row.value?.pending||!d.total||!d.asset||!d.currency||foreign.value&&!d.debit
+    ||!d.items.length||d.items.some(i=>!i.amount))return null
+  const {zone,when,currency,asset,total,discount,debit}=d
+  return {data:{zone,when,currency,asset,total,discount,debit,items:d.items.map(({amount,exclude})=>({amount,exclude}))}}
+},350)
+const matches=computed(()=>row.value?.op?[]:preview.value?.matches??review.value?.matches??[])
+watch(()=>matches.value.map(m=>m.op).join(','),()=>different.value=false)
+function set(result:ReceiptReview){
+  review.value=result
+  data.value=structuredClone(result.receipt.data)
+  receiptCount.value=result.count
+  before.value=JSON.stringify(data.value)
+  newer.value=undefined
+  details.value=!!issue.value
+  different.value=false
+  error.value=''
+}
+function fail(message:string){
+  error.value=message
+  nextTick(()=>warning.value?.focus())
+}
+let timer=0, active=true, sequence=0
+async function load(){
+  clearTimeout(timer)
+  const request=++sequence
+  try{
+    const result=await api('receipt',{id:p.id})
+    if(!active||request!==sequence)return
+    if(dirty.value){
+      newer.value=result
+      return
+    }
+    const posted=row.value?.op
+    set(result)
+    if(posted===null&&row.value?.op)changes.value++
+    if(row.value?.pending)timer=window.setTimeout(load,3000)
+  }catch(e){if(request===sequence)fail((e as Error).message)}
+}
+function leave(){
+  if(dirty.value)ask.value='leave'
+  else emit('close')
+}
+function unload(e:BeforeUnloadEvent){
+  if(dirty.value){e.preventDefault();e.returnValue=true}
+}
+onMounted(()=>{window.addEventListener('beforeunload',unload);load()})
+onBeforeUnmount(()=>{active=false;clearTimeout(timer);window.removeEventListener('beforeunload',unload)})
+function update(item?:ReceiptItem){
+  const list=data.value!.items
+  if(item)list[edit.value!]=item
+  else list.splice(edit.value!,1)
+  edit.value=preset.value=undefined
+  if(!pending.value.length)only.value=false
+  error.value=''
+}
+function single(){
+  const d=data.value!
+  preset.value={name:d.seller||'Покупка',amount:d.total,ref:original.value?.ref||''}
+  edit.value=0
+}
+async function source(fileId:string){
+  busy.value=true
+  try{
+    const original=await api('receiptFile',{id:fileId})
+    if(original.type==='application/pdf')return saveDownload(original)
+    const reader=new FileReader()
+    reader.onload=()=>{picture.value=String(reader.result);file.value=original}
+    reader.readAsDataURL(original)
+  }catch(e){fail((e as Error).message)}
+  finally{busy.value=false}
+}
+const moment=(v:string)=>localDate(new Date(v.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00')),data.value!.zone)
+function confirm(){
+  if(issue.value){
+    details.value=true
+    return fail('Заполни время, сумму, валюту и счёт списания в данных покупки.')
+  }
+  if(matches.value.length&&!different.value)return fail('Есть похожая покупка. Выбери «Та же покупка» или «Другая покупка».')
+  const first=pending.value.find(v=>v.missing)
+  if(first){edit.value=first.i;return}
+  if(calculation.value){details.value=true;return fail(calculation.value)}
+  change('confirm')
+}
+async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:string,opVersion?:number){
+  if(busy.value||!row.value)return
+  const exit=ask.value==='leave'
+  sequence++
+  ask.value=undefined;busy.value=true;error.value=''
+  clearTimeout(timer)
+  try{
+    const result=await api('changeReceipt',{id:p.id,version:row.value.revision,action,op,opVersion,
+      data:action==='delete'||action==='retry'?undefined:data.value,different:different.value})
+    receiptCount.value=result.count
+    changes.value++
+    if('deleted' in result){toast('Чек удалён');emit('close');return}
+    if(action==='confirm'){
+      toast('Чек разобран')
+      if(p.next)emit('next')
+      else emit('close')
+      return
+    }
+    set(result)
+    if(action==='retry')timer=window.setTimeout(load,1500)
+    if(action==='draft'&&exit)emit('close')
+    if(action==='draft'&&!exit)toast('Черновик сохранён')
+  }catch(e){
+    fail((e as Error).message)
+    if(e instanceof Failure&&e.status===409){
+      try{newer.value=await api('receipt',{id:p.id})}catch{/* Keep the draft and the original error. */}
+    }
+  }finally{busy.value=false}
+}
+</script>
+
+<template>
+  <Modal class="receipt-review" :title="row?.completed?'Чек':'Разбор чека'" wide :busy="busy" @close="leave">
+    <p v-if="error" class="warn" role="alert" ref="warning" tabindex="-1">
+      {{error}}
+      <button v-if="!row" class="link" @click="load">Повторить</button>
+    </p>
+    <div v-if="newer" class="stack comparison">
+      <strong>Данные в бюджете</strong>
+      <span>{{newer.receipt.data.seller}} · {{newer.receipt.data.when}} · {{hidden?'••••':newer.receipt.data.total}} {{newer.receipt.data.currency}}</span>
+      <small>{{newer.receipt.completed?'Чек уже разобран. ':''}}Твой вариант остался в форме.</small>
+      <details>
+        <summary>Сравнить позиции</summary>
+        <p v-for="(v,i) in newer.receipt.data.items" :key="i">{{i+1}}. {{description(v)}} · {{label(v.ref)}} · {{hidden?'••••':v.amount}}</p>
+      </details>
+      <button class="soft" @click="ask='replace'">Загрузить версию из бюджета</button>
+    </div>
+    <template v-if="row&&data">
+      <div class="between headline">
+        <div class="field">
+          <h3>{{data.seller||'Без названия'}}</h3>
+          <small>{{label(row.buyer)}} · {{iso(data.when)}} {{data.when.slice(11,16)}} · {{data.zone}}</small>
+        </div>
+        <strong v-if="data.total">{{hidden?'••••':numberText(data.total)}} {{data.currency}}</strong>
+      </div>
+      <div class="between wrap">
+        <button v-if="row.op" class="link" type="button" @click="emit('open',row.op)">
+          <Icon name="list" :size="16"/>Расход в журнале
+          <Money v-if="original" :asset="original.asset" :n="original.minor"/>
+        </button>
+        <small v-else>{{row.completed?'Без списания':'Деньги пока не списаны'}}</small>
+        <small v-if="data.account">{{path(data.account)}}</small>
+      </div>
+      <div v-if="row.source||row.files.length" class="flex wrap">
+        <details v-if="row.source" class="source">
+          <summary class="micro">{{row.fiscal?'Данные QR-кода':'Исходный текст'}}</summary>
+          <p dir="auto">{{row.source}}</p>
+        </details>
+        <button v-for="f in row.files" :key="f.id" class="chip" :disabled="busy||!f.stored" @click="source(f.id)">
+          <Icon :name="f.mime==='application/pdf'?'download':'eye'" :size="15"/>
+          {{f.mime==='application/pdf'?'PDF':'Снимок'}} {{f.page}}{{f.stored?'':' · нет файла'}}
+        </button>
+      </div>
+      <p v-if="row.issue" class="warn">{{row.issue}}</p>
+      <div v-if="row.pending" class="stack">
+        <p class="inline muted" role="status"><Icon name="time"/>Чек в обработке. Можно закрыть и вернуться позже.</p>
+        <button class="soft" :disabled="busy" @click="change('draft')">Перейти к ручному вводу</button>
+      </div>
+      <button v-else-if="data.duplicate" class="soft" @click="emit('receipt',data.duplicate)">Открыть первую копию</button>
+      <template v-else>
+        <p v-if="data.ai" class="inline ai micro">
+          <Icon name="sparkle" :size="17"/>Распознал ИИ. {{data.calculated?'Итог рассчитан по товарам. ':''}}{{row.completed?'':'Сверь с оригиналом.'}}
+        </p>
+        <div v-if="data.payments?.length" class="flex wrap">
+          <small v-for="(payment,i) in data.payments" :key="i">
+            {{payment.method==='CASH'?'Наличные':payment.method==='CARD'?'Карта':payment.method}} · {{hidden?'••••':numberText(payment.amount)}} {{data.currency}}
+          </small>
+        </div>
+        <p v-if="(data.payments?.length||0)>1" class="warn">Оплата с нескольких счетов. Сохрани чек и внеси платежи вручную.</p>
+        <template v-if="!row.completed">
+          <p class="warn" v-if="data.unpaid">Возможно, счёт ещё не оплачен. Подтверди разбор только после оплаты.</p>
+          <button v-if="original&&original.version!==row.op_version" class="soft" :disabled="busy"
+            @click="change('link',row.op!,original.version)">Обновить привязку к расходу</button>
+          <div class="comparison stack" v-if="matches.length">
+            <h3>Одна покупка?</h3>
+            <div v-for="m in matches" :key="m.op" class="between wrap">
+              <button class="link" @click="emit('open',m.op)">{{iso(moment(m.moment))}} {{moment(m.moment).slice(11,16)}} · {{label(m.account)}} · {{m.note||'Расход'}}</button>
+              <button v-if="!m.receipt&&m.lines===1" class="soft" :disabled="busy" @click="change('link',m.op,m.version)">Та же покупка</button>
+              <small v-else>{{m.receipt?'Уже есть чек':'Группа расходов'}}</small>
+            </div>
+            <label class="inline"><input name="different" type="checkbox" v-model="different">Другая покупка</label>
+          </div>
+          <details class="purchase" :open="details" @toggle="details=($event.target as HTMLDetailsElement).open">
+            <summary>{{issue?'Заполни данные покупки':'Данные покупки и скидка'}}</summary>
+            <form class="purchase-grid" aria-label="Данные покупки" autocomplete="off" method="post" @submit.prevent>
+              <div class="field">
+                <label :for="id+'-seller'">Продавец</label>
+                <input :id="id+'-seller'" v-model="data.seller" name="seller" maxlength="500" dir="auto">
+              </div>
+              <div class="field">
+                <label :for="id+'-date'">Дата и время · {{data.zone}}</label>
+                <input type="datetime-local" step="1" :id="id+'-date'" name="when" v-model="when" :readonly="!!row.op">
+              </div>
+              <div class="field">
+                <label :for="id+'-total'">Итого по чеку</label>
+                <input :id="id+'-total'" v-model="data.total" name="total" maxlength="40" :pattern="numberPattern" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label :for="id+'-currency'">Валюта чека</label>
+                <input :id="id+'-currency'" v-model="currency" name="currency" :list="id+'-codes'" maxlength="32" placeholder="EUR" spellcheck="false">
+                <datalist :id="id+'-codes'"><option v-for="c in unitOptions" :key="c.id" :value="c.code">{{c.name}}</option></datalist>
+              </div>
+              <div class="field">
+                <span>Счёт списания</span>
+                <Picker label="Счёт списания" :options="accounts" v-model="data.account" :disabled="!!row.op"/>
+              </div>
+              <div class="field">
+                <span>Валюта списания</span>
+                <Picker label="Валюта списания" :options="unitOptions" v-model="data.asset" :disabled="!!row.op"/>
+              </div>
+              <div class="field" v-if="foreign">
+                <label :for="id+'-debit'">Фактически списано, {{units[data.asset]?.code}}</label>
+                <input :id="id+'-debit'" v-model="data.debit" name="debit" :readonly="!!row.op" maxlength="40" :pattern="numberPattern" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label :for="id+'-discount'">Общая скидка {{data.currency}}</label>
+                <input :id="id+'-discount'" v-model="data.discount" name="discount" maxlength="40" :pattern="numberPattern" inputmode="decimal" placeholder="0">
+              </div>
+            </form>
+            <small>Укажи общую скидку суммой, только если она ещё не учтена в товарах. Доли посчитаем по итоговой сумме.</small>
+          </details>
+        </template>
+        <div class="between wrap" v-if="data.items.length">
+          <h3>Товары</h3>
+          <div class="segment flex" v-if="!row.completed">
+            <button type="button" :aria-pressed="!only" @click="only=false">Все {{items.length}}</button>
+            <button type="button" :aria-pressed="only" @click="only=true">Проверить {{pending.length}}</button>
+          </div>
+        </div>
+        <ol v-if="visible.length" class="positions" role="list">
+          <li v-for="r in visible" :key="r.i">
+            <button type="button" class="position" :disabled="row.completed||busy" @click="edit=r.i"
+              :class="{missing:!row.completed&&r.missing,suggested:!row.completed&&!r.missing&&r.ai}">
+              <span class="micro muted">{{r.i+1}}</span>
+              <span class="field">
+                <strong dir="auto">{{r.item.note||description(r.item)||'Без названия'}}</strong>
+                <small v-if="r.item.name&&description(r.item)!==r.item.name" dir="auto">{{r.item.name}}</small>
+                <small v-if="!row.completed&&r.missing" class="negative">{{r.missing}}</small>
+                <small v-else>{{path(r.item.ref)}}</small>
+                <small v-if="!row.completed&&r.ai" class="inline ai"><Icon name="sparkle" :size="14"/>{{r.item.ai?'Предложил ИИ':'Распознал ИИ'}}</small>
+                <small v-if="r.item.skip">Не запоминать</small>
+              </span>
+              <span class="field price">
+                <strong v-if="numberText(r.item.amount)==='0'">Подарок</strong>
+                <strong v-else-if="r.item.amount">{{hidden?'••••':numberText(r.item.amount)}} {{data.currency}}</strong>
+                <small v-if="r.item.quantity">{{numberText(r.item.quantity)}} {{r.item.unit}}</small>
+                <Money v-if="(foreign||Number(data.discount?.replace(',','.'))>0||row.completed)&&
+                    (r.item.minor||preview?.amounts[r.i])" :asset="data.asset" :n="r.item.minor||preview!.amounts[r.i]"/>
+              </span>
+              <Icon v-if="!row.completed" name="next" :size="16" class="muted"/>
+            </button>
+          </li>
+        </ol>
+        <p v-else-if="only" class="muted micro">Нет спорных позиций. Подтверждение сохранит весь чек.</p>
+        <div v-if="!row.completed&&!data.fiscalItems" class="flex wrap">
+          <button type="button" class="link" :disabled="busy" @click="edit=data.items.length"><Icon name="add" :size="17"/>Добавить позицию</button>
+          <button type="button" v-if="!data.items.length&&data.total" class="soft" :disabled="busy" @click="single">Внести итог одной строкой</button>
+        </div>
+        <p v-if="calculation&&!calculating" class="warn">{{calculation}}</p>
+        <div v-if="!row.completed" class="stack review-actions">
+          <div class="between wrap">
+            <small v-if="row.op">При совпадении суммы остаток не изменится</small>
+            <small v-else>{{free?'Без списания':'К списанию'}}</small>
+            <Money v-if="preview" :asset="data.asset" :n="preview.debit"/>
+          </div>
+          <div class="flex wrap">
+            <button class="soft" type="button" :disabled="busy" @click="change('draft')">Сохранить черновик</button>
+            <button class="primary" type="button" :disabled="busy" @click="confirm">{{next?'Подтвердить и далее':'Подтвердить разбор'}}</button>
+          </div>
+        </div>
+      </template>
+      <div class="between wrap">
+        <button type="button" v-if="!row.pending&&!row.completed" class="link muted" :disabled="busy" @click="ask='retry'">Распознать заново</button>
+        <button type="button" class="link negative" :disabled="busy" @click="ask='delete'">Удалить чек</button>
+      </div>
+      <ReceiptPosition v-if="edit!==undefined" :position="edit+1" :item="data.items[edit]||preset" :currency="data.currency"
+        :fixed="!!data.fiscalItems" :discount="data.discount" @save="update" @remove="update()" @close="edit=preset=undefined"/>
+    </template>
+    <p v-else-if="!error" class="empty">Открываю чек…</p>
+  </Modal>
+  <Modal v-if="ask==='leave'" title="Сохранить черновик?" @close="ask=undefined">
+    <p>Позиции сохранятся в очереди. Деньги и правила не изменятся.</p>
+    <button class="primary" @click="change('draft')">Сохранить и выйти</button>
+    <button class="soft" @click="emit('close')">Выйти без сохранения</button>
+  </Modal>
+  <Modal v-if="ask==='replace'&&newer" title="Загрузить версию из бюджета?" @close="ask=undefined">
+    <p>Несохранённые изменения формы будут потеряны.</p>
+    <button class="primary" @click="set(newer);ask=undefined">Загрузить</button>
+  </Modal>
+  <Modal v-if="ask==='delete'" title="Удалить чек?" @close="ask=undefined">
+    <p>Чек и его вложения будут удалены. Расход в журнале и сохранённые правила останутся.</p>
+    <button class="danger" @click="change('delete')">Удалить чек</button>
+  </Modal>
+  <Modal v-if="ask==='retry'" title="Распознать чек заново?" @close="ask=undefined">
+    <p>Новые данные могут заменить черновик. Для чека без расхода действуют настройки автоматического списания.</p>
+    <button class="primary" @click="change('retry')">Распознать заново</button>
+  </Modal>
+  <Modal v-if="file" title="Оригинал чека" wide @close="file=undefined;picture=''">
+    <img class="original" :src="picture" alt="Чек">
+    <button class="soft" @click="saveDownload(file)"><Icon name="download"/>Скачать снимок</button>
+  </Modal>
+</template>
+
+<style scoped>
+.headline h3 {color:var(--ink);font-size:1.28rem;overflow-wrap:anywhere}
+.headline>strong {font-size:1.18rem;overflow-wrap:anywhere;text-align:right}
+.source {max-width:100%;overflow-wrap:anywhere}
+.source p {margin-top:8px;white-space:pre-wrap}
+summary {color:var(--mint-text);padding-block:7px;min-height:32px;font-weight:550}
+.comparison,.purchase {padding:8px 13px;border:1px solid var(--edge);background:var(--well);border-radius:11px;overflow-wrap:anywhere}
+.comparison {padding-block:14px}
+.purchase-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:12px 0;align-items:end}
+.purchase-grid input:user-invalid {border-color:var(--red)}
+.positions {margin:0;padding:0;list-style:none}
+.positions li {border-top:1px solid var(--rule)}
+.position {display:grid;grid-template-columns:22px minmax(0,1fr) minmax(50px,28%) auto;align-items:center;width:100%;gap:8px;padding:13px 10px;overflow-wrap:anywhere;border-inline-start:3px solid transparent;line-height:1.35}
+.position:disabled {opacity:1}
+.position .field {gap:3px}
+.position strong {color:var(--ink);font-size:1rem}
+.price {text-align:right}
+.price .money {white-space:normal;color:var(--mint-text)}
+.position.missing {border-color:var(--red);background:color-mix(in srgb,var(--red) 6%,transparent)}
+.ai {color:var(--lilac)}
+.position.suggested {border-color:var(--lilac);background:color-mix(in srgb,var(--lilac) 6%,transparent)}
+.review-actions {border-top:1px solid var(--edge);padding-top:14px;gap:12px}
+.review-actions button {flex:auto}
+.original {width:100%;height:auto}
+@media (hover:hover){.position:not(:disabled):hover {background:var(--tint)}}
+@media (max-width:540px){
+  .purchase-grid {grid-template-columns:minmax(0,1fr)}
+  .position {grid-template-columns:18px minmax(0,1fr) minmax(62px,32%);gap:5px;padding:12px 5px}
+  .position>.icon {display:none}
+  .headline {flex-wrap:wrap}
+  .review-actions button {flex:1 0 100%}
+}
+@media (pointer:coarse){button,summary {min-height:44px}}
+</style>

@@ -17,6 +17,9 @@ import Entry from './Entry.vue'
 import Journal from './Journal.vue'
 import Balances from './Balances.vue'
 import Statement from './Statement.vue'
+import Receipts from './Receipts.vue'
+import ReceiptReview from './ReceiptReview.vue'
+import {receiptCount} from './model'
 import Report from './Report.vue'
 import Catalog from './Catalog.vue'
 import History from './History.vue'
@@ -34,8 +37,15 @@ const op=ref(''), reset=ref(0), revision=ref(0)
 const initial=ref<Partial<Filters>>({})
 const directory=ref(false), people=ref(false), entry=ref<InstanceType<typeof Entry>>()
 const importedPeople=ref(false)
-const dock:Page[]=['home','balances','report','journal','statement']
-const short={home:'Ввод',journal:'Журнал',balances:'Остатки',report:'Отчёты',statement:'Выписка',history:'Правки',catalog:'Справочники'}
+const review=ref(''), following=ref('')
+function openReceipt(id:string,next=''){
+  op.value=''
+  review.value=id
+  following.value=next
+}
+const queue=ref<InstanceType<typeof Receipts>>()
+const dock:Page[]=['home','balances','report','journal','receipts']
+const short={home:'Ввод',journal:'Журнал',balances:'Остатки',report:'Отчёты',statement:'Выписка',receipts:'Чеки',history:'Правки',catalog:'Справочники'}
 const menuPages=Object.entries(pages).filter(([k])=>k!=='history') as [Page,string][]
 const desktopPages=menuPages.filter(([k])=>k!=='balances')
 watch(state,(v,previous)=>{
@@ -50,7 +60,7 @@ watch(state,(v,previous)=>{
   }
   importedPeople.value=false
   settings.value=directory.value=menu.value=logout.value=false
-  people.value=false;op.value=''
+  people.value=false;op.value=review.value=''
 })
 function refreshDay(){
   refreshDeviceZone()
@@ -78,6 +88,7 @@ async function checkAccess(){
   try {
     const result=await api('ratesVersion')
     ratesVersion.value=result.ratesVersion
+    if(receiptCount.value!==result.receiptCount){receiptCount.value=result.receiptCount;queue.value?.refresh()}
     if(state.value && (result.admin!==state.value.viewer.admin || result.name!==state.value.viewer.name ||
         result.icon!==state.value.viewer.icon || result.title!==state.value.book.name || result.bookId!==state.value.viewer.bookId ||
         result.revision!==state.value.revision)){await bootstrap();changes.value++}
@@ -161,6 +172,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
         <nav aria-label="Разделы">
           <button v-for="[k,name] in desktopPages" :key="k" :disabled="saving" @click="go(k)" :aria-current="page===k?'page':undefined">
             <Icon :name="navIcons[k]" :size="19"/>{{name}}
+            <span v-if="k==='receipts'&&receiptCount" class="receipt-count">{{receiptCount}}</span>
           </button>
         </nav>
         <Month v-if="prefs.month" :go="go"/>
@@ -175,6 +187,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
         <KeepAlive :max="5">
           <Journal v-if="page==='journal'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
           <Statement v-else-if="page==='statement'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
+          <Receipts ref="queue" v-else-if="page==='receipts'" :key="page+revision" @review="openReceipt"/>
           <Report v-else-if="page==='report'" :initial="initial" :go="go" :key="page+revision"/>
           <Catalog v-else-if="page==='catalog'" :initial="initial" :go="go" :key="page+revision"/>
           <History v-else-if="page==='history'" :key="page+revision"/>
@@ -185,15 +198,18 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
     <nav class="dock" aria-label="Навигация">
       <button v-for="k in dock" :key="k" :disabled="saving" @click="go(k)" :aria-current="page===k?'page':undefined">
         <Icon :name="navIcons[k]" :size="20"/>{{short[k]}}
+        <span v-if="k==='receipts'&&receiptCount" class="receipt-count" :aria-label="receiptCount+' на разбор'">{{receiptCount>99?'99+':receiptCount}}</span>
       </button>
-      <button :disabled="saving" @click="menu=true" :aria-current="page==='catalog'?'page':undefined"><Icon name="menu" :size="20"/>Ещё</button>
+      <button :disabled="saving" @click="menu=true" :aria-current="!dock.includes(page)?'page':undefined"><Icon name="menu" :size="20"/>Ещё</button>
     </nav>
     <Modal v-if="menu" title="Разделы" @close="menu=false">
       <nav class="all-pages"><button v-for="[k,name] in menuPages" :key="k" :aria-current="page===k?'page':undefined" @click="go(k)">
         <Icon :name="navIcons[k]"/>{{name}}</button></nav>
       <small>Дреньги {{version.trim()}} · {{state.book.name}} · {{installation}}</small>
     </Modal>
-    <OperationDialog v-if="op" :op="op" @close="op=''" @saved="saved"/>
+    <ReceiptReview v-if="review" :key="review" :id="review" :next="!!following" @close="review=''" @receipt="openReceipt"
+      @open="op=$event" @next="openReceipt(following,queue?.next(following))"/>
+    <OperationDialog v-if="op" :op="op" @close="op=''" @saved="saved" @receipt="openReceipt"/>
     <Modal v-if="directory" title="Мои бюджеты" @close="directory=false">
       <Books :draft="entry?.hasDraft" @close="directory=false"/>
     </Modal>

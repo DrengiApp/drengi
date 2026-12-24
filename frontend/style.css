@@ -140,6 +140,9 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .mini-chart i:last-child {opacity:1}
 .income-line {margin-top:8px;padding-top:12px;border-top:1px solid var(--rule)}
 .dock {display:none}
+.receipt-count {display:inline-flex;justify-content:center;align-items:center;margin-left:auto;padding:2px 6px;min-width:1.55em;font-size:.8rem;border-radius:20px;background:var(--mint);color:var(--onmint);font-weight:650}
+.dock button {position:relative}
+.dock .receipt-count {position:absolute;top:0;left:55%;font-size:.72rem;padding:1px 4px}
 .panel {background:var(--surface);border:1px solid var(--rule);border-radius:17px;padding:clamp(16px,1.56vw,25px);box-shadow:0 6px 18px var(--shade-light)}
 .gate {min-height:100dvh;display:grid;place-items:center;padding:calc(16px + var(--top)) calc(16px + var(--side)) calc(16px + var(--bottom))}
 .gate>.panel {width:min(430px,100%);display:grid;gap:18px;padding:26px}

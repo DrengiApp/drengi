@@ -167,6 +167,10 @@ final readonly class Receipts
         if ($action==='link') {
             $op = $p['op']??'';
             Problem::check(!$row['op'] || $row['op']===$op,'У чека уже есть расход.');
+            if (isset($p['data'])) {
+                $data = ReceiptDocument::edit($data,$p['data']);
+                $data['draft'] = true;
+            }
             $old = $this->link($id,$data,$op,$p['opVersion']??null);
             $row['op'] = $op;
             $row['buyer'] = $old['author'];

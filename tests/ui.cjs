@@ -1483,7 +1483,7 @@ async function test(browser) {
     await pg.setViewportSize({width,height:840})
     assert.equal(await pg.evaluate(()=>document.documentElement.scrollWidth),width)
   }
-  assert.deepEqual(await pg.locator('.dock button').allTextContents(),['Ввод','Остатки','Отчёты','Журнал','Выписка','Ещё'])
+  assert.deepEqual(await pg.locator('.dock button').allTextContents(),['Ввод','Остатки','Отчёты','Журнал','Чеки','Ещё'])
   assert.ok(await pg.locator('.dock button').evaluateAll(rows=>rows.every(b=>b.clientWidth>=44&&b.scrollWidth<=b.clientWidth)))
   await pg.locator('.dock').getByText('Ещё').click()
   assert.deepEqual((await pg.locator('.all-pages button').allTextContents()).slice(1,4),sections)
@@ -1594,6 +1594,7 @@ async function test(browser) {
   assert.ok(await ui('.archive').evaluate(el=>el.scrollWidth<=el.clientWidth))
   await click('Закрыть')
   console.log('OK mobile .drengi export, conversion without replacement, preview, confirmation, stale write, previous copy and both themes')
+  await require('./receipts.cjs')({pg,base,click,field,pick,openArchive})
   await click('Закрыть доступ')
   await pg.locator('dialog').getByText('Закрыть доступ',{exact:true}).click()
   await waitText('Вход в Дреньги')

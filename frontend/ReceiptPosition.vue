@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import {computed,ref,useId} from 'vue'
+import {list,type ReceiptItem} from './model'
+import {description,numberPattern,numberText} from './receipt'
+import Icon from './Icon.vue'
+import Modal from './Modal.vue'
+import Picker from './Picker.vue'
+
+const p=defineProps<{item?:ReceiptItem;position:number;currency:string;fixed:boolean;discount?:string}>()
+const emit=defineEmits<{close:[];save:[item:ReceiptItem];remove:[]}>()
+const id=useId(), template=ref<HTMLInputElement>()
+const row=ref<ReceiptItem>({name:'',amount:'',...p.item})
+const categories=computed(()=>list('category').filter(c=>!c.hidden))
+const qty=computed(()=>!!row.value.template?.includes('___'))
+function insert(){
+  const input=template.value!
+  input.focus()
+  input.setRangeText('___',input.selectionStart!,input.selectionEnd!,'end')
+  row.value.template=input.value
+}
+function save(){
+  row.value.checked=true
+  emit('save',row.value)
+}
+</script>
+
+<template>
+  <Modal :title="'Позиция '+position" @close="emit('close')">
+    <form class="stack" autocomplete="off" method="post" aria-label="Данные товара" @submit.prevent="save">
+      <small v-if="row.ai||row.origin!==undefined" class="inline ai"><Icon name="sparkle" :size="16"/>
+        {{row.ai?'ИИ предложил категорию или примечание':'Товар распознал ИИ'}}{{row.page?' · Страница '+row.page:''}}</small>
+      <div class="field">
+        <label :for="id+'-name'">Как в чеке</label>
+        <input :id="id+'-name'" v-model="row.name" :readonly="fixed" name="name" maxlength="500" dir="auto">
+      </div>
+      <div class="numbers">
+        <div class="field">
+          <label :for="id+'-quantity'">Количество</label>
+          <input :id="id+'-quantity'" name="quantity" maxlength="40" v-model="row.quantity" :required="qty"
+            :pattern="numberPattern" inputmode="decimal" title="Количество, например 1,7">
+        </div>
+        <div class="field">
+          <label :for="id+'-unit'">Ед. изм.</label>
+          <input :id="id+'-unit'" name="unit" maxlength="50" v-model="row.unit">
+        </div>
+        <div class="field">
+          <label :for="id+'-amount'">Сумма, {{currency||'в чеке'}}</label>
+          <input :id="id+'-amount'" name="amount" maxlength="40" v-model="row.amount" :pattern="numberPattern"
+            inputmode="decimal" required title="Сумма за всю позицию, например 2,35">
+        </div>
+      </div>
+      <small>Цена всей строки после скидки на товар. Для подарка укажи 0.</small>
+      <label v-if="numberText(discount)&&numberText(discount)!=='0'" class="inline" :for="id+'-exclude'">
+        <input type="checkbox" name="exclude" :id="id+'-exclude'" v-model="row.exclude">Общая скидка не действует
+      </label>
+      <div class="field">
+        <span>Категория</span>
+        <Picker :options="categories" v-model="row.ref" label="Категория товара" placeholder="Выбрать категорию"/>
+      </div>
+      <div class="field">
+        <div class="between">
+          <label :for="id+'-template'">Примечание</label>
+          <button type="button" class="link" @click="insert"><Icon name="add" :size="15"/>Количество</button>
+        </div>
+        <small :id="id+'-help'">Вместо ___ подставим количество. Например, «Бананы, ___ кг».</small>
+        <input ref="template" :id="id+'-template'" name="template" :aria-describedby="id+'-help'" v-model="row.template"
+          :placeholder="row.name" maxlength="1500">
+        <small v-if="description(row)">В журнале · <strong class="mint">{{description(row)}}</strong></small>
+      </div>
+      <label class="inline micro" :for="id+'-skip'">
+        <input name="skip" :id="id+'-skip'" type="checkbox" v-model="row.skip">Не запоминать в этот раз
+      </label>
+      <div class="between wrap">
+        <button v-if="item&&!fixed" type="button" class="link negative" @click="emit('remove')">Убрать строку</button>
+        <button type="submit" class="primary">{{item?'Готово':'Добавить позицию'}}</button>
+      </div>
+    </form>
+  </Modal>
+</template>
+
+<style scoped>
+.numbers {display:grid;grid-template-columns:1fr .8fr 1.35fr;gap:8px;align-items:end}
+.numbers input {padding-inline:8px}
+.ai {color:var(--lilac)}
+button.primary {margin-left:auto}
+input:user-invalid {border-color:var(--red)}
+@media (pointer:coarse){button,.inline {min-height:44px}}
+</style>

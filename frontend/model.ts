@@ -5,9 +5,9 @@ import mark from './mark.svg?raw'
 export const kinds = {expense:'Расходы',income:'Доходы',transfer:'Переводы',exchange:'Обмены'}
 export type Kind = keyof typeof kinds
 export const singular = {expense:'Расход',income:'Доход',transfer:'Перевод',exchange:'Обмен валют',opening:'Начальный остаток'}
-export const pages = {home:'Ввод операций',report:'Отчёты',journal:'Журнал операций',statement:'Выписка',balances:'Остатки',catalog:'Справочники',history:'История правок'}
+export const pages = {home:'Ввод операций',report:'Отчёты',journal:'Журнал операций',statement:'Выписка',receipts:'Чеки',balances:'Остатки',catalog:'Справочники',history:'История правок'}
 export type Page = keyof typeof pages
-export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'sheet',report:'graph',catalog:'catalog',history:'history'}
+export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'statement',receipts:'sheet',report:'graph',catalog:'catalog',history:'history'}
 export type ObjKind = 'category'|'account'|'folder'|'source'|'tag'|'author'
 export type Choice = {id:string;name:string;hint?:string;keywords?:string;icon?:string;hidden?:boolean;disabled?:boolean}
 export type Item = Choice & {position:number;kind:ObjKind;is_default:boolean;parent:string|null;debt:boolean;excluded:boolean;preferred:string|null;allowed:string[];through:string|null;assigned_to?:string|null}
@@ -30,7 +30,7 @@ type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:st
 export type History = {changes:Change[];changeCount:number}
 export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null}
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
-  exclude?:boolean;ai?:boolean;page?:number;note?:string;minor?:string}
+  exclude?:boolean;ai?:boolean;page?:number;origin?:number;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
   discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
   draft?:boolean;ai?:boolean;calculated?:boolean;overlap?:boolean;conflict?:boolean;unpaid?:boolean;duplicate?:string}
@@ -82,7 +82,7 @@ export type OAuthRequest = {client:string;redirect:string;deny:string;offline:bo
   context:{member:string;access:string;generation:string}}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
-export type Catalog = {revision:number;ratesVersion:string;
+export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
@@ -411,6 +411,7 @@ export type ActiveSession = {id:string;created:number;expires:number;current:boo
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   receipts:{count:number;more:boolean;rows:ReceiptRow[]};receipt:ReceiptReview
+  previewReceipt:{debit:string;amounts:string[];matches:ReceiptReview['matches']}
   addReceipt:ReceiptReview&{duplicate:boolean};uploadReceipt:ReceiptReview&{duplicate:boolean}
   changeReceipt:ReceiptReview|{deleted:true;count:number}
   receiptBatches:{batches:{id:string;count:number;bytes:number}[];fits:boolean;missing:number}
@@ -439,7 +440,7 @@ type Answers = {
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:File; convert:File; exportTable:File; import:ArchivePreview; append:ImportPreview|ImportResult
-  ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
+  ratesVersion:{ratesVersion:string;receiptCount:number;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
   myTimezone:{timezone:string}
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
@@ -667,7 +668,7 @@ export async function bootstrap() {
       history.replaceState(history.state,'',url)
     }
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
-    state.value=next;ratesVersion.value=next.ratesVersion;locked.value=false
+    state.value=next;ratesVersion.value=next.ratesVersion;receiptCount.value=next.receiptCount;locked.value=false
   }
   catch(e){if(id===reloadId && !locked.value && !unavailable.value)networkError.value=(e as Error).message}
 }

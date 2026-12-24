@@ -11,7 +11,7 @@ import Notice from './Notice.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
 
 const p=defineProps<{op:string}>()
-const emit=defineEmits<{close:[];saved:[d:string]}>()
+const emit=defineEmits<{close:[];saved:[d:string];receipt:[id:string]}>()
 const attach=shallowRef<Operation>()
 const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false}))
 const showHistory=ref(false)
@@ -52,7 +52,8 @@ async function remove(){
       <div v-if="kind!=='opening'" class="flex wrap operation-actions">
         <button class="primary" @click="start('edit')"><Icon name="edit" :size="16"/>Изменить</button>
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
-        <button v-if="!data.receipt&&kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
+        <button v-if="data.receipt" class="soft" @click="emit('receipt',data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</button>
+        <button v-else-if="kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
         <button class="link negative" @click="start('void')">Удалить</button>
       </div>
       <template v-if="data.version">
