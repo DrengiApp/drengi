@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','saveTelegramAccess','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey'];
+        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -233,7 +233,7 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave',
-                'telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
+                'telegramSettings','telegramCheck','telegramSave','telegramRemove','installationAi','saveInstallationAi'],true)) {
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
             }
             if ($action==='credentials') {
@@ -284,7 +284,7 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook','export','import','convert'],true)
+        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook','export','import','convert','budgetAi','saveBudgetAi'],true)
             || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
@@ -324,8 +324,8 @@ final class Api
             }
             if ($settings) $edit('settings',$settings+['request'=>$p['request']??null]);
         }
-        if ($action==='createApiKey') {
-            Problem::check(isset($p['identity']),'Обнови страницу перед созданием ключа.',409);
+        if ($action==='createApiKey' || $action==='saveBudgetAi') {
+            Problem::check(isset($p['identity']),'Обнови страницу перед изменением настроек ключа.',409);
             $accounts->requireRecent($p,allowPassword:true);
         }
         $result = match ($action) {
@@ -342,6 +342,7 @@ final class Api
             'profile' => $budgets->profile($p,$viewer),
             'assignAuthor' => $budgets->assignAuthor($p,$viewer),
             'preferences' => $budgets->preferences($p),
+            'budgetAi','saveBudgetAi' => (new AiSettings($db,Installation::secretKey('ai')))->manage(false,$action==='saveBudgetAi',$p),
             'telegramAccess','saveTelegramAccess' => ['chat'=>(new TelegramAccess($db))->settings(
                 $accounts,$viewer,$p,$action==='saveTelegramAccess')],
             'invite' => $budgets->invite($p),

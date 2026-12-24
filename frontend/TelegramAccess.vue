@@ -5,12 +5,13 @@ import Notice from './Notice.vue'
 import Reauthenticate from './Reauthenticate.vue'
 
 const busy=defineModel<boolean>('busy',{required:true})
-const id=useId(),chat=ref<TelegramAccess|null>(),enabled=ref(false),error=ref(''),message=ref('')
+const id=useId(),chat=ref<TelegramAccess|null>(),enabled=ref(false),ai=ref(false),error=ref(''),message=ref('')
 const reauth=ref<{passwordOnly:boolean}>()
 onMounted(async()=>{
   try{
     chat.value=(await api('telegramAccess')).chat
     enabled.value=!!chat.value?.enabled
+    ai.value=!!chat.value?.ai
   }catch(e){error.value=(e as Error).message}
 })
 async function save(){
@@ -19,8 +20,10 @@ async function save(){
   busy.value=true
   error.value=message.value=''
   try{
-    chat.value=(await api('saveTelegramAccess',{version:chat.value.version,enabled:enabled.value})).chat
-    message.value=chat.value.enabled?'Доступ разрешён':'Доступ отозван'
+    chat.value=(await api('saveTelegramAccess',{version:chat.value.version,enabled:enabled.value,
+      provider:ai.value?chat.value.provider:null})).chat
+    ai.value=chat.value.ai
+    message.value=chat.value.enabled?'Настройки доступа сохранены':'Доступ отозван'
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth')reauth.value={passwordOnly:!!e.extras.passwordOnly}
     else error.value=(e as Error).message
@@ -39,7 +42,15 @@ async function save(){
         Разрешить управление бюджетом «{{state?.book.name}}» через Telegram
       </label>
       <small :id="id+'hint'">Бот сможет создавать и исправлять операции от твоего имени. Telegram увидит данные формы и справочников. В чате не потребуется пароль или одноразовый код.</small>
-      <button v-if="enabled!==chat.enabled" type="submit" class="primary" :disabled="busy">{{enabled?'Разрешить доступ':'Отключить доступ'}}</button>
+      <template v-if="enabled && chat.provider">
+        <label class="inline" :for="id+'ai'">
+          <input :id="id+'ai'" v-model="ai" name="telegramAi" type="checkbox" :disabled="busy || (!chat.available && !ai)"
+            :aria-describedby="id+'provider'" @change="message=error=''">
+          Разрешить нейросети разбирать текст и голос из Telegram
+        </label>
+        <small :id="id+'provider'">Сервис {{chat.base}} получит сообщения, поля текущей формы и названия счетов, валют, категорий и источников. Кнопки работают без нейросети.{{chat.available?'':' Подключение сейчас выключено.'}}</small>
+      </template>
+      <button v-if="enabled!==chat.enabled || ai!==chat.ai" type="submit" class="primary" :disabled="busy">{{!enabled?'Отключить доступ':chat.enabled?'Сохранить доступ':'Разрешить доступ'}}</button>
       <small v-else-if="chat.enabled">
         <a class="mint" :href="'https://t.me/'+chat.username" target="_blank" rel="noopener noreferrer">Открыть чат</a>
         и отправить /start. Часовой пояс бота · {{myZone==='device'?chat.zone:myZone}}

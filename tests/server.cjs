@@ -13,7 +13,7 @@ const instance='test-'+randomUUID().slice(0,12), project='drengi-server-'+instan
 const version=fs.readFileSync('VERSION','utf8').trim()
 const image=project+':'+version
 const home=dir+'/'+project
-const env={...process.env,XDG_DATA_HOME:dir,DRENGI_INSTANCE:instance,DRENGI_RATES:'off',DRENGI_HOME:home}
+const env={...process.env,XDG_DATA_HOME:dir,DRENGI_INSTANCE:instance,DRENGI_RATES:'off',DRENGI_TELEGRAM:'off',DRENGI_HOME:home}
 const host='drengi.test', origin='https://'+host
 const port=43191
 const run=(cmd,args,ok=true,input)=>{
@@ -617,7 +617,7 @@ async function main(){
     expireLimits()
     await require('./telegram-login.cjs')({browser,page,origin,sql,php,click})
     console.log('OK registration policy, Telegram return, one-time backup, TOTP and password recovery')
-    sql("UPDATE installation_telegram SET box=NULL,login_box=NULL,registration='invite',version=gen_random_uuid()")
+    sql("UPDATE installation_telegram SET box=NULL,login_box=NULL,chat_box=NULL,chat_name=NULL,bot_id=NULL,registration='invite',version=gen_random_uuid()")
     await require('./telegram.cjs')({page,origin,sql,click,input})
     console.log('OK installation access after password and TOTP, Telegram setup and automatic lock')
   }finally{

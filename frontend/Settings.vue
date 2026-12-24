@@ -8,6 +8,7 @@ import Credentials from './Credentials.vue'
 import DeleteBook from './DeleteBook.vue'
 import Icon from './Icon.vue'
 import InstallationPanel from './InstallationPanel.vue'
+import AiConnection from './AiConnection.vue'
 import MemberZone from './MemberZone.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -22,6 +23,7 @@ const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
+  installationAi:'Нейросеть установки',budgetAi:'Нейросеть бюджета',
   linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',rights:'Права пользователей',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
@@ -36,11 +38,11 @@ function back(){
   screen.value='menu'
   error.value=''
 }
-watch(admin,ok=>{if(!ok && screen.value==='properties')back()})
+watch(admin,ok=>{if(!ok && (screen.value==='properties'||screen.value==='budgetAi'))back()})
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
 const installationScreen=computed(()=>{
   const s=screen.value
-  if(s==='installation'||s==='telegram'||s==='registration'||s==='rights')return s
+  if(s==='installation'||s==='telegram'||s==='registration'||s==='rights'||s==='installationAi')return s
 })
 watch(management,ok=>{if(!ok && installationScreen.value)back()})
 function properties(){
@@ -115,6 +117,9 @@ async function save(){
         <button v-if="admin" :aria-label="titles.properties" aria-describedby="properties-hint" :autofocus="last==='properties'" @click="properties">
           <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, ID и категория комиссии</small></span><Icon name="next" :size="16"/>
         </button>
+        <button v-if="admin" :autofocus="last==='budgetAi'" @click="screen='budgetAi'">
+          <Icon name="key"/><span>{{titles.budgetAi}}</span><Icon name="next" :size="16"/>
+        </button>
         <button :aria-label="admin?titles.people:'Участники'" :aria-describedby="admin?'people-hint':undefined" :autofocus="last==='people'" @click="screen='people'">
           <Icon name="people"/><span>{{admin?'Участники и приглашения':'Участники'}}<small v-if="admin" id="people-hint">Люди и сервисные аккаунты</small></span><Icon name="next" :size="16"/>
         </button>
@@ -143,6 +148,9 @@ async function save(){
           <button :autofocus="last==='telegram'" @click="screen='telegram'">
             <Icon name="send"/><span>{{titles.telegram}}</span><Icon name="next" :size="16"/>
           </button>
+          <button :autofocus="last==='installationAi'" @click="screen='installationAi'">
+            <Icon name="key"/><span>{{titles.installationAi}}</span><Icon name="next" :size="16"/>
+          </button>
         </template>
       </section>
       <small v-if="notice" role="status" class="mint">{{notice}}</small>
@@ -156,6 +164,7 @@ async function save(){
     <TwoFactor v-else-if="screen==='otp'" v-model:busy="busy" @done="back" @credentials="screen='account'"/>
     <Sessions v-else-if="screen==='sessions'" v-model:busy="busy"/>
     <ApiKeys v-else-if="screen==='keys'"/>
+    <AiConnection v-else-if="screen==='budgetAi' && admin" v-model:busy="busy"/>
     <template v-else-if="screen==='preferences'">
       <MemberZone v-model:busy="busy"/>
       <div class="field">

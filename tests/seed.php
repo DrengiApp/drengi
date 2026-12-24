@@ -11,7 +11,7 @@ $db->transactional(static function ($db) {
     // The browser fixture and its relative dates below use the Berlin calendar.
     $db->executeStatement("SET LOCAL TIME ZONE 'Europe/Berlin'");
     $db->executeStatement("DELETE FROM market_rates WHERE source NOT IN ('base','fixed','peg')");
-    $db->executeStatement('TRUNCATE sessions,login_limits,telegram_links,telegram_access,api_keys,book_addresses,book_invitations,book_members,book_copies,book_sources,history,entries,manual_rates,rate_rules,live_rates,rate_sync,rate_corrections,assets,icons,objects,books RESTART IDENTITY');
+    $db->executeStatement('TRUNCATE sessions,login_limits,telegram_links,telegram_access,ai_connections,api_keys,book_addresses,book_invitations,book_members,book_copies,book_sources,history,entries,manual_rates,rate_rules,live_rates,rate_sync,rate_corrections,assets,icons,objects,books RESTART IDENTITY');
     $db->executeStatement('DELETE FROM app_users WHERE NOT launcher');
     $db->executeStatement("UPDATE app_users SET theme=NULL,login=NULL,password_hash=NULL,otp_secret=NULL,otp_step=NULL,otp_recovery='{}',otp_failures=0 WHERE launcher");
     $db->executeStatement("INSERT INTO books VALUES ('personal','Личный бюджет',current_date-1,9,1),
@@ -61,7 +61,7 @@ $db->transactional(static function ($db) {
     foreach (['assets','books','entries','rate_rules','manual_rates','history','sessions','book_members','book_sources','archive_users',
         'app_users','my_books','login_limits','resettable_otp','book_people','book_invitations','invitation_info','api_keys','api_identity','book_key_ids','book_addresses',
         'current_book_address','installation_rights','account_rights','my_rights','registration_invites',
-        'telegram_links','telegram_access'] as $table) {
+        'telegram_links','telegram_access','ai_connections','effective_ai','shared_ai','telegram_ai'] as $table) {
         if ($db->fetchOne("SELECT has_table_privilege(current_user,?,'SELECT')",[$table])) {
             throw new RuntimeException('Rates process can read '.$table);
         }

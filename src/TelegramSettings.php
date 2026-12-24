@@ -9,7 +9,12 @@ final readonly class TelegramSettings
 {
     private const CHANGED = 'Настройки Telegram изменились. Открой их заново.';
 
-    public function __construct(private Connection $db, private string $key, private \Closure $lookup=self::getMe(...)) {}
+    private SecretBox $box;
+
+    public function __construct(private Connection $db, #[\SensitiveParameter] string $key, private \Closure $lookup=self::getMe(...))
+    {
+        $this->box = new SecretBox($key);
+    }
 
     private static function getMe(#[\SensitiveParameter] string $token): array
     {
@@ -38,27 +43,11 @@ final readonly class TelegramSettings
         return ['id'=>$match[1],'username'=>$result['username'],'name'=>$result['first_name']];
     }
 
-    private function read(string $box): array
-    {
-        $raw = base64_decode($box,true);
-        $length = SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
-        $json = is_string($raw) && strlen($raw)>$length ?
-            sodium_crypto_secretbox_open(substr($raw,$length),substr($raw,0,$length),$this->key) : false;
-        Problem::check(is_string($json),'Не удалось прочитать настройки Telegram. Проверь ключ установки.',503);
-        return json_decode($json,true,16,JSON_THROW_ON_ERROR);
-    }
-
-    private function seal(#[\SensitiveParameter] array $config): string
-    {
-        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-        return base64_encode($nonce.sodium_crypto_secretbox(json_encode($config,JSON_THROW_ON_ERROR),$nonce,$this->key));
-    }
-
     public function client(string $origin, ?\Closure $transport=null): array
     {
         $row = $this->db->fetchAssociative('SELECT version,login_box FROM login_options');
         Problem::check(isset($row['login_box']),'Вход через Telegram недоступен.',403);
-        $config = $this->read($row['login_box']);
+        $config = $this->box->read($row['login_box']);
         $args = [$config['id'],$config['secret'],$origin.'/auth/telegram'];
         if ($transport!==null) $args[] = $transport;
         return [new TelegramOidc(...$args),$row['version']];
@@ -66,11 +55,11 @@ final readonly class TelegramSettings
 
     private function write(string $version, #[\SensitiveParameter] ?array $config): string
     {
-        $box = $config===null ? null : $this->seal($config);
+        $box = $config===null ? null : $this->box->seal($config);
         $client = !isset($config['clientSecret']) ? null :
-            $this->seal(['id'=>$config['bot']['id'],'secret'=>$config['clientSecret']]);
+            $this->box->seal(['id'=>$config['bot']['id'],'secret'=>$config['clientSecret']]);
         $bot = $client===null ? null : $config['bot'];
-        $chat = $bot && $config['chat'] ? $this->seal(['token'=>$config['token']]) : null;
+        $chat = $bot && $config['chat'] ? $this->box->seal(['token'=>$config['token']]) : null;
         // Check the version and the session policy again after a potentially slow getMe.
         $next = $this->db->fetchOne("UPDATE installation_telegram SET box=?,login_box=?,bot_id=?,chat_name=?,chat_box=?,version=gen_random_uuid(),
             registration=CASE WHEN ?::text IS NULL AND registration='telegram' THEN 'invite' ELSE registration END
@@ -85,7 +74,7 @@ final readonly class TelegramSettings
             chat_box IS NOT NULL AS chatting FROM installation_telegram');
         Problem::check((bool)$row,'Подтверди доступ к управлению установкой.',403);
         $version = $row['version'];
-        $config = $row['box']===null ? null : $this->read($row['box']);
+        $config = $row['box']===null ? null : $this->box->read($row['box']);
         if ($action!=='telegramSettings') Problem::check(($p['version']??null)===$version,self::CHANGED,409);
         if ($action==='registrationSave') {
             $mode = $p['registration']??null;

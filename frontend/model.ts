@@ -47,7 +47,10 @@ export type InstallationStats = {users:number;protectedUsers:number;services:num
 export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
 export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration}
-export type TelegramAccess = {version:string;username:string;linked:boolean;enabled:boolean;zone:string|null}
+export type TelegramAccess = {version:string;username:string;linked:boolean;enabled:boolean;zone:string|null;
+  provider:string|null;base:string|null;ai:boolean;available:boolean|null}
+type AiUsage = {telegram:boolean;receipts:boolean}
+export type AiConfig = AiUsage&{version:string|null;own:boolean;base:string;model:string;voice:string;shared:(AiUsage&{base:string})|null}
 export const telegramLogin=ref(false)
 export const registration=ref<Registration>('invite')
 type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;ids:string[]}[];setup?:boolean;zones?:string[]}
@@ -359,6 +362,8 @@ type Answers = {
   telegramComplete:{ok:true;book?:string;backup?:{login:string;password:string}}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
+  installationAi:AiConfig&{remainingMs:number};saveInstallationAi:AiConfig
+  budgetAi:AiConfig;saveBudgetAi:AiConfig
   telegramSettings:TelegramConfig&{remainingMs:number}; telegramCheck:{bot:TelegramBot}; telegramSave:TelegramConfig; telegramRemove:TelegramConfig
   telegramAccess:{chat:TelegramAccess|null}; saveTelegramAccess:{chat:TelegramAccess}
   otpSetup:{qr:string;secret:string;uri:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
@@ -422,7 +427,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete',
-    'sessions','revokeSession','installationStats','installationRights','saveInstallationRights',
+    'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
     'telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData

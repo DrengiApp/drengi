@@ -19,6 +19,9 @@ final readonly class Installation
             $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
         } elseif ($action==='installationRights' || $action==='saveInstallationRights') {
             $out = $this->db->transactional(fn()=>(new InstallationRights($this->db))->manage($p,$action==='saveInstallationRights'));
+        } elseif ($action==='installationAi' || $action==='saveInstallationAi') {
+            $out = $this->db->transactional(fn()=>(new AiSettings($this->db,self::secretKey('ai')))
+                ->manage(true,$action==='saveInstallationAi',$p));
         } else {
             $out = (new TelegramSettings($this->db,self::secretKey('telegram')))->handle($action,$p);
         }

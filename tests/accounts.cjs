@@ -107,6 +107,8 @@ async function apiKeys(owner,bob,home,member,ownerPass,bobPass){
   await wait(bob,'Обновление авторизации')
   await layout(bob)
   await click(bob,'Отмена')
+  await api(bob,'budgetAi',member,403)
+  await api(bob,'saveBudgetAi',member,403)
   assert.equal((await api(bob,'apiKeys',member)).keys.length,0)
   assert.equal(await field(bob,'Название ключа').inputValue(),'Личный отчёт')
   await click(bob,'Создать ключ')
@@ -902,7 +904,7 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.equal((await api(other,'deleteBook',trial.ctx,403)).appOnly,true)
   assert.equal((await api(owner,'deleteBook',trial.ctx,403)).passwordOnly,false)
   await api(owner,'reauthenticate',{...setup,passwordOnly:true},422)
-  for(const action of ['installationStats','installationRights','saveInstallationRights','telegramSettings','telegramCheck','telegramSave','telegramRemove']){
+  for(const action of ['installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi','telegramSettings','telegramCheck','telegramSave','telegramRemove']){
     const denied=await api(other,action,{identity,verified_by:'app',appOnly:false},403)
     assert.equal(denied.step,'reauth')
     assert.equal(denied.appOnly,true)

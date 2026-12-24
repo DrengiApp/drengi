@@ -13,10 +13,12 @@ final readonly class TelegramAccess
     public function settings(Accounts $accounts, array $viewer, array $p, bool $save): ?array
     {
         $current = $this->db->fetchAssociative(<<<'SQL'
-            SELECT o.version,o.chat_name AS username,l.user_id IS NOT NULL AS linked,a.permission IS NOT NULL AS enabled,a.zone
+            SELECT o.version,o.chat_name AS username,l.user_id IS NOT NULL AS linked,a.permission IS NOT NULL AS enabled,a.zone,
+                c.provider,c.base,c.telegram AS available,coalesce(a.permission IS NOT NULL AND a.ai_version=c.provider,false) AS ai
             FROM login_options o LEFT JOIN telegram_links l ON l.bot_id=o.bot_id
             LEFT JOIN telegram_access a ON a.user_id=l.user_id
                 AND a.book=current_setting('drengi.book') AND a.member=current_setting('drengi.member')
+            LEFT JOIN effective_ai c ON c.telegram OR a.ai_version=c.provider
             WHERE o.chat_name IS NOT NULL
             SQL);
         if (!$save) return $current ?: null;
@@ -24,27 +26,31 @@ final readonly class TelegramAccess
         Problem::check($current && $current['linked'] && ($p['version']??null)===$current['version'],
             'Настройки Telegram изменились. Открой предпочтения заново.',409);
         $enable = $p['enabled'];
-        if ($current['enabled']===$enable) return $current;
+        $provider = $enable ? ($p['provider']??null) : null;
+        Problem::check($provider===null || ($current['available'] && $provider===$current['provider']),
+            'Подключение нейросети изменилось. Открой предпочтения заново.',409);
+        if ($current['enabled']===$enable && $current['ai']===($provider!==null)) return $current;
         if ($enable) {
-            $accounts->requireRecent($p,allowPassword:true);
+            if (!$current['enabled'] || $provider!==null) $accounts->requireRecent($p,allowPassword:true);
             $zone = $viewer['timezone'];
             if (!$zone || $zone==='device') $zone = $p['zone']??'UTC';
             Clock::zone($zone);
             $current['zone'] = $zone;
             $changed = $this->db->executeStatement(<<<'SQL'
-                INSERT INTO telegram_access(user_id,book,member,zone)
-                    SELECT l.user_id,current_setting('drengi.book'),current_setting('drengi.member'),?
+                INSERT INTO telegram_access(user_id,book,member,zone,ai_version)
+                    SELECT l.user_id,current_setting('drengi.book'),current_setting('drengi.member'),?,?
                     FROM telegram_links l JOIN login_options o USING(bot_id)
                     WHERE l.user_id=? AND o.version=? AND o.chat_name IS NOT NULL
-                ON CONFLICT(book,member) DO UPDATE SET permission=gen_random_uuid(),zone=excluded.zone
-                SQL,[$zone,$p['identity'],$current['version']]);
+                ON CONFLICT(book,member) DO UPDATE SET permission=gen_random_uuid(),zone=excluded.zone,ai_version=excluded.ai_version
+                SQL,[$zone,$provider,$p['identity'],$current['version']]);
         } else {
-            $changed = $this->db->executeStatement("UPDATE telegram_access SET permission=NULL
+            $changed = $this->db->executeStatement("UPDATE telegram_access SET permission=NULL,ai_version=NULL
                 WHERE user_id=? AND book=current_setting('drengi.book') AND member=current_setting('drengi.member')",
                 [$p['identity']]);
         }
         Problem::check($changed===1,'Не удалось изменить доступ. Проверь привязку Telegram.',409);
         $current['enabled'] = $enable;
+        $current['ai'] = $provider!==null;
         return $current;
     }
 }
