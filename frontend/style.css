@@ -107,6 +107,10 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .topbar .brand,.utilities,.led {flex:none}
 .led {width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px var(--soft)}
 .utilities {gap:3px}
+.topbar.colored {--muted:var(--ink);--mint-text:var(--ink);--ring:var(--ink);background:var(--book-bar);
+  --edge:color-mix(in srgb,var(--ink) 24%,transparent);--tint:color-mix(in srgb,var(--ink) 10%,var(--book-bar));border-color:var(--edge)}
+.topbar.colored .led {background:var(--book-accent);box-shadow:0 0 0 4px var(--tint)}
+.topbar.colored .bookname:hover span:nth-child(2) {text-decoration:underline;text-underline-offset:3px}
 .layout {display:grid;grid-template-columns:clamp(195px,16.1vw,242px) minmax(0,1fr);gap:var(--gap);align-items:start;
   padding-top:var(--gap);padding-bottom:40px}
 .layout.home {grid-template-columns:clamp(195px,16.1vw,242px) minmax(0,1fr) clamp(324px,28.2vw,450px)}
@@ -158,6 +162,24 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .identity>span:not(.avatar) {flex:1;display:grid;gap:3px}
 .identity .link {flex:none}
 .identity:is(button,a):hover {box-shadow:inset 0 0 0 1px var(--mint-text)}
+.identity.colored {--mint-text:var(--book-accent);--soft:var(--book-bar)}
+.identity.colored[aria-current=true] {color:var(--ink);--muted:var(--ink)}
+.identity.colored .book-icon {color:var(--book-accent)}
+.header-colors {display:grid;gap:6px}
+.color-demo {background:var(--book-bar,var(--layer));border-radius:10px;padding:4px 11px;font-weight:600;gap:6px}
+.color-demo button {min-height:34px;font-size:.88rem;gap:5px}
+.color-demo button:hover {text-decoration:underline;text-underline-offset:3px}
+.swatches {display:grid;grid-template-columns:repeat(12,1fr)}
+.swatches label {position:relative;display:grid;place-items:center;min-height:38px;cursor:pointer}
+.swatches input[type=radio] {position:absolute;width:100%;height:100%;opacity:0}
+.swatches span {display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--book-accent);color:var(--bar)}
+.swatches input:checked+span,.swatches label:hover span {outline:2px solid var(--book-accent);outline-offset:2px}
+.swatches input:focus-visible+span {outline:2px solid var(--ink);outline-offset:2px}
+@media (max-width:480px),(pointer:coarse) {
+  .swatches {grid-template-columns:repeat(6,1fr)}
+  .swatches label,.color-demo button {min-height:44px}
+  .swatches span {width:29px;height:29px}
+}
 .people-list {display:grid;gap:6px}
 .avatar {border-radius:50%;object-fit:cover}
 .identity .avatar {display:grid;place-items:center;width:38px;height:38px;flex:none;color:var(--mint-text);background:var(--well);font-size:1.07rem}

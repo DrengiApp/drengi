@@ -43,9 +43,9 @@ final class Accounts
             $profile = $this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$user['id']]);
             if ($profile) $user['telegramProfile'] = json_decode($profile,true);
         }
-        $books = $this->db->fetchAllAssociative("SELECT book,name,profile,admin,
+        $books = $this->db->fetchAllAssociative("SELECT book,name,profile,admin,header_color AS \"headerColor\",
             array_to_json(ARRAY(SELECT address FROM book_addresses a WHERE a.book=m.book ORDER BY slot DESC)) AS ids
-            FROM my_books m
+            FROM my_book_overview m
             ORDER BY book='personal' DESC,lower(name),book");
         foreach ($books as &$book) $book['ids'] = json_decode($book['ids']);
         return compact('user','books');

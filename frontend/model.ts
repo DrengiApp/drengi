@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import {localDate} from './dateTime'
+import mark from './mark.svg?raw'
 
 export const kinds = {expense:'Расходы',income:'Доходы',transfer:'Переводы',exchange:'Обмены'}
 export type Kind = keyof typeof kinds
@@ -59,7 +60,7 @@ type AiUsage = {telegram:boolean;receipts:boolean}
 export type AiConfig = AiUsage&{version:string|null;own:boolean;base:string;model:string;voice:string;shared:(AiUsage&{base:string})|null}
 export const telegramLogin=ref(false)
 export const registration=ref<Registration>('invite')
-type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;ids:string[]}[];setup?:boolean;zones?:string[]}
+type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;headerColor:string;ids:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   redirect?:string;expires?:number|null;canExtend?:boolean
@@ -93,19 +94,48 @@ export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invi
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
-watch(dark,v=>{
-  const root=document.documentElement
-  root.dataset.theme=v?'dark':'light'
-  document.querySelector<HTMLMetaElement>('meta[name=color-scheme]')!.content=root.dataset.theme
-  document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content=getComputedStyle(root).getPropertyValue('--bar').trim()
-},{immediate:true})
-const defaults={defaultAccount:'',masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
+const defaults={headerColor:'',defaultAccount:'',masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
   balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
 type Preferences=typeof defaults
 export const prefs=reactive(structuredClone(defaults))
+// Header backgrounds and matching icon colours, dark and light respectively.
+export const bookColors=[
+  ['rose','Малиновый','#67203f','#ffd5e4','#ff83b1','#bf1655'],
+  ['coral','Коралловый','#6a2a27','#ffd8d2','#ff887a','#c3322b'],
+  ['orange','Оранжевый','#673615','#ffdeb9','#ffa35c','#ae4807'],
+  ['amber','Янтарный','#58420c','#ffebac','#ffcf4e','#926208'],
+  ['lime','Лаймовый','#364b14','#e2f5af','#b7df57','#587705'],
+  ['green','Зелёный','#164d33','#c6f3d5','#65df8f','#0a7b3b'],
+  ['teal','Бирюзовый','#104b4b','#b6f1e9','#4ddac5','#007768'],
+  ['cyan','Голубой','#124660','#c4edff','#60d5ff','#006d96'],
+  ['blue','Синий','#1d3976','#cfdeff','#75adff','#205ac3'],
+  ['indigo','Индиго','#372c75','#dcd8ff','#a69aff','#5040c6'],
+  ['violet','Фиолетовый','#502771','#ecd4ff','#c693ff','#8036b8'],
+  ['pink','Розовый','#622356','#fbd1f4','#ff8ce2','#ae238f'],
+].map(([id,name,night,day,bright,deep])=>({id,name,night,day,bright,deep}))
+export function bookTint(id:string){
+  const c=bookColors.find(c=>c.id===id)
+  return c && {'--book-bar':dark.value?c.night:c.day,'--book-accent':dark.value?c.bright:c.deep}
+}
+export const headerTint=computed(()=>bookTint(prefs.headerColor))
+const favicon=document.querySelector<HTMLLinkElement>('link[rel=icon]')!
+const originalMark=favicon.href
+export const headerMark=computed(()=>{
+  const accent=headerTint.value?.['--book-accent']
+  if(!accent)return originalMark
+  const svg=mark.replace('#7fe5b0',accent).replace('#103227',dark.value?'#10141a':'#ffffff')
+  return 'data:image/svg+xml,'+encodeURIComponent(svg)
+})
+watch([dark,headerTint],([v,tint])=>{
+  const root=document.documentElement
+  root.dataset.theme=v?'dark':'light'
+  document.querySelector<HTMLMetaElement>('meta[name=color-scheme]')!.content=root.dataset.theme
+  document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content=tint?.['--book-bar']??getComputedStyle(root).getPropertyValue('--bar').trim()
+  favicon.href=headerMark.value
+},{immediate:true})
 const pending:Partial<Preferences>={}
 let savingPrefs:Promise<void>|undefined
 let snapshot=JSON.stringify(prefs)
@@ -578,7 +608,7 @@ async function legacySettings(next:Catalog){
     for(const [key,v] of Object.entries(defaults)){
       const value=raw[key]
       if(Array.isArray(v)?Array.isArray(value)&&value.length<=4000&&value.every(i=>typeof i==='string'&&i.length<=128):
-        typeof v==='boolean'?typeof value==='boolean':key!=='defaultAccount'&&next.assets.some(a=>a.id===value))
+        typeof v==='boolean'?typeof value==='boolean':key!=='headerColor'&&key!=='defaultAccount'&&next.assets.some(a=>a.id===value))
         Object.assign(values,{[key]:value})
     }
     if(typeof raw.balanceConvert!=='boolean')values.balanceConvert=!!values.balanceUnit

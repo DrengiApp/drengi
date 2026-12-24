@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {nextTick,ref,watch} from 'vue'
-import {account,api,asof,books,bootstrap,changes,dark,day,hidden,inviteToken,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
+import {account,api,asof,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
   local,oauthTicket,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
@@ -133,9 +133,9 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
 <template>
   <template v-if="!locked && !replaced && state">
     <a href="#main" class="skip" @click.prevent="$refs.content && ($refs.content as HTMLElement).focus()">К содержимому</a>
-    <header class="topbar">
+    <header class="topbar" :class="{colored:headerTint}" :style="headerTint">
       <div class="frame between">
-        <a class="brand" href="#home" aria-label="Дреньги" @click.prevent="go('home')"><img src="./mark.svg" alt=""><span>Дреньги</span></a>
+        <a class="brand" href="#home" aria-label="Дреньги" @click.prevent="go('home')"><img :src="headerMark" alt=""><span>Дреньги</span></a>
         <button class="bookname" :disabled="saving" :aria-label="'Мои бюджеты · '+state.book.name" :title="state.book.name" @click="directory=true">
           <span class="led"></span><span>{{state.book.name}}</span><Icon name="down" :size="14"/>
         </button>

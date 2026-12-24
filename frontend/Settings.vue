@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
+import {account,accounts,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
@@ -174,6 +174,20 @@ async function save(){
       </div>
       <TelegramAccess v-if="telegramLogin" v-model:busy="busy" @credentials="screen='account'"/>
       <h3>Интерфейс</h3>
+      <fieldset class="header-colors" aria-label="Цвет шапки">
+        <div class="between color-demo" :style="headerTint">
+          <span class="inline"><img :src="headerMark" width="22" height="22" alt="">Цвет шапки</span>
+          <button type="button" class="inline" :aria-pressed="!headerTint" @click="prefs.headerColor=''">
+            <Icon :name="headerTint?'undo':'check'" :size="15"/>По умолчанию
+          </button>
+        </div>
+        <div class="swatches">
+          <label v-for="c in bookColors" :key="c.id" :style="bookTint(c.id)" :title="c.name">
+            <input type="radio" name="headerColor" v-model="prefs.headerColor" :value="c.id" :aria-label="c.name">
+            <span><Icon v-if="prefs.headerColor===c.id" name="check" :size="17"/></span>
+          </label>
+        </div>
+      </fieldset>
       <label class="inline"><input type="checkbox" v-model="prefs.month" @change="prefs.monthFolded=false">Сводка за месяц в боковом меню</label>
       <label class="inline"><input type="checkbox" v-model="prefs.masked">Скрывать суммы</label>
       <label class="inline"><input type="checkbox" v-model="prefs.tags">Теги в форме ввода</label>

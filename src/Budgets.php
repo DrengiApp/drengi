@@ -371,6 +371,8 @@ final readonly class Budgets
         Problem::check(is_array($values) && count($values)>0);
         foreach ($values as $field=>$value) {
             $valid = match ($field) {
+                'headerColor' => in_array($value,['','rose','coral','orange','amber','lime','green',
+                    'teal','cyan','blue','indigo','violet','pink'],true),
                 'defaultAccount','balanceUnit','reportUnit','statementUnit' => is_string($value) &&
                     ($value==='' || ($field==='defaultAccount'
                         ? $this->db->fetchOne("SELECT 1 FROM objects WHERE kind='account' AND id=?",[$value])
