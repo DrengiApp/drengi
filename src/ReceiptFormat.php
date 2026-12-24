@@ -25,5 +25,5 @@ abstract class ReceiptFormat
         return [];
     }
 
-    abstract public static function document(array $qr, array $response): array;
+    abstract public static function document(array $qr, array $response, bool $original=false): array;
 }

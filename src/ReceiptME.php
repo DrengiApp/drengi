@@ -55,7 +55,7 @@ final class ReceiptME extends ReceiptFormat
         return $data;
     }
 
-    public static function document(array $qr, array $response): array
+    public static function document(array $qr, array $response, bool $original=false): array
     {
         $q = $qr['query'];
         Problem::check(is_string($response['iic']??null) && strcasecmp(trim($response['iic']),$q['iic'])===0
@@ -76,8 +76,37 @@ final class ReceiptME extends ReceiptFormat
                 'amount'=>ReceiptAmounts::decimal($row['priceAfterVat']??$row['price']??null),
             ];
         }
+        if (!$original && $currency==='EUR' && $items && $total!=='0') self::roundVat($response,$total,$items);
         return compact('currency','total','payments','items')+[
             'seller'=>trim($response['seller']['name']??''),'issuer'=>$qr['issuer'],'instant'=>$qr['instant'],
         ];
+    }
+
+    /** Some issuers round the net and VAT separately. Require both subtotals to explain the final cent. */
+    private static function roundVat(array $response, string $total, array &$items): void
+    {
+        if (!isset($response['totalPriceWithoutVAT'],$response['totalVATAmount'])) return;
+        $gross = '0';
+        foreach ($items as $item) $gross = bcadd($gross,$item['amount'],18);
+        if (bccomp(bcround($gross,2),$total,18)===0 || bccomp(ltrim(bcsub($gross,$total,18),'-'),'0.01',18)>=0) return;
+        $net = $vat = '0';
+        try {
+            foreach (array_values($response['items']) as $i=>$row) {
+                $base = ReceiptAmounts::decimal($row['priceBeforeVat']??null);
+                $tax = ReceiptAmounts::decimal($row['vatAmount']??0);
+                if (bccomp(bcadd($base,$tax,18),$items[$i]['amount'],18)!==0) return;
+                $net = bcadd($net,$base,18);
+                $vat = bcadd($vat,$tax,18);
+            }
+            $net = bcround($net,2);
+            $vat = bcround($vat,2);
+            if (bccomp($net,ReceiptAmounts::decimal($response['totalPriceWithoutVAT']),18)!==0
+                || bccomp($vat,ReceiptAmounts::decimal($response['totalVATAmount']),18)!==0
+                || bccomp(bcadd($net,$vat,2),$total,18)!==0) return;
+            $cents = ReceiptAmounts::allocate(array_column($items,'amount'),$total,ReceiptAmounts::minor($total,2));
+        } catch (Problem) {
+            return; // Unverified tax details must not prevent manual review of the printed amounts.
+        }
+        foreach ($cents as $i=>$amount) $items[$i]['amount'] = ReceiptAmounts::decimal(bcdiv($amount,'100',2));
     }
 }

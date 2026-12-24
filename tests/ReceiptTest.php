@@ -38,6 +38,28 @@ final class ReceiptTest extends TestCase
         ReceiptME::document($qr,['issuerTaxNumber'=>'11111111']+$response);
     }
 
+    public function testNetAndVatMustIndependentlyExplainTheFinalCent(): void
+    {
+        $qr = ReceiptME::read(str_replace('72.00','5.00',self::LINK));
+        $raw = ['iic'=>$qr['query']['iic'],'issuerTaxNumber'=>'00000000','totalPrice'=>5,
+            'totalPriceWithoutVAT'=>'4.79','totalVATAmount'=>'0.21','items'=>[
+                ['name'=>'Rice','priceAfterVat'=>'1.604','priceBeforeVat'=>'1.503','vatAmount'=>'0.101'],
+                ['name'=>'Soap','priceAfterVat'=>'2.608','priceBeforeVat'=>'2.503','vatAmount'=>'0.105'],
+                ['name'=>'Bag','priceAfterVat'=>'0.78','priceBeforeVat'=>'0.78'],
+            ]];
+        $prices = static fn($response,$original=false)=>array_column(ReceiptME::document($qr,$response,$original)['items'],'amount');
+        $printed = ['1.604','2.608','0.78'];
+        self::assertSame(['1.61','2.61','0.78'],$prices($raw));
+        self::assertSame($printed,$prices($raw,true));
+        self::assertSame($printed,$prices(['totalPriceWithoutVAT'=>'4.78','totalVATAmount'=>'0.22']+$raw));
+        self::assertSame($printed,$prices(['totalPrice'=>5.01]+$raw));
+        self::assertSame($printed,$prices(['currency'=>['code'=>'USD']]+$raw));
+        $raw['items'][0]['vatAmount'] = '0.102';
+        self::assertSame($printed,$prices($raw));
+        unset($raw['items'][0]['vatAmount']);
+        self::assertSame($printed,$prices($raw));
+    }
+
     public function testQrOnTheLastOfThreePdfPagesIsReadInOrder(): void
     {
         $png = (new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer(600)))->writeString(self::LINK);
@@ -114,6 +136,7 @@ final class ReceiptTest extends TestCase
     {
         $rows = fn(...$amounts)=>array_map(fn($amount)=>compact('amount'),$amounts);
         self::assertSame(['1346','432','222'],ReceiptAmounts::split($rows('13.4567','4.3266','2.2167'),'20',2));
+        self::assertSame(['9000','100','101'],ReceiptAmounts::split($rows('90','1.002','1.003'),'92.01',2));
         self::assertSame(['512','1024','1535'],ReceiptAmounts::split($rows(10,20,30),'60',2,'0','3071'));
         self::assertSame(['1','1','0','0'],ReceiptAmounts::split($rows(1,1,1,0),'3',0,'0','2'));
         self::assertSame(['7200','900','500'],ReceiptAmounts::split([

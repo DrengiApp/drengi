@@ -366,6 +366,35 @@ final class ReceiptLedgerTest extends TestCase
         self::assertCount(2,$mixed['files']);
     }
 
+    public function testTaxRoundingKeepsTheOriginalAndAnUnexplainedDifferenceKeepsThePhoto(): void
+    {
+        $raw = ['totalPriceWithoutVAT'=>'4.80','totalVATAmount'=>'0.20','items'=>[
+            ['name'=>'Rice','quantity'=>1,'priceAfterVat'=>'1.604','priceBeforeVat'=>'1.502','vatAmount'=>'0.102'],
+            ['name'=>'Soap','quantity'=>1,'priceAfterVat'=>'2.604','priceBeforeVat'=>'2.502','vatAmount'=>'0.102'],
+            ['name'=>'Bag','quantity'=>1,'priceAfterVat'=>'0.80','priceBeforeVat'=>'0.80'],
+        ]];
+        $id = $this->add()['receipt']['id'];
+        $row = $this->process($id,$raw)['receipt'];
+        self::assertSame('',$row['issue']);
+        self::assertSame(['1.6','2.6','0.8'],array_column($row['data']['items'],'amount'));
+        self::assertSame(['1.604','2.604','0.8'],array_column($this->inbox->fiscal($id)['document']['items'],'amount'));
+        $confirmed = $this->inbox->change($this->confirm($row))['receipt'];
+        self::assertSame($row['op'],$confirmed['op']);
+        self::assertSame(['160','260','80'],array_column($confirmed['data']['items'],'minor'));
+
+        $link = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic='.str_repeat('C',32)
+            .'&crtd=2026-03-08T10:20:30+01:00&prc=5';
+        $image = (new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer(640)))->writeString($link);
+        $other = $this->inbox->add(['request'=>$this->id(),'account'=>'bank'],[$image])['receipt']['id'];
+        unset($raw['totalVATAmount']);
+        $problem = $this->process($other,$raw)['receipt'];
+        self::assertStringContainsString('не сходятся',$problem['issue']);
+        self::assertCount(1,$problem['files']);
+        self::assertSame(['-500'],array_column($this->read->lines($problem['op']),'minor'));
+        $this->expectException(Problem::class);
+        $this->inbox->change($this->confirm($problem));
+    }
+
     public function testAttachedExpenseCannotBeOverwrittenAfterEditOrDeletion(): void
     {
         $editor = new Editor($this->db,'Europe/Berlin');

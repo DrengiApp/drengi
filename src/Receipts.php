@@ -81,7 +81,7 @@ final readonly class Receipts
         $qr = ReceiptFormat::recognize($row['data']['qr']??$row['source']);
         Problem::check($row['evidence'] && $qr && $qr['fiscal']===$row['fiscal'],'Нет исходного фискального ответа.',404);
         $raw = $this->db->fetchOne('SELECT evidence FROM receipts WHERE id=?',[$id]);
-        $document = $qr['format']::document($qr,json_decode($raw,true,512,JSON_THROW_ON_ERROR));
+        $document = $qr['format']::document($qr,json_decode($raw,true,512,JSON_THROW_ON_ERROR),true);
         ReceiptDocument::check($document+['zone'=>$row['data']['zone']]);
         return ['document'=>array_intersect_key($document,array_flip(['seller','currency','total','payments','items']))
             + ['instant'=>$qr['instant']]];

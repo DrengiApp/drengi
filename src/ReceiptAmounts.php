@@ -55,11 +55,21 @@ final class ReceiptAmounts
 
         // Use the same denominator for all shares. Never round a rate or an intermediate discount.
         $factor = $discount==='0' ? '1' : $eligible;
-        $base = bcmul($net,$factor,36);
-        $remaining = $debit;
         foreach ($amounts as $i=>$amount) {
             $weight = !empty($items[$i]['exclude']) ? $factor : bcsub($factor,$discount,18);
-            $part = bcmul(bcmul($amount,$weight,36),$debit,36);
+            $amounts[$i] = bcmul($amount,$weight,36);
+        }
+        // Without conversion or discount a price already in whole cents must stay exact.
+        $base = $discount==='0' && $debit===$target ? $total : bcmul($net,$factor,36);
+        return self::allocate($amounts,$base,$debit);
+    }
+
+    /** Allocate a verified total, rounding each exact share down or up by at most one minor unit. */
+    public static function allocate(array $weights, string $base, string $debit): array
+    {
+        $remaining = $debit;
+        foreach ($weights as $i=>$weight) {
+            $part = bcmul($weight,$debit,36);
             $out[$i] = bcdiv($part,$base,0);
             $remainders[$i] = bcmod($part,$base,36);
             $remaining = bcsub($remaining,$out[$i],0);
@@ -68,9 +78,11 @@ final class ReceiptAmounts
         uasort($remainders,static fn($a,$b)=>bccomp($b,$a,36));
         foreach (array_keys($remainders) as $i) {
             if ($remaining==='0') break;
+            Problem::check($remaining[0]!=='-' && bccomp($remainders[$i],'0',36)>0,'Проверь округление чека.');
             $out[$i] = bcadd($out[$i],'1',0);
             $remaining = bcsub($remaining,'1',0);
         }
+        Problem::check($remaining==='0','Проверь округление чека.');
         return $out;
     }
 }

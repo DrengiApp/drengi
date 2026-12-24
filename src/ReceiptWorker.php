@@ -101,11 +101,12 @@ final readonly class ReceiptWorker
                     // Reconciliation can be lifted without changing this receipt. Recheck it on every read.
                     if (($problem->fields['code']??'')!=='account_reconciled') $issue = $problem->getMessage();
                 }
+                $complete = $evidence && empty($data['ai']) && self::complete($data,$issue);
                 $this->db->executeStatement('UPDATE receipts SET due=NULL,lease=NULL,revision=revision+1,
                     data=?,evidence=coalesce(?,evidence),issue=?,op=?,op_version=? WHERE id=?',[
                     json_encode($data,JSON_THROW_ON_ERROR),$evidence ? json_encode($evidence,JSON_THROW_ON_ERROR) : null,
                     $issue,$row['op'],$row['op_version'],$id]);
-                if ($evidence && empty($data['ai']) && self::complete($data)) {
+                if ($complete) {
                     $media = new ReceiptFiles($this->db);
                     if (!in_array('application/pdf',array_column($media->listing($id),'mime'),true)) $media->remove($id);
                 }
@@ -209,14 +210,15 @@ final readonly class ReceiptWorker
         });
     }
 
-    private static function complete(array $data): bool
+    private static function complete(array $data, string &$issue): bool
     {
         if (empty($data['fiscalItems']) || !empty($data['conflict']) || $data['currency']!=='EUR'
             || array_any($data['items'],static fn($item)=>$item['name']==='')) return false;
         try {
             ReceiptAmounts::split($data['items'],$data['total'],2);
             return true;
-        } catch (Problem) {
+        } catch (Problem $failure) {
+            $issue = $issue ?: $failure->getMessage();
             return false;
         }
     }
