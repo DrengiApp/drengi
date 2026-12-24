@@ -4,6 +4,7 @@ import {account,api,Failure,useSession,type ApiKey,type OAuthRequest} from './mo
 import Credentials from './Credentials.vue'
 import KeyRights from './KeyRights.vue'
 import Notice from './Notice.vue'
+import OAuthDuration from './OAuthDuration.vue'
 import Reauthenticate from './Reauthenticate.vue'
 
 const props=defineProps<{ticket:string}>()
@@ -14,7 +15,7 @@ const reauth=ref<{passwordOnly:boolean}>()
 const scope=ref<ApiKey['scope']>('identity')
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
-const renew=ref(false)
+const duration=ref('once')
 
 async function load(){
   loading.value=true
@@ -23,10 +24,10 @@ async function load(){
   scope.value='identity'
   writes.value=[]
   catalogWrites.value=[]
-  renew.value=false
   try{
     if(!account.value)useSession(await api('session'))
     if(account.value)request.value=await api('oauthPreview',{ticket:props.ticket})
+    duration.value=request.value?.offline?'30d':'once'
   }catch(e){error.value=(e as Error).message}
   finally{loading.value=false}
 }
@@ -38,7 +39,7 @@ async function approve(){
   error.value=''
   try{
     const answer=await api('oauthApprove',{ticket:props.ticket,...request.value.context,
-      scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value,renew:renew.value})
+      scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value,duration:duration.value})
     location.replace(answer.redirect)
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth')reauth.value={passwordOnly:!!e.extras.passwordOnly}
@@ -70,11 +71,8 @@ function deny(){
     <p v-if="!account.login||account.passwordReset" class="warn">Сначала задай логин и пароль в настройках аккаунта. Затем начни подключение заново.</p>
     <form v-else class="stack" method="post" action="/api/oauthApprove" :aria-busy="busy" @submit.prevent="approve">
       <KeyRights mcp v-model:scope="scope" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
-      <label v-if="request.refresh&&!request.offline" class="flex renew">
-        <input type="checkbox" v-model="renew" :disabled="busy">Разрешить продление до 30 дней
-      </label>
-      <small aria-live="polite">{{request.offline||renew?'Приложение сможет обновлять доступ без твоего участия в течение 30 дней.':'Доступ на 15 минут.'}}
-        Отозвать его можно в настройках бюджета в разделе «API-ключи».</small>
+      <OAuthDuration v-if="request.refresh" v-model="duration" :request="request" :busy="busy"/>
+      <small v-else>Доступ на 15 минут. Приложение не поддерживает продление.</small>
       <div class="flex wrap setup-actions">
         <button type="button" class="soft" :disabled="busy" @click="deny">Отклонить</button>
         <button type="submit" class="primary" :disabled="busy">Разрешить доступ</button>
@@ -92,5 +90,4 @@ function deny(){
 .client {padding-block:14px;border-block:1px solid var(--rule);gap:8px}
 .client,form {min-width:0}
 summary {font-weight:600}
-.renew {min-height:44px}
 </style>

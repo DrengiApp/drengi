@@ -19,11 +19,13 @@ final class ApiKeys
             floor(extract(epoch FROM last_used_at))::bigint AS "lastUsed",
             CASE WHEN created_at<tracked_since AND (last_used_at IS NULL OR last_used_at<tracked_since)
                 THEN floor(extract(epoch FROM tracked_since))::bigint END AS "trackedSince",
-            g.redirect_uri AS redirect,floor(extract(epoch FROM g.expires))::bigint AS expires
+            g.redirect_uri AS redirect,CASE WHEN isfinite(g.expires) THEN floor(extract(epoch FROM g.expires))::bigint END AS expires,
+            g.duration IN (\'30d\',\'180d\') AND g.access_until IS NOT NULL AND g.expires>clock_timestamp() AS "canExtend"
             FROM api_keys LEFT JOIN oauth_grants g ON g.key_id=id WHERE member=? ORDER BY created_at DESC,id',[$owner]);
         foreach ($keys as &$key) {
-            if ($key['redirect']===null) unset($key['redirect'],$key['expires']);
+            if ($key['redirect']===null) unset($key['redirect'],$key['expires'],$key['canExtend']);
             else $key['redirect'] = parse_url($key['redirect'],PHP_URL_HOST);
+            if ($owner!==$viewer['member']) unset($key['canExtend']);
             $key['writes'] = json_decode($key['writes']);
             $key['catalogWrites'] = json_decode($key['catalogWrites']);
         }
@@ -62,6 +64,15 @@ final class ApiKeys
             [$owner,$name,hash('sha256',$token),$scope,$writes,$catalog]);
         Problem::check((bool)$id,'У этого аккаунта уже есть ключ с таким названием. Выбери другое.',409);
         return compact('id','owner','token');
+    }
+
+    public function extend(array $p): array
+    {
+        Problem::check(is_string($p['id']??null) && is_int($p['previous']??null)
+            && in_array($p['duration']??null,['180d','until_revoked'],true),'Проверь срок подключения.');
+        Problem::check((bool)$this->db->fetchOne('SELECT oauth_extend(?,?,?)',[$p['id'],$p['previous'],$p['duration']]),
+            'Подключение недоступно или срок изменился. Обнови список.',409);
+        return ['ok'=>true];
     }
 
     public function revoke(array $p): array

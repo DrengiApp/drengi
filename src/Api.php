@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove'];
+        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -359,7 +359,7 @@ final class Api
             }
             if ($settings) $edit('settings',$settings+['request'=>$p['request']??null]);
         }
-        if (in_array($action,['createApiKey','saveBudgetAi','oauthApprove'],true)) {
+        if (in_array($action,['createApiKey','saveBudgetAi','oauthApprove','oauthExtend'],true)) {
             Problem::check(isset($p['identity']),'Обнови страницу перед изменением настроек ключа.',409);
             $accounts->requireRecent($p,allowPassword:true);
         }
@@ -375,6 +375,7 @@ final class Api
                 'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookId']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
             'oauthApprove' => (new OAuth($this->origin()))->approve($db,$p,$viewer),
+            'oauthExtend' => (new ApiKeys($db))->extend($p),
             'revokeApiKey' => (new ApiKeys($db))->revoke($p),
             'profile' => $budgets->profile($p,$viewer),
             'assignAuthor' => $budgets->assignAuthor($p,$viewer),

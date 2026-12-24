@@ -7,6 +7,7 @@ import KeyRights,{actions,canMerge,catalogActions,scopes} from './KeyRights.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
+import OAuthDuration from './OAuthDuration.vue'
 import Reauthenticate from './Reauthenticate.vue'
 
 const p=defineProps<{person?:Person}>()
@@ -14,10 +15,11 @@ const person=computed(()=>p.person??{id:state.value!.viewer.member,name:state.va
 const canIssue=computed(()=>person.value.id===state.value!.viewer.member||(person.value.service&&state.value!.viewer.admin))
 const directory=ref<KeyDirectory>(),busy=ref(false),error=ref(''),message=ref('')
 const timestamp=(seconds:number)=>new Date(seconds*1000).toLocaleString('ru',{timeZone:zone.value})
-const titles={issue:'Новый API-ключ',ready:'Ключ создан',revoke:'Отозвать ключ?'}
+const titles={issue:'Новый API-ключ',ready:'Ключ создан',revoke:'Отозвать ключ?',extend:'Продлить доступ MCP'}
 const screen=ref<keyof typeof titles>()
 const reauth=ref<{passwordOnly:boolean}>()
 const id=useId(),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
+const duration=ref('180d')
 const scope=ref<ApiKey['scope']>('identity')
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
@@ -51,10 +53,19 @@ function issue(){
   catalogWrites.value=[]
   show('issue')
 }
-async function create(){
+async function submit(){
   if(busy.value||!canIssue.value)return
   busy.value=true;error.value='';reauth.value=undefined
   try{
+    if(screen.value==='extend'){
+      if(!selected.value?.canExtend)return
+      await api('oauthExtend',{id:selected.value.id,previous:selected.value.expires,duration:duration.value})
+      show()
+      await refresh()
+      message.value='Срок доступа изменён'
+      return
+    }
+    if(screen.value!=='issue')return
     const result=await api('createApiKey',{owner:person.value.id,name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value})
     show('ready')
     secret.value=result.token
@@ -94,7 +105,10 @@ async function revoke(){
             <strong :id="id+key.id">{{key.name}}</strong>
             <small>от {{new Date(key.created*1000).toLocaleDateString('ru',{timeZone:zone})}}</small>
           </span>
-          <small v-if="key.redirect&&key.expires">MCP · <bdi>{{key.redirect}}</bdi> · {{key.expires*1000>Date.now()?'до':'истёк'}} {{timestamp(key.expires)}}</small>
+          <small v-if="key.redirect">MCP · <bdi>{{key.redirect}}</bdi> ·
+            <template v-if="key.expires">{{key.expires*1000>Date.now()?'до':'истёк'}} {{timestamp(key.expires)}}</template>
+            <template v-else>до отзыва</template>
+          </small>
           <small>{{scopes[key.scope]}}</small>
           <small>{{summary(key.writes,key.catalogWrites)}}</small>
           <small v-if="key.lastUsed!==null" class="usage">
@@ -104,8 +118,12 @@ async function revoke(){
           <small v-else-if="key.trackedSince!==null" :title="zone">Не использовался с {{timestamp(key.trackedSince)}}</small>
           <small v-else>Ни разу не использовался</small>
         </span>
-        <button class="link negative" :aria-describedby="id+key.id" :disabled="busy"
-          @click="selected=key;show('revoke')">Отозвать</button>
+        <div class="key-actions">
+          <button v-if="key.canExtend" class="link" :aria-describedby="id+key.id" :disabled="busy"
+            @click="selected=key;duration='180d';show('extend')">Продлить</button>
+          <button class="link negative" :aria-describedby="id+key.id" :disabled="busy"
+            @click="selected=key;show('revoke')">Отозвать</button>
+        </div>
       </div>
       <details class="rules" v-if="canIssue">
         <summary>Адреса API</summary>
@@ -123,6 +141,15 @@ async function revoke(){
       <ApiConnection :directory="directory" :secret="secret"/>
       <button class="soft" @click="back">Готово</button>
     </template>
+    <form v-else-if="screen==='extend'&&selected" class="stack" method="post" action="/api/oauthExtend" @submit.prevent="submit">
+      <p>«<bdi>{{selected.name}}</bdi>» · <bdi>{{selected.redirect}}</bdi><br>{{scopes[selected.scope]}}<br>{{summary(selected.writes,selected.catalogWrites)}}</p>
+      <small v-if="selected.expires">Сейчас доступ действует до {{timestamp(selected.expires)}}.</small>
+      <OAuthDuration v-model="duration" :busy="busy"/>
+      <div class="flex wrap">
+        <button type="button" class="soft" :disabled="busy" @click="back">Отмена</button>
+        <button type="submit" class="primary" :disabled="busy">Продлить доступ</button>
+      </div>
+    </form>
     <template v-else-if="screen==='revoke'">
       <p>Ключ «{{selected?.name}}» аккаунта «{{person.name}}» сразу перестанет работать. Остальные ключи сохранят доступ.</p>
       <div class="flex wrap">
@@ -133,7 +160,7 @@ async function revoke(){
     <Credentials v-else-if="!account?.login" mode="credentials" @busy="busy=$event">
       <p>Для выпуска ключей задай логин и пароль своего аккаунта. Личный файл Drengi.html продолжит работать.</p>
     </Credentials>
-    <form v-else class="stack" method="post" action="/api/createApiKey" @submit.prevent="create">
+    <form v-else class="stack" method="post" action="/api/createApiKey" @submit.prevent="submit">
       <p>От имени «{{person.name}}» только в этом бюджете. Чтобы сменить права, выпусти новый ключ.</p>
       <label class="field">Название ключа
         <input v-model.trim="name" name="keyName" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
@@ -143,14 +170,16 @@ async function revoke(){
     </form>
     <Notice :error="error"/>
   </Modal>
-  <Reauthenticate v-if="reauth" app-only :password-only="reauth.passwordOnly" @verified="create" @cancel="reauth=undefined">
-    Подтверди вход, чтобы создать ключ «{{name}}» для «{{person.name}}» в бюджете «{{state?.book.name}}».
+  <Reauthenticate v-if="reauth" app-only :password-only="reauth.passwordOnly" @verified="submit" @cancel="reauth=undefined">
+    <template v-if="screen==='extend'">Подтверди продление доступа для {{selected?.redirect}} в бюджете «{{state?.book.name}}».</template>
+    <template v-else>Подтверди вход, чтобы создать ключ «{{name}}» для «{{person.name}}» в бюджете «{{state?.book.name}}».</template>
   </Reauthenticate>
 </template>
 
 <style scoped>
 .people-list {border-top:1px solid var(--rule);padding-top:10px}
 .identity .inline {row-gap:0}
+.key-actions {display:grid}
 .usage {display:flex;flex-wrap:wrap;column-gap:5px}
 .people-list strong {overflow-wrap:anywhere}
 [role=status]:empty {position:absolute}

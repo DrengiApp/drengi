@@ -62,7 +62,7 @@ export const registration=ref<Registration>('invite')
 type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;ids:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
-  redirect?:string;expires?:number
+  redirect?:string;expires?:number|null;canExtend?:boolean
   scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;mcp:string;keys:ApiKey[]}
@@ -370,7 +370,7 @@ export type ActiveSession = {id:string;created:number;expires:number;current:boo
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
-  oauthPreview:OAuthRequest; oauthApprove:{redirect:string}
+  oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
   telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;otp:boolean;name:string;username:string;login:string|null}

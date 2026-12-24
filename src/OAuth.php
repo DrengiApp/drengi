@@ -240,7 +240,11 @@ final readonly class OAuth
     {
         $data = $p['oauth'];
         $owner = $viewer['member'];
-        $offline = $data['offline'] || ($data['refresh'] && ($p['renew']??false)===true);
+        // A consent page opened before the upgrade can still submit the old checkbox.
+        $duration = array_key_exists('duration',$p) ? $p['duration'] :
+            ($data['offline'] || ($p['renew']??false)===true ? '30d' : 'once');
+        Problem::check($duration==='once' ? !$data['offline'] :
+            $data['refresh'] && in_array($duration,['30d','180d','until_revoked'],true),'Проверь срок доступа.');
         $db->executeStatement('DELETE FROM api_keys WHERE member=? AND id IN (
             SELECT key_id FROM oauth_grants WHERE expires<=clock_timestamp())',[$owner]);
         Problem::check(in_array($p['catalogWrites']??[],[[],['create']],true),'Проверь права справочников.');
@@ -250,10 +254,10 @@ final readonly class OAuth
         ],$viewer);
         $code = bin2hex(random_bytes(32));
         $inserted = $db->executeStatement('INSERT INTO oauth_grants
-            (key_id,consent,client,resource,redirect_uri,challenge,offline,code_digest)
+            (key_id,consent,client,resource,redirect_uri,challenge,duration,code_digest)
             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
             [$key['id'],hash('sha256',base64_decode($p['ticket'],true)),$data['client'],$data['resource'],$data['redirect'],
-                $data['challenge'],$offline?'true':'false',hash('sha256',$code)]);
+                $data['challenge'],$duration,hash('sha256',$code)]);
         Problem::check($inserted===1,'Этот запрос уже подтверждён. Начни подключение заново.',409);
         return ['redirect'=>$this->callback($data,['code'=>$code])];
     }
