@@ -77,6 +77,20 @@ final class TelegramFormTest extends TestCase
         $this->form->open('group1');
     }
 
+    public function testTwoDifferentAmountsInOneCurrencyNeedClarification(): void
+    {
+        $form = $this->form;
+        $d = $form->revise(null,['kind'=>'transfer','asset'=>'eur','amount'=>'100','received'=>'95','toAccount'=>'cash']);
+        $state = [];
+        $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$d));
+        self::assertStringContainsString('Зачислить · 95',$screen['text']);
+        self::assertStringContainsString('должны совпадать',$screen['text']);
+        self::assertNotContains(['apply'],$state['keys']);
+        $form->validate($form->revise($d,['received'=>'100']));
+        $this->expectException(Problem::class);
+        $form->revise(null,['kind'=>'expense','asset'=>'eur','amount'=>'100','fee'=>'5']);
+    }
+
     public function testInlineEditorOnlyOffersValidPostingsAndRotatesButtons(): void
     {
         $form = $this->form;

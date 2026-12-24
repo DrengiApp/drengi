@@ -201,6 +201,19 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(0,$this->calls);
     }
 
+    public function testCentsDoNotAutomaticallyChangeAnExpenseInLari(): void
+    {
+        $id = $this->send('/start');
+        foreach (['Настройки','Валюта:','GEL'] as $label) $this->tap($id,$label);
+        $posted = $this->send('20 замороженное');
+        $this->tap($posted,'Применить');
+        $record = $this->chat->receipt($posted);
+        $check = $this->send('Не 20, а 20 и 15 центов',$posted);
+        self::assertStringContainsString('Проверь валюту',$this->messages[$check]['text']);
+        self::assertSame($record,$this->chat->receipt($posted));
+        $this->key($check,'Применить');
+    }
+
     public function testBudgetSwitchAndRevocationDuringRecognition(): void
     {
         $this->consent('other',true);

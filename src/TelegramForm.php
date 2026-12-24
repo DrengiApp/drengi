@@ -107,10 +107,24 @@ final class TelegramForm
             $draft['recent'] = !$keep && ($this->budget['recent']??null)===$draft['asset'];
         }
         if (isset($patch['asset'])) $draft['recent'] = false;
-        if (isset($patch['when'])) unset($draft['fold']);
+        if (isset($patch['when']) && $patch['when']!==$draft['when']) unset($draft['fold']);
         $d = $patch+$draft;
-        if ($kind==='transfer' && $d['toAsset']===$d['asset'] && $d['asset']!=='') $d['toAsset'] = null;
+        if ($kind==='transfer') {
+            // An explicit second amount must reach PostingRules, even for the same currency.
+            if (isset($patch['received'])) $d['toAsset'] ??= $d['asset'];
+            elseif (isset($patch['toAsset']) && $d['toAsset']===$d['asset'] && $d['asset']!=='') $d['toAsset'] = null;
+        }
+        Problem::check(self::paired($d) || !array_intersect_key($patch,array_flip(['toAccount','toAsset','received','fee','feeRef'])),
+            'Для второй суммы или отдельной комиссии выбери перевод или обмен.');
+        Problem::check($kind!=='exchange' || !isset($patch['toAccount']) || $patch['toAccount']===$d['account'],
+            'Для обмена между разными счетами выбери перевод.');
         return $d;
+    }
+
+    public function acceptsCents(string $asset): bool
+    {
+        $a = $this->assets[$asset];
+        return !$a['crypto'] && $a['scale']===2 && in_array($a['code'],['EUR','USD'],true);
     }
 
     /** Only human-readable fields of this one operation can enter a model request. */

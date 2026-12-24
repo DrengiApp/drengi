@@ -236,12 +236,14 @@ final class TelegramDialog
                     [$before,$after] = $correction;
                     $current = $d['amount'];
                     $d = TelegramInput::field($form,$d,'amount',$after);
-                    if (!TelegramForm::paired($d) && $receipt['version']===$d['version'] && $form->amount($before,$d['asset'])===$current) {
+                    $unitsMatch = mb_stripos($this->event['text'],'цент')===false || $form->acceptsCents($d['asset']);
+                    if ($unitsMatch && !TelegramForm::paired($d) && $receipt['version']===$d['version'] && $form->amount($before,$d['asset'])===$current) {
                         return $this->post($d,$arg,true);
                     }
                     Problem::check(!isset($this->state['draft']),self::FINISH);
                     $this->state['receipt'] = $arg;
-                    return $this->editor($d,true,'На сайте сейчас сумма '.$current.'. Проверь предложенную правку.');
+                    return $this->editor($d,true,$unitsMatch ? 'На сайте сейчас сумма '.$current.'. Проверь предложенную правку.'
+                        : 'В сообщении указаны центы. Проверь валюту и сумму.');
                 }
                 $this->state['receipt'] = $arg;
                 break;
