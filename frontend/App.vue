@@ -171,8 +171,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
       <aside class="rail">
         <nav aria-label="Разделы">
           <button v-for="[k,name] in desktopPages" :key="k" :disabled="saving" @click="go(k)" :aria-current="page===k?'page':undefined">
-            <Icon :name="navIcons[k]" :size="19"/>{{name}}
-            <span v-if="k==='receipts'&&receiptCount" class="receipt-count">{{receiptCount}}</span>
+            <Icon :name="navIcons[k]" :size="19"/>{{name}}<span v-if="k==='receipts'&&receiptCount" class="receipt-count" :aria-label="receiptCount+' на разбор'">{{receiptCount}}</span>
           </button>
         </nav>
         <Month v-if="prefs.month" :go="go"/>
@@ -197,8 +196,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
     </div>
     <nav class="dock" aria-label="Навигация">
       <button v-for="k in dock" :key="k" :disabled="saving" @click="go(k)" :aria-current="page===k?'page':undefined">
-        <Icon :name="navIcons[k]" :size="20"/>{{short[k]}}
-        <span v-if="k==='receipts'&&receiptCount" class="receipt-count" :aria-label="receiptCount+' на разбор'">{{receiptCount>99?'99+':receiptCount}}</span>
+        <Icon :name="navIcons[k]" :size="20"/>{{short[k]}}<span v-if="k==='receipts'&&receiptCount" class="receipt-count" :aria-label="receiptCount+' на разбор'">{{receiptCount>99?'99+':receiptCount}}</span>
       </button>
       <button :disabled="saving" @click="menu=true" :aria-current="!dock.includes(page)?'page':undefined"><Icon name="menu" :size="20"/>Ещё</button>
     </nav>
