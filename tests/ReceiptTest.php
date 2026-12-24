@@ -34,6 +34,53 @@ final class ReceiptTest extends TestCase
         ReceiptME::document($qr,['issuerTaxNumber'=>'11111111']+$response);
     }
 
+    public function testQrOnTheLastOfThreePdfPagesIsReadInOrder(): void
+    {
+        $png = (new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer(600)))->writeString(self::LINK);
+        ob_start();
+        imagejpeg(imagecreatefromstring($png),null,95);
+        $jpeg = ob_get_clean();
+        $draw = 'q 200 0 0 200 50 50 cm /QR Do Q';
+        $page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] ';
+        $objects = [
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>',
+            $page.'>>',$page.'>>',
+            $page.'/Resources << /XObject << /QR 7 0 R >> >> /Contents 6 0 R >>',
+            '<< /Length '.strlen($draw)." >>\nstream\n".$draw."\nendstream",
+            '<< /Type /XObject /Subtype /Image /Width 600 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8'
+                .' /Filter /DCTDecode /Length '.strlen($jpeg)." >>\nstream\n".$jpeg."\nendstream",
+        ];
+        $pdf = "%PDF-1.4\n";
+        $xref = "xref\n0 8\n0000000000 65535 f \n";
+        foreach ($objects as $i=>$object) {
+            $xref .= sprintf("%010d 00000 n \n",strlen($pdf));
+            $pdf .= ($i+1)." 0 obj\n".$object."\nendobj\n";
+        }
+        $pdf .= $xref."trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n".strlen($pdf)."\n%%EOF\n";
+        $pages = Drengi\ReceiptScan::pages([['mime'=>'application/pdf','content'=>$pdf]]);
+        self::assertSame([[],[],[self::LINK]],array_column($pages,'codes'));
+        self::assertSame('72',Drengi\ReceiptScan::fiscal('',$pages)['total']);
+    }
+
+    public function testMultiLineOverlapBlocksAnInferredTotalWithoutDroppingAnyProducts(): void
+    {
+        $items = [
+            ['name'=>'Tea','amount'=>'1','page'=>1],
+            ['name'=>'Milk','amount'=>'3.00','page'=>1],['name'=>'Bread','amount'=>'2','page'=>1],
+            ['name'=>'MILK','amount'=>'3','page'=>2],['name'=>'Bread','amount'=>'2,00','page'=>2],
+            ['name'=>'Bread','amount'=>'2','page'=>2],['name'=>'Cake','amount'=>'4','page'=>3],
+        ];
+        $reply = json_encode(['currency'=>'EUR','unpaid'=>false,'payments'=>[],'items'=>$items],JSON_THROW_ON_ERROR);
+        $client = new Drengi\AiClient(Drengi\AiClient::DEFAULTS+['token'=>'test'],static fn()=>[
+            'choices'=>[['finish_reason'=>'stop','message'=>['content'=>$reply]]],
+        ]);
+        $data = Drengi\ReceiptAi::read($client,'',['a','b','c']);
+        self::assertTrue($data['conflict'] && $data['calculated']);
+        self::assertCount(7,$data['items']);
+        self::assertSame([3,4],array_keys(array_filter($data['items'],fn($row)=>!empty($row['overlap']))));
+    }
+
     public function testRemovingOverlappingLineKeepsPageAndSuggestionOnItsProduct(): void
     {
         $data = ['zone'=>'UTC','items'=>[

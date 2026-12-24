@@ -299,7 +299,8 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
                 <small v-if="r.item.name&&description(r.item)!==r.item.name" dir="auto">{{r.item.name}}</small>
                 <small v-if="!row.completed&&r.missing" class="negative">{{r.missing}}</small>
                 <small v-else>{{path(r.item.ref)}}</small>
-                <small v-if="!row.completed&&r.ai" class="inline ai"><Icon name="sparkle" :size="14"/>{{r.item.ai?'Предложил ИИ':'Распознал ИИ'}}</small>
+                <small v-if="!row.completed&&r.ai" class="inline ai"><Icon name="sparkle" :size="14"/>{{r.item.ai?'Предложил ИИ':'Распознал ИИ'}}{{r.item.page?' · Стр. '+r.item.page:''}}</small>
+                <small v-if="r.ai&&r.item.overlap&&!row.completed" class="negative">Возможный повтор на стыке</small>
                 <small v-if="r.item.skip">Не запоминать</small>
               </span>
               <span class="field price">

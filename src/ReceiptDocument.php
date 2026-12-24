@@ -57,7 +57,7 @@ final class ReceiptDocument
                 $item['name'] = $data['items'][$i]['name'];
             }
             $source = !empty($data['fiscalItems']) ? $data['items'][$i] : ($sources[$row['origin']??-1]??[]);
-            $item += array_intersect_key($source,['origin'=>1,'ai'=>1,'page'=>1]);
+            $item += array_intersect_key($source,['origin'=>1,'ai'=>1,'page'=>1,'overlap'=>1]);
             $out['items'][] = $item;
         }
         self::check($out);

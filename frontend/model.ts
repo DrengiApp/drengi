@@ -30,7 +30,7 @@ type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:st
 export type History = {changes:Change[];changeCount:number}
 export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null}
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
-  exclude?:boolean;ai?:boolean;page?:number;origin?:number;checked?:boolean;note?:string;minor?:string}
+  exclude?:boolean;ai?:boolean;page?:number;origin?:number;overlap?:boolean;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
   issuer?:string;discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
   draft?:boolean;ai?:boolean;calculated?:boolean;overlap?:boolean;conflict?:boolean;unpaid?:boolean;duplicate?:string}

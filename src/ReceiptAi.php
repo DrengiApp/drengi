@@ -40,18 +40,29 @@ final class ReceiptAi
         $data['currency'] = strtoupper($data['currency']??'');
         $sum = '0';
         $known = (bool)$data['items'];
+        $pages = [];
         foreach ($data['items'] as $i=>&$item) {
             $item = array_intersect_key($item,$schema['properties']['items']['items']['properties']);
             $item['origin'] = $i;
             Problem::check(is_bool($item['exclude']??false) && is_int($item['page']??1)
                 && ($item['page']??1)>=1 && ($item['page']??1)<=max(1,count($images)),'Проверь номер страницы чека.');
             if (($item['amount']??'')==='') $known = false;
-            else $sum = bcadd($sum,ReceiptAmounts::decimal($item['amount']),18);
+            else {
+                $item['amount'] = ReceiptAmounts::decimal($item['amount']);
+                $sum = bcadd($sum,$item['amount'],18);
+            }
             if (($item['quantity']??'')!=='') $item['quantity'] = ReceiptAmounts::decimal($item['quantity']);
-            $previous = $data['items'][$i-1]??null;
-            if ($previous && ($previous['page']??1)!==($item['page']??1)
-                && ($previous['name']??'')===($item['name']??'') && ($previous['amount']??'')===($item['amount']??'')) {
+            $pages[$item['page']??1][$i] = [ReceiptDocument::key('',$item),$item['amount']??'',$item['quantity']??''];
+        }
+        unset($item);
+        // A camera may capture the last several lines again. They could also be legitimate repeated purchases.
+        foreach ($pages as $page=>$rows) {
+            $previous = $pages[$page-1]??[];
+            for ($n=min(count($previous),count($rows));$n>0;$n--) {
+                if (array_slice($previous,-$n)!==array_slice($rows,0,$n)) continue;
                 $data['overlap'] = true;
+                foreach (array_slice(array_keys($rows),0,$n) as $i) $data['items'][$i]['overlap'] = true;
+                break;
             }
         }
         foreach ($data['payments'] as &$payment) $payment = array_intersect_key($payment,['method'=>1,'amount'=>1]);
