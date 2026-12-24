@@ -17,7 +17,7 @@ final class TelegramFormTest extends TestCase
         self::assertSame('drengi_test',$this->db->fetchOne('SELECT current_database()'));
         $this->db->beginTransaction();
         $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
-        $this->form = new TelegramForm($this->db,['member'=>'me','profile'=>'Автор','zone'=>'Europe/Berlin',
+        $this->form = new TelegramForm($this->db,['name'=>'Семья','member'=>'me','profile'=>'Автор','zone'=>'Europe/Berlin',
             'default_account'=>'bank','web_account'=>'cash','default_asset'=>'eur','recent'=>'gel','fee_category'=>'fee']);
         $this->read = new Reports($this->db,'Europe/Berlin');
     }
@@ -42,7 +42,7 @@ final class TelegramFormTest extends TestCase
         self::assertSame('Мои счета › Наличные',$form->describe($revised)['account']);
         $cases = [
             [$revised,['-2000']],
-            [['amount'=>'2*3,50+1','tags'=>['t1']]+$form->fresh('income'),['800']],
+            [['amount'=>'2*3,50+1','ref'=>'wage','tags'=>['t1']]+$form->fresh('income'),['800']],
             [['amount'=>'50','toAccount'=>'cash','fee'=>'1,5','feeNote'=>'Отдельно']+$form->fresh('transfer'),['-5000','5000','-150']],
             [['amount'=>'100','toAsset'=>'gel','received'=>'300']+$form->fresh('exchange'),['-10000','30000']],
             [['amount'=>'50','toAccount'=>'cash','toAsset'=>'usd','received'=>'55']+$form->fresh('transfer'),['-5000','5500']],

@@ -29,7 +29,7 @@ final class TelegramForm
             $name = $item['name'];
             $parent = $item['parent'];
             $seen = [$id=>true];
-            while (isset($items[$parent])) {
+            while ($parent!==null && isset($items[$parent])) {
                 if ($items[$parent]['hidden'] || isset($seen[$parent])) continue 2;
                 $seen[$parent] = true;
                 $name = $items[$parent]['name'].' › '.$name;
@@ -60,7 +60,7 @@ final class TelegramForm
         $options = $this->allowed($account);
         foreach ([$recent ? ($this->budget['recent']??null) : null,$this->budget['default_asset']??null,
             $this->accounts[$account]['preferred']??null] as $id) {
-            if (isset($options[$id])) return $id;
+            if ($id!==null && isset($options[$id])) return $id;
         }
         return (string)array_key_first($options);
     }

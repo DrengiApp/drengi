@@ -145,7 +145,7 @@ final class TelegramDialog
     private function show(array $screen, bool $new=false): array
     {
         $this->state['access'] = $this->access;
-        $this->state['permission'] = $this->books[$this->access]['permission']??null;
+        $this->state['permission'] = $this->books[$this->access??'']['permission']??null;
         $fields = TelegramScreen::render($this->state,...$screen);
         $old = $this->state['message']??null;
         $out = [];
