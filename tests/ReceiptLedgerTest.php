@@ -183,9 +183,10 @@ final class ReceiptLedgerTest extends TestCase
     {
         $this->db->executeStatement("INSERT INTO objects(book,id,kind,name) VALUES('personal','legacy','author','Из архива')");
         foreach ([null,'legacy'] as $i=>$author) {
-            $line = ['kind'=>'expense','when'=>'2026-03-01 10:20:30','minor'=>'-500','account'=>'bank','asset'=>'eur'];
-            $op = (new Editor($this->db,'Europe/Berlin'))->run('save',['request'=>$this->id(),'lines'=>[$line]]);
-            $this->db->executeStatement('UPDATE entries SET author=? WHERE op=?',[$author,$op['op']]);
+            $op = ['op'=>'imported'.$i,'version'=>0];
+            $this->db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+                VALUES('personal',?,'2026-03-01 10:20:30','2026-03-01T10:20:30+01:00','archive',
+                    'expense','bank','food','eur',-500,'','{}',?)",[$op['op'],$author]);
             $row = $this->process($this->add($i+1,$op)['receipt']['id'])['receipt'];
             self::assertSame('',$row['issue']);
             self::assertSame($author??'me',$row['buyer']);
