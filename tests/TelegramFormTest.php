@@ -95,6 +95,27 @@ final class TelegramFormTest extends TestCase
         $form->revise(null,['kind'=>'expense','asset'=>'eur','amount'=>'100','fee'=>'5']);
     }
 
+    public function testLiveTimeUntilPostingAndExplicitLocalTime(): void
+    {
+        $form = new TelegramForm($this->db,['zone'=>'Europe/Podgorica']+$this->form->budget);
+        $d = ['amount'=>'3','ref'=>'cafe']+$form->fresh('expense');
+        self::assertNull($d['when']);
+        self::assertStringContainsString('🕒 Время: сейчас',TelegramScreen::editor($form,$d)[0]);
+        $day = substr($form->now,0,4).'-12-23';
+        $fixed = TelegramInput::field($form,$d,'when',$day.' 10:00');
+        self::assertStringContainsString('🕒 Время: 10:00 23 декабря, Подгорица',TelegramScreen::editor($form,$fixed)[0]);
+        $later = TelegramInput::field($form,$fixed,'when','18:15');
+        self::assertSame($day.' 18:15:00',$later['when']);
+        $live = TelegramInput::field($form,['fold'=>1]+$later,'when','Сейчас');
+        self::assertNull($live['when']);
+        self::assertArrayNotHasKey('fold',$live);
+        $saved = $form->open($form->save($live)['op']);
+        self::assertSame($form->now,$saved['when']);
+        self::assertStringNotContainsString('Время: сейчас',TelegramScreen::posted($form,$saved)['text']);
+        $updated = $form->revise($saved,['note'=>'Покупка']);
+        self::assertSame($saved['when'],$updated['when']);
+    }
+
     public function testInlineEditorOnlyOffersValidPostingsAndRotatesButtons(): void
     {
         $form = $this->form;

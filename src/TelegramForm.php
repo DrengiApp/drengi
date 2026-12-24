@@ -82,7 +82,7 @@ final class TelegramForm
         Problem::check(isset(self::KINDS[$kind]));
         $ref = $this->choices[$kind==='income'?'source':'category'];
         $fee = $this->budget['fee_category']??'';
-        return $this->defaults($recent)+['kind'=>$kind,'when'=>$this->now,'zone'=>$this->budget['zone'],
+        return $this->defaults($recent)+['kind'=>$kind,'when'=>null,'zone'=>$this->budget['zone'],
             'amount'=>'','ref'=>count($ref)===1 ? (string)array_key_first($ref) : '','note'=>'','tags'=>[],
             'toAccount'=>'','toAsset'=>$kind==='transfer' ? null : '','received'=>'',
             'fee'=>'','feeRef'=>isset($this->choices['category'][$fee]) ? $fee : '',
@@ -107,7 +107,7 @@ final class TelegramForm
             $draft['recent'] = !$keep && ($this->budget['recent']??null)===$draft['asset'];
         }
         if (isset($patch['asset'])) $draft['recent'] = false;
-        if (isset($patch['when']) && $patch['when']!==$draft['when']) unset($draft['fold']);
+        if (array_key_exists('when',$patch) && $patch['when']!==$draft['when']) unset($draft['fold']);
         $d = $patch+$draft;
         if ($kind==='transfer') {
             // An explicit second amount must reach PostingRules, even for the same currency.
@@ -209,7 +209,7 @@ final class TelegramForm
             }
             $minor = ($n===1 || $kind==='income' ? '' : '-').$this->minor($amount,$asset);
             return compact('kind','account','asset','minor','ref','note','tags')+
-                ['id'=>$d['ids'][$n]??null,'when'=>$d['when'],'fold'=>$d['fold']??null];
+                ['id'=>$d['ids'][$n]??null,'when'=>$d['when']??$this->now,'fold'=>$d['fold']??null];
         };
         $paired = self::paired($d);
         $lines = [$line(0,$kind,$d['account'],$d['asset'],$d['amount'],$paired ? null : $d['ref'],$d['note'],$d['tags'])];

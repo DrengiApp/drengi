@@ -24,7 +24,8 @@ final class TelegramInput
     {
         $text = trim($text);
         if ($field==='when') {
-            [$day,$time] = explode(' ',$d['when'].' 00:00:00');
+            if (mb_strtolower($text)==='сейчас') return $form->revise($d,['when'=>null]);
+            [$day,$time] = explode(' ',$d['when']??$form->now);
             if (preg_match('/^(?:(\d{4}-\d\d-\d\d|\d\d\.\d\d\.\d{4})(?:\s+|$))?(\d\d:\d\d(?::\d\d)?)?$/D',$text,$m) && $text!=='') {
                 if (($m[1]??'')!=='') $day = str_contains($m[1],'.') ? implode('-',array_reverse(explode('.',$m[1]))) : $m[1];
                 $time = $m[2]??$time;

@@ -215,6 +215,8 @@ final class TelegramDialog
                 return $this->show(TelegramScreen::prompt($form,$d,$arg));
             case 'clear':
                 return $this->editor($form->revise($d,[$arg=>'']));
+            case 'now':
+                return $this->editor($form->revise($d,['when'=>null]));
             case 'fold':
                 return $this->editor(['fold'=>$arg]+$d);
             case 'form':

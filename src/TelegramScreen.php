@@ -7,6 +7,12 @@ namespace Drengi;
 final class TelegramScreen
 {
     private const PAGE = 8;
+    private const MONTHS = [1=>'января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+    private const CITIES = [
+        'Europe/Belgrade'=>'Белград','Europe/Berlin'=>'Берлин','Asia/Jerusalem'=>'Иерусалим','Europe/London'=>'Лондон',
+        'Europe/Moscow'=>'Москва','America/New_York'=>'Нью-Йорк','Europe/Paris'=>'Париж','Europe/Podgorica'=>'Подгорица',
+        'Europe/Sofia'=>'София','Europe/Istanbul'=>'Стамбул','Asia/Tbilisi'=>'Тбилиси','Asia/Tokyo'=>'Токио','Europe/Helsinki'=>'Хельсинки',
+    ];
     public const INPUTS = [
         'amount'=>'Введи сумму, например 3,50 или 2 × 3.50 + 1.',
         'received'=>'Введи сумму зачисления.',
@@ -132,6 +138,17 @@ final class TelegramScreen
         }
     }
 
+    private static function time(TelegramForm $form, array $d): string
+    {
+        if ($d['when']===null) return 'сейчас';
+        $date = \DateTimeImmutable::createFromFormat('!'.Clock::FORMAT,$d['when'],new \DateTimeZone('UTC'));
+        if (!$date || $date->format(Clock::FORMAT)!==$d['when']) return 'проверь дату и время';
+        $year = $date->format('Y')===substr($form->now,0,4) ? '' : $date->format(' Y');
+        $city = self::CITIES[$d['zone']]??str_replace('_',' ',basename($d['zone']));
+        $fold = isset($d['fold']) ? ($d['fold'] ? ' (второй час)' : ' (первый час)') : '';
+        return $date->format('H:i j').' '.self::MONTHS[(int)$date->format('n')].$year.', '.$city.$fold;
+    }
+
     private static function summary(TelegramForm $form, array $d): string
     {
         $f = $form->describe($d);
@@ -155,7 +172,7 @@ final class TelegramScreen
             $tags = $form->choices()['tag'];
             $rows[] = 'Теги · '.self::clean(implode(', ',array_map(static fn($id)=>$tags[$id]??'архив',$d['tags'])),250);
         }
-        $rows[] = self::clean($d['when']).' · '.$d['zone'].(isset($d['fold']) ? ' · '.($d['fold']?'второй':'первый').' час' : '');
+        $rows[] = '🕒 Время: '.self::time($form,$d);
         if ($d['recent']??false) $rows[] = 'Валюта взята из последней операции в чате за час.';
         return implode("\n",$rows);
     }
@@ -191,7 +208,7 @@ final class TelegramScreen
             $rows[] = [[($kind==='income'?'Источник':'Категория').': '.($f['ref'] ?: 'выбрать'),'choose','ref']];
         }
         $rows[] = [['Примечание'.($d['note']!==''?' ✓':''),'input','note'],['Теги: '.count($d['tags']),'choose','tags']];
-        $rows[] = [['Дата: '.self::clean($d['when'],19),'input','when']];
+        $rows[] = [['🕒 Дата: '.self::time($form,$d),'input','when']];
         try {
             $form->validate($d);
             $rows[] = [['Применить','apply']];
@@ -252,6 +269,7 @@ final class TelegramScreen
     {
         $rows = [];
         if (in_array($field,['fee','note'],true) && $d[$field]!=='') $rows[] = [['Убрать','clear',$field]];
+        if ($field==='when' && $d['when']!==null) $rows[] = [['🕒 Сейчас','now']];
         $rows[] = [['Назад','form']];
         $text = self::summary($form,$d)."\n\n".self::INPUTS[$field];
         return [$error==='' ? $text : $text."\n".$error,$rows];
