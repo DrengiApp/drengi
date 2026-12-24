@@ -218,10 +218,10 @@ final class TelegramScreen
         return [$text,$entities];
     }
 
-    public static function posted(TelegramForm $form, array $d): array
+    public static function posted(TelegramForm $form, array $d, bool $deleted=false): array
     {
-        [$text,$entities] = self::summary($form,$d,'✅ Записано');
-        return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>[
+        [$text,$entities] = self::summary($form,$d,$deleted ? '🗑️ Удалено' : '✅ Записано');
+        return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>$deleted ? [] : [
             [['text'=>'✏️ Редактировать','callback_data'=>'edit']],
         ]]];
     }
@@ -253,6 +253,7 @@ final class TelegramScreen
         }
         $rows[] = [['🕒 Дата: '.self::time($form,$d),'input','when']];
         $rows[] = [['📝 Примечание'.($d['note']!==''?' ✅':''),'input','note'],['🏷️ Теги: '.count($d['tags']),'choose','tags']];
+        $code = null;
         try {
             $form->validate($d);
             $rows[] = [['✅ Применить','apply','style'=>'success']];
@@ -264,9 +265,18 @@ final class TelegramScreen
                 foreach ($e->fields['offsets'] as $i=>$offset) $buttons[] = ['🕒 UTC'.$offset,'fold',$i];
                 $rows[] = $buttons;
             }
-            if (($e->fields['code']??null)==='version_conflict') $rows[] = [['🔄 Загрузить с сайта','reload']];
+            $code = $e->fields['code']??null;
+            if ($code==='version_conflict') $rows[] = [['🔄 Загрузить с сайта','reload']];
         }
-        $rows[] = [['✖️ Отменить','cancel','style'=>'danger']];
+        if (isset($d['op'])) {
+            $row = [['← Отменить','cancel']];
+            if (!in_array($code,['version_conflict','account_reconciled'],true)) {
+                $row[] = ['🗑️ Удалить','delete','style'=>'danger'];
+            }
+            $rows[] = $row;
+        } else {
+            $rows[] = [['✖️ Отменить','cancel','style'=>'danger']];
+        }
         return [$text,$rows,$entities];
     }
 
@@ -274,9 +284,23 @@ final class TelegramScreen
     {
         $warning = isset($d['op']) ? 'Правки пропадут. Сама операция останется.' : 'Черновик будет удалён.';
         [$text,$entities] = self::summary($form,$d,"Уверен?\n\n".$warning);
-        return [$text,[
-            [['← Вернуться','form'],['Да, отменить','discard','style'=>'danger']],
-        ],$entities];
+        $discard = ['Да, отменить','discard'];
+        if (!isset($d['op'])) $discard['style'] = 'danger';
+        return [$text,[[['← Вернуться','form'],$discard]],$entities];
+    }
+
+    public static function confirmDelete(TelegramForm $form, array $saved, ?string $reason): array
+    {
+        [$text,$entities] = self::summary($form,$saved,'Удалить операцию?');
+        $back = ['← Вернуться','form'];
+        if ($reason===null) {
+            $text .= "\n\nВыбери причину для журнала или напиши свою.";
+            $rows = [[['Дубль','delete','Дубль'],['Ошибка ввода','delete','Ошибка ввода']],[$back]];
+        } else {
+            $text .= "\n\nПричина: ".self::clean($reason,500);
+            $rows = [[$back,['Да, удалить','void',$reason,'style'=>'danger']]];
+        }
+        return [$text,$rows,$entities];
     }
 
     public static function picker(TelegramForm $form, ?array $d, string $field, int $page, ?array $filter=null,

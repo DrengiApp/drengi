@@ -63,7 +63,7 @@ async function save(){
           :aria-describedby="id+'hint'" @change="message=error=''">
         Разрешить управление бюджетом «{{state?.book.name}}» через Telegram
       </label>
-      <small :id="id+'hint'">Бот сможет создавать и исправлять операции от твоего имени. Telegram увидит данные формы и справочников.</small>
+      <small :id="id+'hint'">Бот сможет создавать операции от твоего имени. Записи из чата можно будет исправлять и удалять. Telegram увидит данные формы и справочников.</small>
       <template v-if="enabled && chat.provider">
         <label class="inline" :for="id+'ai'">
           <input :id="id+'ai'" v-model="ai" name="telegramAi" type="checkbox" :disabled="busy || (!chat.available && !ai)"

@@ -55,6 +55,7 @@ final class TelegramDialog
         $text = $e['text']??'';
         $command = explode(' ',$text,2)[0];
         $saved = in_array($e['data']??null,['edit','new'],true);
+        $deleting = ($this->state['input']??null)==='reason';
         if ($saved || (isset($e['reply']) && $e['reply']!==$message && !str_starts_with($text,'/'))) {
             $id = $saved ? $e['id'] : $e['reply'];
             $receipt = $this->chat->receipt($id);
@@ -62,7 +63,8 @@ final class TelegramDialog
             $this->access = $receipt['access_id'];
             Problem::check(isset($this->books[$this->access]) && !$this->books[$this->access]['excluded'],
                 'Этот бюджет скрыт или доступ к нему отозван. Проверь настройки.');
-            Problem::check(!$draft || (!$saved && TelegramInput::correction($text)!==null && ($draft['op']??null)!==$receipt['op']),self::FINISH);
+            Problem::check(!$draft || (!$saved && !$deleting && TelegramInput::correction($text)!==null
+                && ($draft['op']??null)!==$receipt['op']),self::FINISH);
             $action = [$saved ? ($e['data']==='edit' ? 'edit' : 'home') : 'correct',$id];
             $new = true;
         } elseif (in_array($command,['/start','/menu','/settings','/cancel'],true)) {
@@ -75,6 +77,12 @@ final class TelegramDialog
             if (isset($e['callback'])) {
                 $action = $this->state['keys'][$e['data']]??null;
                 Problem::check($action && $e['id']===$message,self::EXPIRED);
+            } elseif ($deleting) {
+                Problem::check($message && $e['id']>$message,self::EXPIRED);
+                Problem::check($text!=='' && !str_starts_with($text,'/') && !TelegramInput::confirms($text)
+                    && mb_strlen($text)<=500 && !str_contains($text,"\0"),
+                    'Выбери причину или напиши её текстом до 500 знаков. Подтвердить удаление можно только кнопкой.');
+                $action = ['delete',$text];
             } elseif (isset($this->state['input'])) {
                 $action = ['inputValue'];
             } elseif (isset($this->state['picker']) && !str_starts_with($text,'/')) {
@@ -207,6 +215,24 @@ final class TelegramDialog
                 return $this->editor($form->open($receipt['op']),true,'Редактирование');
             case 'reload':
                 return $this->editor($form->open($d['op']),false,'Текущая версия с сайта');
+            case 'delete':
+            case 'void':
+                $message = $this->state['receipt'];
+                $link = $this->chat->receipt($message);
+                Problem::check($link && $link['access_id']===$this->access && $link['op']===$d['op'],self::EXPIRED);
+                $saved = $form->open($d['op']);
+                if ($saved['version']!==$d['version'] || $saved['zone']!==$d['zone']
+                    || $this->state['catalog']!==(new Reports($this->db,$d['zone']))->catalogVersion()) {
+                    return $this->editor($d,false,'Данные изменились. Удаление остановлено.');
+                }
+                if ($action[0]==='delete') {
+                    $this->state['input'] = 'reason';
+                    return $this->show(TelegramScreen::confirmDelete($form,$saved,$arg));
+                }
+                $result = $form->delete($d['op'],$d['version'],$arg);
+                $this->chat->posted($message,$this->access,$result);
+                $fields = ['message_id'=>$message]+TelegramScreen::posted($form,$saved,true);
+                return [['method'=>'editMessageText','fields'=>$fields],...$this->afterPost('Операция удалена.')];
             case 'choose':
                 if (!isset($action[2])) unset($this->state['filter']);
                 $this->state['picker'] = $arg;
@@ -366,16 +392,17 @@ final class TelegramDialog
         if (!$receipt) $this->chat->recent($this->access,$d['asset']);
         $saved = TelegramScreen::posted($this->form,$this->form->open($result['op']));
         $out = [['method'=>'editMessageText','fields'=>['message_id'=>$message]+$saved,'track'=>'receipt']];
-        if ($direct) {
-            $out[] = $this->reply(['text'=>'Окей, поправил.']);
-        } else {
-            if ($receipt) $out[] = ['method'=>'editMessageText','fields'=>['message_id'=>$this->state['message'],
-                'text'=>'Окей, поправил.','reply_markup'=>['inline_keyboard'=>[]]]];
-            // The receipt keeps its edit button. Start a separate menu in the same budget.
-            $this->state = [];
-            array_push($out,...$this->home());
-        }
-        return $out;
+        if ($direct) return [...$out,$this->reply(['text'=>'Окей, поправил.'])];
+        return [...$out,...$this->afterPost($receipt ? 'Окей, поправил.' : null)];
+    }
+
+    private function afterPost(?string $notice): array
+    {
+        $out = [];
+        if ($notice) $out[] = ['method'=>'editMessageText','fields'=>['message_id'=>$this->state['message'],
+            'text'=>$notice,'reply_markup'=>['inline_keyboard'=>[]]]];
+        $this->state = [];
+        return [...$out,...$this->home()];
     }
 
     private function interpret(?array $d, ?array $result): array|\Closure

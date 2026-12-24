@@ -271,4 +271,9 @@ final class TelegramForm
     {
         return $this->editor->run('save',$this->command($d)+['request'=>$this->db->fetchOne('SELECT gen_random_uuid()')]);
     }
+
+    public function delete(string $op, int $version, string $reason): array
+    {
+        return $this->editor->run('void',compact('op','version','reason')+['request'=>$this->db->fetchOne('SELECT gen_random_uuid()')]);
+    }
 }

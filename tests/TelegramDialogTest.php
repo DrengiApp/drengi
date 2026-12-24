@@ -426,6 +426,79 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(0,$this->calls);
     }
 
+    public function testDeleteUsesSavedValuesAndRequiresAnExplicitCurrentButton(): void
+    {
+        $id = $this->send('20 замороженное');
+        self::assertNotContains(['delete'],$this->chat->dialog()['keys']);
+        $this->tap($id,'Применить');
+        $op = $this->chat->receipt($id)['op'];
+        $read = new Reports($this->db,'Europe/Berlin');
+        $edit = $this->tap($id,'Редактировать');
+        $row = $this->messages[$edit]['reply_markup']['inline_keyboard'];
+        $buttons = array_pop($row);
+        self::assertSame(['← Отменить','🗑️ Удалить'],array_column($buttons,'text'));
+        self::assertSame(['🗑️ Удалить'=>'danger'],array_column($buttons,'style','text'));
+        $this->tap($edit,'Сумма:');
+        $this->send('75');
+        $this->tap($edit,'Удалить');
+        self::assertStringContainsString('Удалить операцию?',$this->messages[$edit]['text']);
+        self::assertStringContainsString('Расход: 20',$this->messages[$edit]['text']);
+        self::assertNotContains(['apply'],$this->chat->dialog()['keys']);
+        $this->tap($edit,'Дубль');
+        $stale = $this->key($edit,'Да, удалить');
+        $this->tap($edit,'Вернуться');
+        self::assertStringContainsString('Расход: 75',$this->messages[$edit]['text']);
+        $this->tap($edit,'Удалить');
+        $this->send('Внесли дважды с разных телефонов',$edit);
+        self::assertStringContainsString('Причина: Внесли дважды',$this->messages[$edit]['text']);
+        $yes = $this->key($edit,'Да, удалить');
+        self::assertSame(0,$this->send($stale));
+        self::assertSame(0,$this->send(['id'=>$id]+$yes));
+        $this->send('Да, верно!');
+        $this->send(['voice'=>['file_id'=>'demo']]);
+        self::assertSame(1,$this->calls);
+        self::assertSame('-2000',$read->lines($op)[0]['minor']);
+        $menu = $this->send($yes);
+        $this->key($menu,'Расход');
+        self::assertStringStartsWith('🗑️ Удалено',$this->messages[$id]['text']);
+        self::assertSame([],$this->messages[$id]['reply_markup']['inline_keyboard']);
+        self::assertSame([],$this->messages[$edit]['reply_markup']['inline_keyboard']);
+        self::assertSame([],$read->lines($op));
+        self::assertSame(0,$this->send($yes));
+        self::assertSame([['reason'=>'Внесли дважды с разных телефонов','actor_id'=>'u2']],
+            $this->db->fetchAllAssociative("SELECT reason,actor_id FROM history WHERE op=? AND action='void'",[$op]));
+        $reply = $this->send('Не 20, а 25',$id);
+        self::assertStringContainsString('удалена',$this->messages[$reply]['text']);
+        self::assertSame([],$read->lines($op));
+    }
+
+    public function testChangedOperationAndRevokedAccessBlockDelete(): void
+    {
+        $id = $this->send('20 замороженное');
+        $this->tap($id,'Применить');
+        $edit = $this->tap($id,'Редактировать');
+        $this->tap($edit,'Удалить');
+        $this->tap($edit,'Ошибка ввода');
+        $op = $this->chat->receipt($id)['op'];
+        $read = new Reports($this->db,'Europe/Berlin');
+        $current = $read->operation($op,false);
+        $current['lines'][0]['note'] = 'Исправлено на сайте';
+        $current['request'] = $this->db->fetchOne('SELECT gen_random_uuid()');
+        (new Editor($this->db,'Europe/Berlin'))->run('save',$current);
+        $this->tap($edit,'Да, удалить');
+        self::assertStringContainsString('Удаление остановлено',$this->messages[$edit]['text']);
+        self::assertNotContains(['delete'],$this->chat->dialog()['keys']);
+        foreach (['Загрузить с сайта','Удалить','Дубль'] as $label) $this->tap($edit,$label);
+        self::assertStringContainsString('Исправлено на сайте',$this->messages[$edit]['text']);
+        $yes = $this->key($edit,'Да, удалить');
+        $this->consent('personal',false);
+        $this->consent('personal',true);
+        $this->send($yes);
+        Database::inBook($this->db,'personal',static function () use ($read,$op) {
+            self::assertSame('Исправлено на сайте',$read->lines($op)[0]['note']);
+        },true);
+    }
+
     public function testCentsDoNotAutomaticallyChangeAnExpenseInLari(): void
     {
         $id = $this->send('/start');

@@ -228,6 +228,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await press('Войти')
   await guest.getByRole('dialog',{name:'Предпочтения'}).waitFor()
   await guest.getByText('Бот тебя узнаёт. Доступ к бюджету выключен.').waitFor()
+  await guest.getByText(/Записи из чата можно будет исправлять и удалять/).waitFor()
   assert.ok(!await grant.isChecked())
   assert.equal((await api(guest,'session')).user.id,identity)
   await grant.check()

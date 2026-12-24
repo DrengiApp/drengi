@@ -68,7 +68,25 @@ final class TelegramFormTest extends TestCase
             } catch (Problem $e) {
                 self::assertSame('version_conflict',$e->fields['code']);
             }
+            $form->delete($op,$fresh['version'],'Дубль');
+            self::assertSame([],$this->read->lines($op));
+            self::assertSame(count($amounts),$this->db->fetchOne(
+                "SELECT jsonb_array_length(prior) FROM history WHERE op=? AND action='void'",[$op]));
         }
+    }
+
+    public function testCannotDeleteTransferWhenFeeAccountHasBeenReconciled(): void
+    {
+        $draft = ['amount'=>'25','toAccount'=>'cash','fee'=>'1','feeAccount'=>'reserve']+$this->form->fresh('transfer');
+        $result = $this->form->save($draft);
+        $this->db->executeStatement("UPDATE objects SET through=now()+interval '1 day' WHERE id='reserve'");
+        try {
+            $this->form->delete($result['op'],$result['version'],'Дубль');
+            self::fail('Удалён перевод с комиссией в закрытом периоде.');
+        } catch (Problem $e) {
+            self::assertSame('account_reconciled',$e->fields['code']);
+        }
+        self::assertCount(3,$this->read->lines($result['op']));
     }
 
     public function testNeverSilentlyReplacesASplit(): void
