@@ -247,6 +247,20 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
     }
 
+    public function testOnlyVisibleBudgetHandlesFirstMessageWithoutPickingAgain(): void
+    {
+        $this->consent('other',true);
+        $this->send('20 замороженное');
+        self::assertSame(0,$this->calls);
+        $other = array_find_key($this->chat->books(),static fn($book)=>$book['book']==='other');
+        $this->chat->exclude($other,true);
+        $this->chat->remember([]);
+        $id = $this->send('20 замороженное');
+        self::assertSame(1,$this->calls);
+        self::assertStringContainsString('Личный бюджет',$this->messages[$id]['text']);
+        $this->key($id,'Применить');
+    }
+
     public function testNoTextRequestIfConsentIsRevokedDuringTranscription(): void
     {
         $this->send(['voice'=>['file_id'=>'demo']],null,fn()=>$this->consent('personal',true,false));

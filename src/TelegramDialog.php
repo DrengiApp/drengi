@@ -83,7 +83,8 @@ final class TelegramDialog
                 $action = ['apply'];
             } elseif (str_starts_with($text,'/')) {
                 throw new Problem('Команды чата — /start, /menu, /settings и /cancel.');
-            } elseif (!$this->state && count($this->books)>1 && $first && !$this->books[$first]['favorite']) {
+            } elseif (!$this->state && $first && !$this->books[$first]['favorite']
+                && count(array_filter($this->books,static fn($b)=>!$b['excluded']))>1) {
                 $action = ['books','switch'];
             } else {
                 $action = ['suggest'];
