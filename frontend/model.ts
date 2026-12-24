@@ -62,7 +62,7 @@ export type InstallationRights = {version:string;users:{id:string;login:string;t
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
-  books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number;receipts:number}
+  books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number;receipts:number;exports:number}
 export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
 export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration}
@@ -192,6 +192,25 @@ export const replaced = ref(false)
 export const networkError = ref('')
 export const changes = ref(0)
 export const receiptCount=ref(0)
+type ExportJob={id:string;progress:number;pending:boolean;bytes:number;requested:number;expires:number;issue:string}
+export const exportJob=shallowRef<ExportJob|null>(null)
+watch(exportJob,(job,previous,cancel)=>{
+  if(!job)return
+  if(!job.pending){
+    if(previous?.pending&&previous.id===job.id)toast(job.issue||'Архив готов. Скачай его в «Импорте и экспорте».')
+    const timer=setTimeout(()=>exportJob.value=null,Math.max(0,job.expires*1000-Date.now()))
+    cancel(()=>clearTimeout(timer))
+    return
+  }
+  const timer=setInterval(async()=>{
+    if(document.hidden||locked.value||replaced.value)return
+    try{
+      const {transfer}=await api('exportStatus')
+      if(exportJob.value===job)exportJob.value=transfer
+    }catch{ /* Try again after a temporary network outage. */ }
+  },3000)
+  cancel(()=>clearInterval(timer))
+})
 export const ratesVersion = ref('')
 export const notice = ref('')
 const requested=new URLSearchParams(location.search).get('book')
@@ -415,7 +434,8 @@ type Answers = {
   previewReceipt:{debit:string;amounts:string[];matches:ReceiptReview['matches']}
   addReceipt:ReceiptReview&{duplicate:boolean};uploadReceipt:ReceiptReview&{duplicate:boolean}
   changeReceipt:ReceiptReview|{deleted:true;count:number}
-  receiptBatches:{batches:{id:string;count:number;bytes:number}[];fits:boolean;missing:number}
+  receiptBatches:{batches:{id:string;count:number;bytes:number}[];fits:boolean;missing:number;transfer:ExportJob|null}
+  prepareExport:{transfer:ExportJob};exportStatus:{transfer:ExportJob|null}
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
@@ -456,6 +476,7 @@ export class Failure extends Error {
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){
+  exportJob.value=null
   state.value=undefined;replaced.value=false;networkError.value='';notice.value=''
   for(const k of Object.keys(pending) as (keyof Preferences)[])delete pending[k]
   setPrefs({})

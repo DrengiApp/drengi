@@ -52,6 +52,10 @@ function size(bytes:number){
           <dd>{{size(part.size)}}</dd>
         </div>
       </dl>
+      <div class="between wrap micro">
+        <span>Временные выгрузки вне базы</span>
+        <strong>{{size(stats.exports)}}</strong>
+      </div>
     </section>
     <section>
       <h3>Защита и доступ</h3>

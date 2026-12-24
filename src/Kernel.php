@@ -40,6 +40,8 @@ final class Kernel extends BaseKernel
         }
         $routes->add('api_missing','/api/v1/{path}')->controller([Api::class,'v1'])
             ->requirements(['path'=>'.+'])->defaults(['resource'=>'missing']);
+        $routes->add('download','/api/exports/{budget}/{id}')->controller([Api::class,'download'])->methods(['GET'])
+            ->requirements(['budget'=>'[a-zA-Z0-9_-]{1,128}','id'=>'[a-f0-9-]{36}']);
         $routes->add('book','/api/{action}')->controller([Api::class,'call'])->methods(['POST']);
     }
 }

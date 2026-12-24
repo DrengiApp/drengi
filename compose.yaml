@@ -42,6 +42,7 @@ services:
       - /var/lock/apache2:uid=33,gid=33,mode=700
     volumes:
       - socket:/var/run/postgresql:ro
+      - exports:/var/lib/drengi-exports:ro
     restart: unless-stopped
   telegram: &worker
     image: ${DRENGI_IMAGE:-drengi-local:dev}
@@ -64,6 +65,9 @@ services:
   receipts:
     <<: *worker
     command: ["php", "-d", "memory_limit=512M", "bin/console", "receipts"]
+    volumes:
+      - socket:/var/run/postgresql:ro
+      - exports:/var/lib/drengi-exports
   rates:
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     profiles: [prices]
@@ -84,6 +88,7 @@ services:
 volumes:
   ledger:
   socket:
+  exports:
 secrets:
   init:
     file: ${DRENGI_HOME:-${HOME}/.local/share/drengi}/init

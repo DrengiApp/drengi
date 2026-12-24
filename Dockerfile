@@ -40,6 +40,7 @@ COPY tests/*.php tests/
 USER www-data
 
 FROM base AS app
+RUN install -d -m 700 -o www-data -g www-data /var/lib/drengi-exports
 COPY --from=packages /app/ /app/
 COPY --from=ui /src/public/build/ public/build/
 USER www-data

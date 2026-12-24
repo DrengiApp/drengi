@@ -143,6 +143,21 @@ final class BookArchiveTest extends TestCase
         self::assertSame('Чужая книга',$db->fetchOne("SELECT name FROM objects WHERE id='secret'"));
     }
 
+    public function testTransferIsPrivateAndInvalidatedByBudgetReplacement(): void
+    {
+        $exports = new Drengi\BookExports($this->db);
+        $job = $exports->request(null);
+        self::assertTrue($job['pending']);
+        self::assertSame($job,$exports->request($job['id']));
+        $this->db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        self::assertNull($exports->status());
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        file_put_contents($this->path,$this->archive->export());
+        $this->load($this->load()['confirm']);
+        self::assertNull($exports->status());
+        self::assertNotSame($job['id'],$exports->request(null)['id']);
+    }
+
     public function testReceiptOriginalsInFullAndSeparateArchivesAndRollback(): void
     {
         $inbox = new Drengi\Receipts($this->db,'UTC','me','Demo');

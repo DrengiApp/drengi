@@ -12,8 +12,10 @@ final readonly class ReceiptWorker
 
     public function run(): int
     {
+        $exports = new BookExports($this->db);
         while (true) {
-            if (!$this->process()) sleep(2);
+            $receipt = $this->process();
+            if (!$exports->process() && !$receipt) sleep(2);
         }
     }
 

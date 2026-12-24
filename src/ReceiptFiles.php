@@ -102,26 +102,47 @@ final readonly class ReceiptFiles
     }
 
     /** Bound every ZIP independently of the size of the book. A stale selection never downloads different files. */
-    public function batches(?string $token=null): array
+    public function parts(): \Generator
     {
-        $parts = $files = [];
+        $files = [];
         $size = 0;
-        $finish = static function () use (&$parts,&$files,&$size,$token) {
-            $id = hash('sha256',implode(',',array_column($files,'id')));
-            $parts[$id] = ['id'=>$id,'bytes'=>$size,'count'=>count($files)];
-            if ($id===$token) $parts[$id]['files'] = $files;
-            $files = [];
-            $size = 0;
-        };
         foreach ($this->db->iterateAssociative('SELECT f.id,f.receipt,f.page,f.mime,f.bytes,f.checksum
             FROM receipt_files f JOIN receipts r ON r.id=f.receipt
             WHERE NOT f.previous AND f.payload IS NOT NULL ORDER BY r.created,r.id,f.page') as $file) {
-            if ($size+$file['bytes']>self::BATCH || count($files)>=1000) $finish();
+            if ($size+$file['bytes']>self::BATCH || count($files)>=1000) {
+                yield $files;
+                $files = [];
+                $size = 0;
+            }
             $files[] = $file;
             $size += $file['bytes'];
         }
-        if ($files) $finish();
+        if ($files) yield $files;
+    }
+
+    public function batches(?string $token=null): array
+    {
+        $parts = [];
+        foreach ($this->parts() as $files) {
+            $id = hash('sha256',implode(',',array_column($files,'id')));
+            $parts[$id] = ['id'=>$id,'bytes'=>array_sum(array_column($files,'bytes')),'count'=>count($files)];
+            if ($id===$token) $parts[$id]['files'] = $files;
+        }
         return $parts;
+    }
+
+    public function pack(array $files, string $path): void
+    {
+        $zip = new ZipArchive();
+        Problem::check($zip->open($path,ZipArchive::CREATE|ZipArchive::OVERWRITE)===true,'Не удалось начать выгрузку.',500);
+        foreach ($files as $file) {
+            $name = self::path($file);
+            Problem::check($zip->addFromString($name,$this->content($file['id']))
+                && $zip->setCompressionName($name,ZipArchive::CM_STORE),'Не удалось добавить файл.',500);
+        }
+        $manifest = ['format'=>'drengi-originals/1','files'=>$files];
+        Problem::check($zip->addFromString('manifest.json',json_encode($manifest,JSON_THROW_ON_ERROR)) && $zip->close(),
+            'Не удалось сохранить архив.',500);
     }
 
     public function export(string $token): Response
@@ -129,21 +150,14 @@ final readonly class ReceiptFiles
         $files = $this->batches($token)[$token]['files']??null;
         Problem::check((bool)$files,'Состав архива изменился. Обнови список файлов.',409);
         $tmp = tempnam(sys_get_temp_dir(),'receipts-');
-        $zip = new ZipArchive();
         try {
-            Problem::check($tmp && $zip->open($tmp,ZipArchive::OVERWRITE)===true,'Не удалось начать выгрузку.',500);
-            foreach ($files as $file) {
-                Problem::check($zip->addFromString(self::path($file),$this->content($file['id'])),'Не удалось добавить файл.',500);
-            }
-            $manifest = ['format'=>'drengi-originals/1','files'=>$files];
-            Problem::check($zip->addFromString('manifest.json',json_encode($manifest,JSON_THROW_ON_ERROR)) && $zip->close(),
-                'Не удалось сохранить архив.',500);
+            Problem::check((bool)$tmp,'Не удалось начать выгрузку.',500);
+            $this->pack($files,$tmp);
             $body = file_get_contents($tmp);
             Problem::check($body!==false && strlen($body)===filesize($tmp),'Не удалось прочитать архив.',500);
             return new Response($body,200,['Content-Type'=>'application/zip','Cache-Control'=>'no-store',
                 'Content-Disposition'=>'attachment; filename="Drengi-receipts-'.substr($token,0,12).'.zip"']);
         } finally {
-            unset($zip);
             if ($tmp && is_file($tmp)) unlink($tmp);
         }
     }

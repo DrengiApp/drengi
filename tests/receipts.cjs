@@ -121,7 +121,32 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
   const zip=pg.waitForEvent('download')
   await pg.getByRole('button',{name:/Скачать ZIP · часть 1/}).click()
   assert.match((await zip).suggestedFilename(),/^Drengi-receipts-.+\.zip$/)
+  await click('Подготовить полный ZIP')
+  const ready=pg.getByRole('link',{name:/Скачать полный ZIP/})
+  await ready.waitFor({timeout:20000})
+  const url=new URL(await ready.getAttribute('href'),base).href
+  const resumed=await pg.context().request.get(url,{headers:{Range:'bytes=0-1'}})
+  assert.equal(resumed.status(),206)
+  assert.equal((await resumed.body()).toString(),'PK')
+  const anon=await pg.context().browser().newContext()
+  try{assert.equal((await anon.request.get(url)).status(),401)}
+  finally{await anon.close()}
+  const saved=pg.waitForEvent('download')
+  await ready.click()
+  const transfer=await saved
+  assert.match(transfer.suggestedFilename(),/^Drengi-transfer-.+\.zip$/)
+  execFileSync('python3',['-c',[
+    'from zipfile import ZipFile',
+    'import io, sys, json, hashlib',
+    'with ZipFile(sys.argv[1]) as z:',
+    '    assert z.testzip() is None and sorted(z.namelist()) == ["budget.drengi", "receipts-0001.zip"]',
+    '    row = json.loads(ZipFile(io.BytesIO(z.read("budget.drengi"))).read("receipt_files.jsonl"))',
+    '    assert row.pop("path") is None',
+    '    part = ZipFile(io.BytesIO(z.read("receipts-0001.zip")))',
+    '    assert json.loads(part.read("manifest.json"))["files"] == [row]',
+    '    assert hashlib.sha256(part.read("receipts/" + row["id"] + ".png")).hexdigest() == row["checksum"]',
+  ].join('\n'),await transfer.path()])
   await click('Закрыть')
   await click('Тёмная тема')
-  console.log('OK receipt photos, item review, saved draft, quantity, discount, gift, original expense and ZIP')
+  console.log('OK receipt photos, item review, draft, reconciliation, quantity, discount, gift, original expense and resumable private ZIP')
 }

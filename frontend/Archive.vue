@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,ref,shallowRef,useId} from 'vue'
-import {api,Failure,iso,locked,replaced,saveDownload,state,timezones,zone,type ArchivePreview} from './model'
+import {api,exportJob,Failure,iso,locked,replaced,saveDownload,state,timezones,zone,type ArchivePreview} from './model'
 import Picker from './Picker.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -26,9 +26,18 @@ async function batches(){
   try{
     media.value=await api('receiptBatches')
     originals.value=media.value.fits
+    exportJob.value=media.value.transfer
   }catch(e){error.value=(e as Error).message}
 }
 onMounted(()=>{if(state.value?.viewer.admin)batches()})
+const stamp=(time:number)=>new Date(time*1000).toLocaleString('ru',{dateStyle:'short',timeStyle:'short',timeZone:zone.value})
+async function prepare(){
+  pending.value='Заказываю полный архив…'
+  error.value=''
+  try{exportJob.value=(await api('prepareExport',{replace:exportJob.value?.id})).transfer}
+  catch(e){error.value=(e as Error).message}
+  finally{pending.value=''}
+}
 async function receiptFiles(token:string, input?:HTMLInputElement){
   if(pending.value)return
   const files=Array.from(input?.files||[])
@@ -158,6 +167,23 @@ async function transfer(file:File|null,review?:ArchivePreview){
           <small>Выписка, CSV, XLSX или архив. Выбери строки, сопоставь счета и проверь дубли. Текущие данные сохранятся.</small>
         </div>
         <h3>Экспорт</h3>
+        <div v-if="media&&(media.batches.length||exportJob)" class="field">
+          <strong>Бюджет и оригиналы в одном ZIP</strong>
+          <small>Архив соберётся в фоне. Можно закрыть окно. Для переноса распакуй ZIP, загрузи budget.drengi, затем выбери все части receipts в «Оригиналах чеков».</small>
+          <p v-if="exportJob?.pending" role="status">Готовим архив · {{exportJob.progress}} %</p>
+          <template v-else>
+            <p v-if="exportJob?.issue" class="warn" role="alert">{{exportJob.issue}}</p>
+            <template v-if="exportJob?.bytes">
+              <a class="link" :href="'/api/exports/'+state.viewer.bookId+'/'+exportJob.id" download>
+                <Icon name="download" :size="16"/>Скачать полный ZIP · {{(exportJob.bytes/1048576).toLocaleString('ru',{maximumFractionDigits:2})}} МиБ
+              </a>
+              <small>Запрошен {{stamp(exportJob.requested)}}. Доступен до {{stamp(exportJob.expires)}} · {{zone}}.</small>
+            </template>
+            <button type="button" class="soft" :disabled="!!pending" @click="prepare">
+              {{exportJob?.bytes?'Заменить архив свежей копией':'Подготовить полный ZIP'}}
+            </button>
+          </template>
+        </div>
         <div class="field">
           <button type="button" class="soft" :disabled="!!pending" @click="download()">
             <Icon name="download"/>Скачать бюджет .drengi

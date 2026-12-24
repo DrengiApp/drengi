@@ -19,7 +19,10 @@ final readonly class Installation
             $out = $this->db->fetchAssociative("SELECT *,pg_total_relation_size('public.receipts')
                 +pg_total_relation_size('public.receipt_rules')+pg_total_relation_size('public.receipt_files') AS receipts
                 FROM installation_stats");
-            if ($out) $out['invites'] += $this->db->fetchOne('SELECT count(*) FROM installation_invites WHERE expires>now()');
+            if ($out) {
+                $out['invites'] += $this->db->fetchOne('SELECT count(*) FROM installation_invites WHERE expires>now()');
+                $out['exports'] = BookExports::diskUsage();
+            }
         } elseif (in_array($action,['installationInvites','createInstallationInvite','revokeInstallationInvite'],true)) {
             $out = $this->db->transactional(fn()=>(new InstallationInvites($this->db))->manage($action,$p));
         } elseif ($action==='installationRights' || $action==='saveInstallationRights') {

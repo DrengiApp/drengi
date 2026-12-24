@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles',
+        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','prepareExport',
         'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
@@ -174,6 +174,25 @@ final class Api
         return $response;
     }
 
+    // The browser downloads directly to disk and can resume with Range. The URL alone grants no access.
+    public function download(Request $request, string $budget, string $id): Response
+    {
+        try {
+            Problem::check($this->validHost($request) && !$request->headers->has('Authorization')
+                && $request->headers->get('origin',$this->origin())===$this->origin()
+                && in_array($request->headers->get('Sec-Fetch-Site','none'),['none','same-origin'],true),'Запрос отклонён.',403);
+            $db = Database::open();
+            (new Accounts($db,$this->digest($request)))->current([]);
+            return Database::inBook($db,$budget,static function (Connection $db) use ($id) {
+                $viewer = (new Budgets($db))->viewer([]);
+                Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
+                return (new BookExports($db))->download($id);
+            });
+        } catch (Problem $failure) {
+            return new Response($failure->getMessage(),$failure->getCode(),['Content-Type'=>'text/plain; charset=UTF-8']);
+        }
+    }
+
     public function call(Request $request, string $action): Response
     {
         try {
@@ -321,7 +340,8 @@ final class Api
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
         if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook',
-            'export','import','convert','budgetAi','saveBudgetAi','receiptBatches','exportReceiptFiles','restoreReceiptFiles'],true)
+            'export','import','convert','budgetAi','saveBudgetAi','receiptBatches','exportReceiptFiles','restoreReceiptFiles',
+            'prepareExport','exportStatus'],true)
             || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
@@ -388,7 +408,10 @@ final class Api
             'addReceipt' => $receipts->add($p),
             'uploadReceipt' => $receipts->add($p,$request->files->all('pages')),
             'receiptBatches' => ['batches'=>array_values($media->batches()),'fits'=>$media->fits(),
+                'transfer'=>(new BookExports($db))->status(),
                 'missing'=>$db->fetchOne('SELECT count(*) FROM receipt_files WHERE NOT previous AND payload IS NULL')],
+            'prepareExport' => ['transfer'=>(new BookExports($db))->request($p['replace']??null)],
+            'exportStatus' => ['transfer'=>(new BookExports($db))->status()],
             'restoreReceiptFiles' => $media->restore($request->files->get('file')),
             'changeReceipt' => $receipts->change($p),
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
