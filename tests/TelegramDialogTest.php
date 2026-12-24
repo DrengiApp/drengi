@@ -67,6 +67,8 @@ final class TelegramDialogTest extends TestCase
         $index = static fn($type,$match)=>array_find_key($input['catalog'][$type],static fn($name)=>str_contains($name,$match));
         $patch = match ($input['text']) {
             '20 замороженное'=>['kind'=>'expense','amount'=>'20','note'=>'мороженое','ref'=>$index('category','Кафе')],
+            'Кофе с карты четыре рубля'=>['kind'=>'expense','amount'=>'4','account'=>$index('account','Основная карта'),
+                'asset'=>$index('asset','RUB'),'assetText'=>'рубля','ref'=>$index('category','Кафе')],
             'На карту пришла зарплата 1200'=>['kind'=>'income','amount'=>'1200','ref'=>$index('source','Зарплата')],
             'не, это евро с карты'=>['kind'=>'keep','account'=>$index('account','Основная карта'),
                 'asset'=>$index('asset','EUR'),'assetText'=>'евро'],
@@ -219,6 +221,19 @@ final class TelegramDialogTest extends TestCase
         self::assertStringContainsString('Проверь валюту',$this->messages[$check]['text']);
         self::assertSame($record,$this->chat->receipt($posted));
         $this->key($check,'Применить');
+    }
+
+    public function testTwoEligibleCardsBlockApplyDespiteModelGuess(): void
+    {
+        $id = $this->send('Кофе с карты четыре рубля');
+        $state = $this->chat->dialog();
+        self::assertSame('rub',$state['draft']['asset']);
+        self::assertSame('',$state['draft']['account']);
+        self::assertNotContains(['apply'],$state['keys']);
+        self::assertStringContainsString('Выбери счёт',$this->messages[$id]['text']);
+        $this->tap($id,'Счёт:');
+        $this->tap($id,'Рублёвая карта');
+        $this->key($id,'Применить');
     }
 
     public function testUnresolvedCardDoesNotDefaultToCash(): void

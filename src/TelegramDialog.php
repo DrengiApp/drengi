@@ -302,7 +302,8 @@ final class TelegramDialog
         }
         if (!isset($result['patch'])) {
             $heard = $result['heard']??null;
-            return static function (\Closure $download) use ($client,$now,$event,$choices,$draft,$field,$stamp,$heard) {
+            $allowed = $this->form->allowed(...);
+            return static function (\Closure $download) use ($client,$now,$event,$choices,$draft,$field,$stamp,$heard,$allowed) {
                 try {
                     if ($heard===null && isset($event['voice'])) {
                         $heard = TelegramIntent::transcribe($client,$download($event['voice']),$choices);
@@ -310,7 +311,7 @@ final class TelegramDialog
                     }
                     $text = $event['text']??$heard;
                     if ($field) $text = 'Измени только поле '.$field.' на следующее значение. '.$text;
-                    $patch = TelegramIntent::suggest($client,$text,$choices,$draft,$now);
+                    $patch = TelegramIntent::suggest($client,$text,$choices,$draft,$now,$allowed);
                     return compact('stamp','patch','heard');
                 } catch (Problem $e) {
                     return ['stamp'=>$stamp,'error'=>$e->getMessage()];
