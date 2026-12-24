@@ -20,15 +20,33 @@ final class ReceiptDocument
     /** Structural validation also applies to drafts. Money and references are checked at posting time. */
     public static function check(array $data): void
     {
-        self::strings($data,self::FIELDS+['zone'=>100,'issuer'=>500,'fallback'=>160]);
+        self::strings($data,self::FIELDS+['zone'=>100,'issuer'=>500,'fallback'=>160,'qr'=>32000,'duplicate'=>36]);
         Clock::zone($data['zone']??'');
+        foreach (['ai','draft','conflict','overlap','calculated','unpaid'] as $flag) {
+            Problem::check(!array_key_exists($flag,$data) || is_bool($data[$flag]),'Проверь признаки чека.');
+        }
+        Problem::check(!isset($data['duplicate']) || preg_match(Editor::REQUEST_ID,$data['duplicate']),
+            'Проверь ссылку на повторный чек.');
         $items = $data['items']??null;
-        $payments = $data['payments']??[];
+        $payments = array_key_exists('payments',$data) ? $data['payments'] : [];
         Problem::check(is_array($items) && array_is_list($items) && count($items)<=1000
+            && (($data['fiscalItems']??0)===0 || $data['fiscalItems']===count($items))
             && is_array($payments) && array_is_list($payments) && count($payments)<=50,'Проверь список товаров и оплат.');
+        $origins = [];
         foreach ($items as $item) {
             Problem::check(is_array($item),'Проверь позицию чека.');
             self::strings($item,self::ITEM+['note'=>1500,'minor'=>20]);
+            foreach (['ai','overlap','checked','exclude','skip'] as $flag) {
+                Problem::check(!array_key_exists($flag,$item) || is_bool($item[$flag]),'Проверь признаки позиции чека.');
+            }
+            if (array_key_exists('origin',$item)) {
+                $id = $item['origin'];
+                Problem::check(is_int($id) && $id>=0 && $id<1000 && !isset($origins[$id]),'Проверь источник позиции чека.');
+                $origins[$id] = true;
+            }
+            if (array_key_exists('page',$item)) {
+                Problem::check(is_int($item['page']) && $item['page']>=1 && $item['page']<=20,'Проверь номер страницы чека.');
+            }
         }
         foreach ($payments as $payment) {
             Problem::check(is_array($payment),'Проверь способ оплаты.');
@@ -39,7 +57,7 @@ final class ReceiptDocument
     public static function edit(array $data, array $input): array
     {
         $items = $input['items']??null;
-        Problem::check(is_array($items) && array_is_list($items),'Проверь список товаров.');
+        Problem::check(is_array($items) && array_is_list($items) && count($items)<=1000,'Проверь список товаров.');
         if (!empty($data['fiscalItems'])) {
             Problem::check(count($items)===$data['fiscalItems'],'Внеси все позиции чека.');
         }

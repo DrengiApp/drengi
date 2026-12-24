@@ -69,7 +69,8 @@ final readonly class Receipts
         $row = $this->db->fetchAssociative('SELECT id,created,buyer,source,fiscal,op,op_version,revision,
             completed,issue,data,due IS NOT NULL AS pending FROM receipts WHERE id=?',[$id]);
         Problem::check((bool)$row,'Чек удалён или отсутствует.',404);
-        $row['data'] = json_decode($row['data'],true,48,JSON_THROW_ON_ERROR);
+        $row['data'] = json_decode($row['data'],true,48,JSON_THROW_ON_ERROR)
+            + ['when'=>'','currency'=>'','asset'=>'','account'=>'','total'=>''];
         return $row;
     }
 

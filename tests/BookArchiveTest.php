@@ -217,6 +217,11 @@ final class BookArchiveTest extends TestCase
         $files = $this->contents($native);
         self::assertSame('drengi-book/4',json_decode($files['manifest.json'],true)['format']);
         self::assertStringNotContainsString('"due"',$files['receipts.jsonl']);
+        self::assertStringNotContainsString('"queued_by"',$files['receipts.jsonl']);
+        $id = $db->fetchOne('SELECT id FROM receipts');
+        $data = (new Drengi\Receipts($db,'UTC','me','Demo'))->show($id)['receipt']['data'];
+        self::assertSame('',$data['when']);
+        self::assertSame('',$data['total']);
         SnapshotFixture::create($this->path);
         $review = $this->load();
         self::assertFalse($review['applied']);

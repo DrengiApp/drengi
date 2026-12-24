@@ -93,6 +93,19 @@ final class ReceiptTest extends TestCase
         self::assertTrue($edited['items'][1]['checked']);
     }
 
+    public function testInvalidSourceMetadataCannotBeRestoredOrReusedInADraft(): void
+    {
+        foreach ([['items'=>[['page'=>0]]],['items'=>[['origin'=>0],['origin'=>0]]],['items'=>[['skip'=>'false']]],
+            ['fiscalItems'=>2],['qr'=>[]],['payments'=>null],['unpaid'=>'false']] as $invalid) {
+            try {
+                ReceiptDocument::check($invalid+['zone'=>'UTC','items'=>[]]);
+                self::fail('Invalid receipt passed validation');
+            } catch (Problem $failure) {
+                self::assertNotSame('',$failure->getMessage());
+            }
+        }
+    }
+
     public function testExactAmountsInBothCurrencies(): void
     {
         $rows = fn(...$amounts)=>array_map(fn($amount)=>compact('amount'),$amounts);
