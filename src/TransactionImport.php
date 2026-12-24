@@ -51,7 +51,13 @@ final readonly class TransactionImport
         }
         $file = new TransactionFile(TagNotes::mode($options['tagMode']??'link'));
         $file->read($this->db,$upload,$sourceZone,$options['columns']??null,$options['sheet']??0);
-        $map = new TransactionMap($this->db,$this->zone,$file->items,$options['choices']??[]);
+        $choices=$options['choices']??[];
+        if ($choices && $file->tagMode!=='link') {
+            foreach ($file->notes->mentioned as $key=>$_) {
+                if (!isset($file->items['t:'.$key])) unset($choices['t:'.$key]);
+            }
+        }
+        $map = new TransactionMap($this->db,$this->zone,$file->items,$choices);
         if ($apply) return $this->save($file,$map,$selected,$author,$request,$fingerprint);
 
         $duplicates = new ImportDuplicates($this->db,$file,$this->zone,$sourceZone);

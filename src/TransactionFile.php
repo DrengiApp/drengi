@@ -21,7 +21,7 @@ final class TransactionFile
     public int $last = PHP_INT_MIN;
     public array $walls = [];
     private array $keys = [];
-    private int $tagCount=0;
+    private int $nextItem=0;
     private \SplTempFileObject $rows;
 
     public TagNotes $notes;
@@ -49,8 +49,8 @@ final class TransactionFile
         };
         if (!isset($this->keys[$key])) {
             Problem::check(count($this->items)<20000,'В файле слишком много элементов справочников.');
-            // Changing the comment policy must not shift existing account, currency or article choices.
-            $index = $this->keys[$key] = $kind==='tag' ? 't'.$this->tagCount++ : 'i'.(count($this->items)-$this->tagCount);
+            // Toggling comment links changes which tags are present, never the identity of another choice.
+            $index = $this->keys[$key] = $kind==='tag' ? 't:'.TagNotes::key($name) : 'i'.$this->nextItem++;
             $this->items[$index] = compact('kind','name')+$extra+['path'=>$name,'uses'=>0];
         }
         $index = $this->keys[$key];

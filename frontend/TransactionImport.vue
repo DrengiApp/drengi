@@ -51,7 +51,6 @@ function checkZone(zone:string){
 }
 function checkTags(mode:TagMode){
   tagMode.value=mode
-  for(const item of plan.value!.items)if(item.kind==='tag')delete choices.value[item.id]
   review()
 }
 function select(next?:File){

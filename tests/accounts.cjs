@@ -344,14 +344,18 @@ async function appendOperations(pg,member){
   await pg.locator('.mapping summary').click()
   await layout(pg)
   await select(pg,'В бюджете · Кошелёк','Наличные')
+  await click(pg,'Теги · 2')
+  await fill(pg,'Новое название · Обед','Перерыв')
+  await fill(pg,'Новое название · Дом','Дача')
   await click(pg,'Обновить предпросмотр')
-  await wait(pg,'Выбрано 4 из 5')
+  await wait(pg,'Рынок [Перерыв] [Перерыв]')
   const policy=field(pg,'Теги в комментариях')
   assert.equal(await policy.inputValue(),'link')
   assert.match(await pg.locator('.import-tags').innerText(),/К созданию · 2/)
-  for(const [mode,text] of [['wide','Рынок ［Обед］ ［Обед］'],['plain','Рынок Обед Обед'],['link','Рынок [Обед] [Обед]']]){
+  for(const [mode,text] of [['wide','Рынок ［Обед］ ［Обед］'],['plain','Рынок Обед Обед'],['link','Рынок [Перерыв] [Перерыв]']]){
     await policy.selectOption(mode)
     await wait(pg,text)
+    await wait(pg,'#Дача')
     await layout(pg)
   }
   await select(pg,'Счёт в файле','Кошелёк')
@@ -373,6 +377,7 @@ async function appendOperations(pg,member){
   assert.ok(journal.ops.flat().every(l=>l.author===member.member))
   assert.equal(journal.ops[1][0].tags.length,2)
   assert.equal(journal.ops[1][0].mentions.manual.length,1)
+  assert.equal(journal.ops[1][0].note,'Рынок [Перерыв] [Перерыв]')
   assert.ok(!(await catalog(pg,member.book)).objects.some(o=>o.name==='Кошелёк'))
   await click(pg,'Настройки')
   await click(pg,'Добавить операции')
