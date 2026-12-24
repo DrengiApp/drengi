@@ -9,7 +9,8 @@ final class TelegramIntentTest extends TestCase
     private const CHOICES = ['account'=>['private-id'=>'Наличные'],'asset'=>['eur'=>'EUR'],
         'category'=>['food'=>'Продукты'],'source'=>['pay'=>'Зарплата']];
 
-    private function parse(array $patch, string $finish='stop', string $text='Посмотри', array $choices=self::CHOICES): array
+    private function parse(array $patch, string $finish='stop', string $text='Посмотри', array $choices=self::CHOICES,
+        array $draft=['kind'=>'expense','when'=>'2026-03-04 18:20:35']): array
     {
         $client = new AiClient(['token'=>'fixture']+AiClient::DEFAULTS,
             static function ($url,$token,$body) use ($patch,$finish) {
@@ -24,8 +25,7 @@ final class TelegramIntentTest extends TestCase
                 $values = $patch+array_fill_keys($schema['schema']['required'],null);
                 return ['choices'=>[['finish_reason'=>$finish,'message'=>['content'=>json_encode($values)]]]];
             });
-        return TelegramIntent::suggest($client,$text,$choices,
-            ['kind'=>'expense','when'=>'2026-03-04 18:20:35'],'2026-03-05 10:00:00');
+        return TelegramIntent::suggest($client,$text,$choices,$draft,'2026-03-05 10:00:00');
     }
 
     public function testAcceptOnlyFieldsOfOneForm(): void
@@ -55,6 +55,16 @@ final class TelegramIntentTest extends TestCase
         }
         self::assertSame(['toAsset'=>'eur'],$this->parse(['kind'=>'keep','toAsset'=>1,'toAssetText'=>'€'],text:'Получил 5 €'));
         self::assertSame(['asset'=>''],$this->parse(['kind'=>'keep','asset'=>0],text:'Другая валюта'));
+    }
+
+    public function testRecipientCorrectionDoesNotMirrorTheNewAmountOntoTheDebit(): void
+    {
+        $draft = ['kind'=>'transfer','amount'=>'100','asset'=>'USD','received'=>'100','toAsset'=>'USD'];
+        $echo = ['kind'=>'keep','amount'=>'89.10','received'=>'89.10','asset'=>1,'assetText'=>'евро','toAsset'=>1,'toAssetText'=>'евро'];
+        self::assertSame(['received'=>'89.10','toAsset'=>'eur'],
+            $this->parse($echo,text:'Валюта получателя евро, пришло 89,10',draft:$draft));
+        self::assertSame(['amount'=>'89.10','received'=>'89.10','asset'=>'eur','toAsset'=>'eur'],
+            $this->parse($echo,text:'Списали 89,10 евро и зачислили 89,10 евро',draft:$draft));
     }
 
     public function testGenericCardRequiresAChoiceEvenIfTheModelPicksOne(): void
