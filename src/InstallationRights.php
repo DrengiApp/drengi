@@ -30,8 +30,13 @@ final readonly class InstallationRights
 
     public function manage(array $p, bool $save): array
     {
-        $users = $this->db->fetchAllAssociative('SELECT id,login FROM app_users
+        $users = $this->db->fetchAllAssociative('SELECT id,login,telegram_profile FROM app_users
             WHERE NOT service AND login IS NOT NULL AND id<>? ORDER BY lower(login),login',[$p['identity']]);
+        foreach ($users as &$user) {
+            if ($user['telegram_profile']) $user['telegramProfile'] = json_decode($user['telegram_profile'],true);
+            unset($user['telegram_profile']);
+        }
+        unset($user);
         if ($save) {
             $ids = array_column($users,'login','id');
             $create = self::rule($p['createBooks']??null,$ids);

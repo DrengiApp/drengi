@@ -38,10 +38,14 @@ export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;r
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string
   excluded?:Partial<Record<'expense'|'income',string|null>>}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'}
-export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;
+type TelegramProfile = {name:string;username:string;id:number|null}
+export function telegramLabel({name,username,id}:TelegramProfile){
+  return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
+}
+export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
   canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
-export type InstallationRights = {version:string;users:{id:string;login:string}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
+export type InstallationRights = {version:string;users:{id:string;login:string;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
 export type TelegramBot = {id:string;username:string;name:string}
@@ -358,7 +362,7 @@ type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
-  telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;canCreate:boolean;otp:boolean;name:string;login:string|null}
+  telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;canCreate:boolean;otp:boolean;name:string;username:string;login:string|null}
   telegramComplete:{ok:true;book?:string;backup?:{login:string;password:string}}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights

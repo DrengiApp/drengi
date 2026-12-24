@@ -39,6 +39,10 @@ final class Accounts
     {
         $user = $this->current([]);
         $user += $this->db->fetchAssociative('SELECT * FROM my_rights') ?: [];
+        if ($user['telegram']) {
+            $profile = $this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$user['id']]);
+            if ($profile) $user['telegramProfile'] = json_decode($profile,true);
+        }
         $books = $this->db->fetchAllAssociative("SELECT book,name,profile,admin,
             array_to_json(ARRAY(SELECT address FROM book_addresses a WHERE a.book=m.book ORDER BY slot DESC)) AS ids
             FROM my_books m
@@ -196,7 +200,7 @@ final class Accounts
         $row = $confirmation===null ? $this->current([]) : $this->confirm($confirmation);
         Problem::check($row['login']!==null,'Сначала задай логин и пароль.',403);
         try {
-            $changed = $this->db->executeStatement('UPDATE app_users SET telegram_sub=? WHERE id=? AND NOT service
+            $changed = $this->db->executeStatement('UPDATE app_users SET telegram_sub=?,telegram_profile=NULL WHERE id=? AND NOT service
                 AND (telegram_sub IS NULL)=(?::text IS NOT NULL)',[$subject,$row['id'],$subject]);
         } catch (UniqueConstraintViolationException) {
             throw new Problem('Этот Telegram уже подключён к другому аккаунту.',409);

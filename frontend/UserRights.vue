@@ -2,6 +2,7 @@
 import {computed,ref} from 'vue'
 import {api,Failure,registration,type InstallationRights,type InstallationRule} from './model'
 import Notice from './Notice.vue'
+import UserList from './UserList.vue'
 
 const props=defineProps<{initial:InstallationRights}>()
 const emit=defineEmits<{expired:[];reload:[]}>()
@@ -16,7 +17,7 @@ function drafts(data:InstallationRights){
   return actions.map(action=>{
     const {mode,exceptions}=data[action.key]
     // Keep the two drafts separate. Switching modes must never invert the meaning of checked names.
-    return {...action,mode,query:'',lists:{owner:[] as string[],selected:mode==='selected'?[...exceptions]:[],all:mode==='all'?[...exceptions]:[]}}
+    return {...action,mode,lists:{owner:[] as string[],selected:mode==='selected'?[...exceptions]:[],all:mode==='all'?[...exceptions]:[]}}
   })
 }
 const groups=ref(drafts(props.initial))
@@ -24,10 +25,6 @@ const changed=computed(()=>groups.value.some(g=>{
   const rule=current.value[g.key],list=g.lists[g.mode]
   return g.mode!==rule.mode || list.length!==rule.exceptions.length || rule.exceptions.some(id=>!list.includes(id))
 }))
-function filtered(query:string){
-  const text=query.trim().toLowerCase()
-  return current.value.users.filter(user=>user.login.toLowerCase().includes(text))
-}
 async function save(){
   if(busy.value||!changed.value||stale.value)return
   busy.value=true;saved.value=false;error.value=''
@@ -50,6 +47,10 @@ async function save(){
 <template>
   <form class="stack rights" method="post" @submit.prevent="save" @change="saved=false">
     <small>Эти права действуют во всех бюджетах установки. У тебя как владельца они есть всегда.</small>
+    <details v-if="current.users.length && groups.every(g=>g.mode==='owner')">
+      <summary>Другие пользователи · {{current.users.length}}</summary>
+      <UserList :users="current.users"/>
+    </details>
     <fieldset v-for="group in groups" :key="group.key" :disabled="busy||stale">
       <legend>{{group.title}}</legend>
       <small>{{group.hint}}</small>
@@ -64,17 +65,7 @@ async function save(){
           <small>Выбрано {{group.lists[group.mode].length}} из {{current.users.length}}</small>
         </div>
         <small v-if="!current.users.length">Пока нет других личных аккаунтов.</small>
-        <template v-else>
-          <input v-if="current.users.length>6" type="search" v-model="group.query" aria-label="Поиск по логину"
-            placeholder="Поиск по логину" autocomplete="off" autocapitalize="none" :spellcheck="false" @keydown.enter.prevent>
-          <div class="logins">
-            <label v-for="user in filtered(group.query)" :key="user.id" class="flex">
-              <input type="checkbox" v-model="group.lists[group.mode]" :value="user.id">
-              <bdi>{{user.login}}</bdi>
-            </label>
-            <small v-if="!filtered(group.query).length">Совпадений нет.</small>
-          </div>
-        </template>
+        <UserList v-else :users="current.users" v-model="group.lists[group.mode]"/>
       </div>
     </fieldset>
     <small>Если отозвать право приглашать новых пользователей, по уже выданным ссылкам можно будет только войти в существующий аккаунт.</small>
@@ -93,9 +84,6 @@ legend {font-size:1.04rem;font-weight:650;padding:0 0 3px}
 .radio-options {margin-top:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .radio-options label {padding:8px 10px;font-size:.94rem}
 .exceptions {margin-top:8px;padding:12px;background:var(--well);border-radius:12px;display:grid;gap:8px}
-.logins {max-height:210px;overflow:auto;overscroll-behavior:contain}
-.logins label {min-height:44px;padding:6px;overflow-wrap:anywhere}
-.logins label+label {border-top:1px solid var(--rule)}
-.logins bdi {min-width:0}
+summary {padding:10px 0;cursor:pointer}
 .rights .primary {min-height:44px}
 </style>

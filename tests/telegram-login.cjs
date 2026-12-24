@@ -39,8 +39,10 @@ module.exports=async({browser,page,origin,sql,php,click})=>{
             'token'=>'100:'.bin2hex(random_bytes(20)),'clientSecret'=>bin2hex(random_bytes(24)),
             'login'=>true,'chat'=>true,'botId'=>'100']);
     } else {
+        $provider=$data['sub']==='100' ? TelegramFixture::transport('100','100',username:'Ira_Test')
+            : TelegramFixture::transport('100',$data['sub'],str_repeat('Я',80),1234567890);
         $flow=new Drengi\TelegramLogin($db,$accounts,new Drengi\Budgets($db),
-            ...$settings->client(getenv('DRENGI_ORIGIN'),TelegramFixture::transport('100',$data['sub'])));
+            ...$settings->client(getenv('DRENGI_ORIGIN'),$provider));
         echo json_encode($flow->exchange($data['exchange'],$data['verifier']));
     }`
   const fixture=data=>php(script.replace("require 'vendor/autoload.php';",
@@ -104,6 +106,7 @@ module.exports=async({browser,page,origin,sql,php,click})=>{
   await guest.goto(origin)
   await press('Продолжить через Telegram')
   await button('Создать аккаунт').waitFor()
+  await guest.getByText(/Ира · @Ira_Test/).waitFor()
   assert.equal(guest.url(),origin+'/')
   await fits()
   await press('Светлая тема')
@@ -125,6 +128,7 @@ module.exports=async({browser,page,origin,sql,php,click})=>{
   await press('Больше не предлагать')
   const {user,books}=await api(guest,'session')
   assert.ok(user.telegram && !user.installationOwner && !books.length && user.login===login)
+  assert.deepEqual(user.telegramProfile,{name:'Ира',username:'Ira_Test',id:9876543210})
   assert.ok(!await guest.evaluate(secret=>JSON.stringify([localStorage,sessionStorage,document.body.innerText,location.href]).includes(secret),password))
   const identity=user.id
   await api(guest,'logout',{identity})
@@ -229,13 +233,24 @@ module.exports=async({browser,page,origin,sql,php,click})=>{
   assert.ok((await api(guest,'session')).user.telegram)
   await press('Настройки')
   await press('Вход через Telegram')
+  await guest.getByText('Я'.repeat(80)+' · ID 1234567890',{exact:true}).waitFor()
+  await fits()
   await input('current-password',ownPassword)
   await press('Отключить Telegram')
   await guest.getByText('Telegram отключён').first().waitFor()
   assert.equal((await api(guest,'session')).user.telegram,false)
   await click('Права пользователей')
+  await page.getByText(/Другие пользователи ·/).click()
+  const search=page.getByRole('searchbox',{name:'Поиск по логину или Telegram'})
+  for(const query of ['ирА','@ira_test','9876543210',login]){
+    await search.fill(query)
+    await page.getByText(login,{exact:true}).waitFor()
+    assert.equal(await page.locator('.logins .flex').count(),1)
+  }
+  await page.getByText('Ира · @Ira_Test · ID 9876543210',{exact:true}).waitFor()
   const people=page.getByRole('group',{name:'Приглашать новых пользователей'})
   await people.getByLabel('Только выбранные').check()
+  await people.getByRole('checkbox',{name:/@Ira_Test/}).waitFor()
   await people.getByLabel('guest',{exact:true}).check()
   await page.getByLabel('Все пользователи',{exact:true}).check()
   await click('Сохранить')

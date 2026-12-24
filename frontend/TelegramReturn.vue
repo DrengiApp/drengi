@@ -143,7 +143,7 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
   </template>
   <template v-else>
     <div class="field">
-      <small>Telegram<span v-if="flow.name"> · <bdi>{{flow.name}}</bdi></span></small>
+      <small>Telegram<span v-if="flow.name"> · <bdi>{{flow.name}}</bdi></span><bdi v-if="flow.username"> · @{{flow.username}}</bdi></small>
       <h1>{{invite?'Приглашение в бюджет «'+invite.name+'»':choice==='recover'?'Восстановление пароля':choice==='link'?'Подключение Telegram':'Вход в Дреньги'}}</h1>
     </div>
     <template v-if="invite">
@@ -169,6 +169,7 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <label class="inline"><input type="checkbox" v-model="manual" :disabled="busy" @change="clearCredentials">Задать логин и пароль самостоятельно</label>
       </template>
       <p v-if="choice==='link'">Аккаунт Дренег · <strong>{{flow.login}}</strong></p>
+      <small v-if="linking || choice==='register'">Владелец установки увидит твоё имя, @username и ID в Telegram.</small>
       <small v-if="choice==='recover'">Введи новый пароль и код из приложения. После смены пароля остальные сеансы завершатся.</small>
       <label v-if="choice==='connect'||(choice==='register'&&manual)" class="field">Логин
         <input v-model="login" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" :spellcheck="false" required maxlength="64">

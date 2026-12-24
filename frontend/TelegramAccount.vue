@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {ref} from 'vue'
-import {account,api,startTelegram,telegramLogin,useSession} from './model'
+import {computed,ref} from 'vue'
+import {account,api,startTelegram,telegramLabel,telegramLogin,useSession} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -8,6 +8,7 @@ import OtpField from './OtpField.vue'
 const emit=defineEmits<{done:[];credentials:[]}>()
 const busy=defineModel<boolean>('busy',{required:true})
 const password=ref(''),otp=ref(''),error=ref('')
+const profile=computed(()=>account.value?.telegramProfile && telegramLabel(account.value.telegramProfile))
 async function submit(){
   if(busy.value)return
   busy.value=true;error.value=''
@@ -31,6 +32,8 @@ async function submit(){
   </template>
   <form v-else id="auth-telegram-account" class="stack" method="post" @submit.prevent="submit">
     <template v-if="account.telegram">
+      <p v-if="profile" class="note">Подключён Telegram · <bdi>{{profile}}</bdi></p>
+      <small v-else-if="telegramLogin">Чтобы обновить данные профиля, войди через Telegram.</small>
       <p>После отключения останется вход по логину <strong>{{account.login}}</strong> и паролю. Остальные сеансы завершатся.</p>
       <input type="hidden" name="username" autocomplete="username" :value="account.login">
       <label class="field">Текущий пароль

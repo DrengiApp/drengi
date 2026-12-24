@@ -33,7 +33,7 @@ final class TelegramOidcTest extends TestCase
         self::assertSame(['client_id'=>'100','redirect_uri'=>self::REDIRECT,'response_type'=>'code',
             'scope'=>'openid profile','state'=>'one-time','code_challenge_method'=>'S256',
             'code_challenge'=>'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'],$query);
-        self::assertSame(['sub'=>'1234123412341234123','name'=>'Ира','chatId'=>9876543210],$oidc->exchange('a&b+c',self::VERIFIER));
+        self::assertSame(['sub'=>'1234123412341234123','name'=>'Ира','username'=>'','chatId'=>9876543210],$oidc->exchange('a&b+c',self::VERIFIER));
     }
 
     private function provider(string $jwt, ?array $keys=null): TelegramOidc
@@ -46,7 +46,12 @@ final class TelegramOidcTest extends TestCase
     {
         $claims = ['name'=>"\n\u{202e}",'preferred_username'=>'example','id'=>123,'phone_number'=>'ignored'];
         $oidc = $this->provider(TelegramFixture::token($claims));
-        self::assertSame(['sub'=>'test-sub','name'=>'example','chatId'=>123],$oidc->exchange('code',self::VERIFIER));
+        self::assertSame(['sub'=>'test-sub','name'=>'','username'=>'example','chatId'=>123],$oidc->exchange('code',self::VERIFIER));
+        foreach (['bad/name',"example\n",'@bad',['name']] as $username) {
+            $token = TelegramFixture::token(['name'=>" И\u{202e}ра ",'preferred_username'=>$username,'picture'=>'ignored']);
+            self::assertSame(['sub'=>'test-sub','name'=>'Ира','username'=>'','chatId'=>null],
+                $this->provider($token)->exchange('code',self::VERIFIER));
+        }
         foreach ([null,-2,0,'123e4',true,1.5,'10000000000000000'] as $id) {
             $result = $this->provider(TelegramFixture::token(['sub'=>'123','id'=>$id]))->exchange('code',self::VERIFIER);
             self::assertNull($result['chatId']);

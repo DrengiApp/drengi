@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts,Budgets,Database,Problem,TelegramAccess,TelegramLogin,TelegramSettings};
+use Drengi\{Accounts,Budgets,Database,Installation,Problem,TelegramAccess,TelegramLogin,TelegramSettings};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__.'/TelegramFixture.php';
@@ -41,11 +41,11 @@ final class TelegramLoginTest extends TestCase
         if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
     }
 
-    private function flow(string $session='guest', string $sub='test-sub'): TelegramLogin
+    private function flow(string $session='guest', string $sub='test-sub', string $name='Ира', ?string $username=null): TelegramLogin
     {
         $this->accounts = new Accounts($this->db,$session);
         return new TelegramLogin($this->db,$this->accounts,$this->budgets,
-            ...$this->settings->client('https://drengi.example.com',TelegramFixture::transport('100',$sub)));
+            ...$this->settings->client('https://drengi.example.com',TelegramFixture::transport('100',$sub,$name,username:$username)));
     }
 
     private function begin(TelegramLogin $flow, array $p=[]): array
@@ -153,11 +153,13 @@ final class TelegramLoginTest extends TestCase
         $this->refused(403,fn()=>$flow->complete($link,$this->verifier));
         $flow->complete($link+['currentPassword'=>$password],$this->verifier);
         self::assertTrue($this->accounts->current([])['telegram']);
+        self::assertSame('Ира',$this->accounts->overview()['user']['telegramProfile']['name']);
         self::assertFalse($this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertFalse($this->db->fetchOne("SELECT 1 FROM sessions WHERE digest IN ('first','second')"));
         $this->refused(403,fn()=>$this->accounts->setTelegram(null,['identity'=>$identity]));
         $this->accounts->setTelegram(null,['identity'=>$identity,'currentPassword'=>$password]);
         self::assertFalse($this->accounts->current([])['telegram']);
+        self::assertNull($this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$identity]));
 
         $flow = $this->flow();
         $p = $this->begin($flow);
@@ -168,6 +170,33 @@ final class TelegramLoginTest extends TestCase
         self::assertSame($identity,$this->accounts->current([])['id']);
         self::assertSame(9876543210,$this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertTrue($this->accounts->current([])['telegram']);
+    }
+
+    public function testProfileComesFromTheCompletedLoginAndUpdatesBySubject(): void
+    {
+        $this->enableRegistration();
+        $flow = $this->flow(username:'Ira_Test');
+        $p = $this->begin($flow);
+        $info = $flow->exchange($p,$this->verifier);
+        self::assertSame('Ira_Test',$info['username']);
+        $flow->complete($p+['choice'=>'register','username'=>'forged','name'=>'Другое имя','chat_id'=>77],$this->verifier);
+        $user = $this->accounts->overview()['user'];
+        $profile = ['name'=>'Ира','username'=>'Ira_Test','id'=>9876543210];
+        self::assertEquals($profile,$user['telegramProfile']);
+        $installation = new Installation($this->db);
+        $this->refused(403,fn()=>$installation->manage('installationRights',['identity'=>$user['id']],$this->accounts));
+        $owner = new Accounts($this->db,'verified');
+        $rights = $installation->manage('installationRights',['identity'=>$owner->current([])['id']],$owner);
+        self::assertEquals($profile,array_column($rights['users'],'telegramProfile','id')[$user['id']]);
+        self::assertStringNotContainsString('test-sub',json_encode($rights));
+        $flow = $this->flow(name:'Ирина');
+        $p = $this->begin($flow);
+        $flow->exchange($p,$this->verifier);
+        self::assertEquals($profile,json_decode($this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$user['id']]),true));
+        $flow->complete($p+['choice'=>'login'],$this->verifier);
+        $updated = $this->accounts->overview()['user'];
+        self::assertSame($user['id'],$updated['id']);
+        self::assertEquals(['name'=>'Ирина','username'=>'','id'=>9876543210],$updated['telegramProfile']);
     }
 
     public function testSecondFactorRequiredAndOwnerRecoveryForbidden(): void
@@ -191,6 +220,7 @@ final class TelegramLoginTest extends TestCase
             self::assertNull($this->accounts->current([],true));
         }
         self::assertSame(0,$this->db->fetchOne("SELECT otp_failures FROM app_users WHERE login='fixture'"));
+        self::assertNull($this->db->fetchOne("SELECT telegram_profile FROM app_users WHERE login='fixture'"));
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_links'));
     }
 

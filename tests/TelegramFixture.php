@@ -24,10 +24,11 @@ final class TelegramFixture
             'iat'=>time(),'exp'=>time()+3600],self::key(),$alg,$kid);
     }
 
-    public static function transport(string $clientId, string $sub='100', string $name='Ира', ?int $id=9876543210): Closure
+    public static function transport(string $clientId, string $sub='100', string $name='Ира', ?int $id=9876543210, ?string $username=null): Closure
     {
         return static fn(string $url)=>[200,json_encode(match ($url) {
-            'https://oauth.telegram.org/token'=>['id_token'=>self::token(['aud'=>$clientId,'sub'=>$sub,'name'=>$name,'id'=>$id])],
+            'https://oauth.telegram.org/token'=>['id_token'=>self::token(['aud'=>$clientId,'sub'=>$sub,'name'=>$name,
+                'id'=>$id,'preferred_username'=>$username])],
             'https://oauth.telegram.org/.well-known/jwks.json'=>['keys'=>[self::jwk()]],
         },JSON_THROW_ON_ERROR)];
     }

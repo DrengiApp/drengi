@@ -70,11 +70,11 @@ final readonly class TelegramLogin
         if ($step==='login' && !$user) $step='choose';
         $invite = $row['invitation']===null ? null : $this->budgets->preview([],$row['invitation']);
         $canCreate = $invite ? $invite['canRegister'] : $row['registration']!=='invite';
-        Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?,chat_id=?
+        Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?,chat_id=?,display_name=?,username=?
             WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
-            [$subject,$user['auth_version']??null,$identity['chatId'],$row['digest']])===1,self::EXPIRED,410);
+            [$subject,$user['auth_version']??null,$identity['chatId'],$identity['name'],$identity['username'],$row['digest']])===1,self::EXPIRED,410);
         $local = $step==='link' ? $this->accounts->current($p) : null;
-        return compact('step','invite','canCreate')+['name'=>$identity['name'],'login'=>$local['login']??null,
+        return compact('step','invite','canCreate')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
             'otp'=>$local['otp']??$user['otp']??false];
     }
 
@@ -134,6 +134,10 @@ final readonly class TelegramLogin
                     $out['book'] = $book;
                 }
             }
+            // Only publish signed profile fields once all required factors have succeeded.
+            $profile = ['name'=>$row['display_name']??'','username'=>$row['username']??'','id'=>$row['chat_id']];
+            $this->db->executeStatement('UPDATE app_users SET telegram_profile=? WHERE telegram_sub=?',
+                [json_encode($profile,JSON_THROW_ON_ERROR),$subject]);
             // A link from an existing session, a recovery or an unfinished second factor is not a login.
             if ($row['intent']==='login' && $row['bot_id'] && $row['chat_id']) {
                 $id = $this->accounts->current([])['id'];
