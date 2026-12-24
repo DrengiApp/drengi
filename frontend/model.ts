@@ -512,11 +512,11 @@ export function requestKey() {
     return {...data,request:key}
   }
 }
-export async function startTelegram(intent:'login'|'link'|'recover'){
+export async function startTelegram(intent:'login'|'link'|'recover',back?:'preferences'){
   const {url}=await api('telegramStart',{intent,token:intent==='login'?inviteToken:undefined})
   try{
     const section=Object.hasOwn(pages,location.hash.slice(1)) || (intent==='login' && location.hash==='#change-password')?location.hash:''
-    sessionStorage.setItem('drengi:telegramReturn',(requested||'')+section)
+    sessionStorage.setItem('drengi:telegramReturn',(state.value?.viewer.bookId||requested||'')+(back?'#'+back:section))
   }catch{ /* Storage is optional. */ }
   location.assign(url)
 }

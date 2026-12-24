@@ -25,7 +25,7 @@ import Month from './Month.vue'
 const path=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
 const installation=local?'Локально':location.host
 const page=ref<Page>(path())
-const settings=ref<false|'menu'|'account'|'otp'>(false)
+const settings=ref<false|'menu'|'account'|'otp'|'preferences'>(false)
 const reload=()=>location.reload()
 const menu=ref(false), logout=ref(false), problem=ref(''), saving=ref(false)
 let visits=0
@@ -85,14 +85,16 @@ async function checkAccess(){
 }
 setInterval(checkAccess,15000)
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-function openPasswordSettings(){
-  if(location.hash!=='#change-password' || !account.value || locked.value)return
+function openSettings(){
+  if(!account.value || locked.value)return
+  if(location.hash==='#change-password')settings.value='account'
+  else if(location.hash==='#preferences' && state.value)settings.value='preferences'
+  else return
   history.replaceState(history.state,'',location.pathname+location.search)
-  settings.value='account'
 }
 window.addEventListener('hashchange',()=>{
   if(location.hash.startsWith('#invite='))location.reload()
-  else openPasswordSettings()
+  else openSettings()
 })
 const go:Go=(to,preset)=>{
   if(saving.value)return
@@ -125,7 +127,7 @@ async function exit(){
     await api('logout')
   }catch(e){problem.value=(e as Error).message}
 }
-if(!telegramCallback)bootstrap().then(openPasswordSettings)
+if(!telegramCallback)bootstrap().then(openSettings)
 </script>
 <template>
   <template v-if="!locked && !replaced && state">

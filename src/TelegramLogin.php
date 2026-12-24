@@ -20,8 +20,12 @@ final readonly class TelegramLogin
         Problem::check(in_array($intent,['login','link','recover'],true));
         Problem::check(($intent==='link')===(bool)$user,self::CONFLICT,409);
         if ($user) {
-            Problem::check(isset($p['identity']) && $user['login']!==null && !$user['telegram'],
-                'Для подключения Telegram нужны логин и пароль и свободная привязка.',409);
+            Problem::check(isset($p['identity']) && $user['login']!==null,'Для подключения Telegram нужны логин и пароль.',409);
+            if ($user['telegram']) {
+                Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM login_options o WHERE o.chat_name IS NOT NULL
+                    AND NOT EXISTS(SELECT FROM telegram_links l WHERE l.bot_id=o.bot_id)'),
+                    'Telegram уже подключён. Открой настройки заново.',409);
+            }
         }
         $this->accounts->limit(null);
         $invitation = null;
@@ -61,10 +65,18 @@ final readonly class TelegramLogin
         $identity = $this->client->exchange($p['code'],$verifier);
         // The issuer is fixed and verified by TelegramOidc. Only sub identifies a person.
         $subject = $identity['sub'];
-        $user = $this->db->fetchAssociative('SELECT auth_version,otp_secret IS NOT NULL AS otp,launcher,
+        $user = $this->db->fetchAssociative('SELECT id,auth_version,otp_secret IS NOT NULL AS otp,launcher,
             EXISTS(SELECT FROM server_setup WHERE owner_id=u.id) AS owner FROM app_users u WHERE telegram_sub=?',[$subject]);
         $step = $row['intent'];
-        if ($step==='link') Problem::check(!$user,'Этот Telegram уже подключён к аккаунту.',409);
+        $local = $step==='link' ? $this->accounts->current($p) : null;
+        if ($local && $local['telegram']) {
+            // An older binding or a changed bot needs proof for the same account, never a new subject.
+            Problem::check($user && $user['id']===$local['id'],'Выбери Telegram, уже подключённый к этому аккаунту Дренег.',409);
+            Problem::check($identity['chatId']!==null,'Telegram не передал ID для личного чата.',409);
+            $step = 'login';
+        } elseif ($local) {
+            Problem::check(!$user,'Этот Telegram уже подключён к аккаунту.',409);
+        }
         if ($step==='recover') Problem::check($user && $user['otp'] && !$user['owner'] && !$user['launcher'],
             'Восстановление недоступно. Нужны привязанный Telegram и приложение с кодами. Владельцу доступна только консоль.',403);
         if ($step==='login' && !$user) $step='choose';
@@ -73,7 +85,6 @@ final readonly class TelegramLogin
         Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?,chat_id=?,display_name=?,username=?
             WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
             [$subject,$user['auth_version']??null,$identity['chatId'],$identity['name'],$identity['username'],$row['digest']])===1,self::EXPIRED,410);
-        $local = $step==='link' ? $this->accounts->current($p) : null;
         return compact('step','invite','canCreate')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
             'otp'=>$local['otp']??$user['otp']??false];
     }
@@ -85,7 +96,8 @@ final readonly class TelegramLogin
         $choice = $p['choice']??null;
         Problem::check(match($row['intent']) {
             'login'=>in_array($choice,['login','register','connect'],true),
-            'recover','link'=>$choice===$row['intent'],
+            'link'=>$choice===($row['auth_version']===null ? 'link' : 'login'),
+            'recover'=>$choice==='recover',
         });
         Problem::check(($row['auth_version']!==null)===in_array($choice,['login','recover'],true),
             'Выбери доступный способ входа.',409);

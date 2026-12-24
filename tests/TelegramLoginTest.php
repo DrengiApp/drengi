@@ -227,6 +227,31 @@ final class TelegramLoginTest extends TestCase
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_links'));
     }
 
+    public function testExistingSessionCanOnlyConfirmItsOwnTelegramForChat(): void
+    {
+        $db = $this->db;
+        $this->settings->handle('telegramSave',['version'=>$this->version,'botId'=>'100','login'=>true,'chat'=>true]);
+        $db->executeStatement("UPDATE app_users SET telegram_sub=CASE WHEN launcher THEN 'owner-sub' ELSE 'test-sub' END");
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires)
+            SELECT 'existing',id,now()+interval '1 day' FROM app_users WHERE login='fixture'");
+        foreach (['owner-sub','unused'] as $sub) {
+            $flow = $this->flow('existing',$sub);
+            $identity = $this->accounts->current([])['id'];
+            $p = $this->begin($flow,['intent'=>'link','identity'=>$identity]);
+            $this->refused(409,fn()=>$flow->exchange($p,$this->verifier));
+            self::assertFalse($db->fetchOne('SELECT chat_id FROM telegram_links'));
+        }
+        $flow = $this->flow('existing');
+        $p = $this->begin($flow,['intent'=>'link','identity'=>$identity]);
+        self::assertSame('login',$flow->exchange($p,$this->verifier)['step']);
+        $this->refused(422,fn()=>$flow->complete($p+['choice'=>'link'],$this->verifier));
+        $flow->complete($p+['choice'=>'login'],$this->verifier);
+        self::assertSame($identity,$this->accounts->current([])['id']);
+        self::assertSame(9876543210,$db->fetchOne('SELECT chat_id FROM telegram_links'));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM telegram_access'));
+        $this->refused(409,fn()=>$this->begin($flow,['intent'=>'link','identity'=>$identity]));
+    }
+
     public function testChatConsentBelongsToVerifiedAccountAndOneMembership(): void
     {
         $db = $this->db;

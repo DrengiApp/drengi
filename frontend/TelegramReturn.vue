@@ -37,7 +37,7 @@ async function leave(){
     if(done.value && !done.value.book && choice.value!=='register'){
       const current=book && findBook(book,(await api('session')).books)
       if(current)target=bookUrl(current.ids[0])
-      if(section && (Object.hasOwn(pages,section)||section==='change-password'))target+='#'+section
+      if(section && (Object.hasOwn(pages,section)||section==='change-password'||(current && section==='preferences')))target+='#'+section
     }
   }catch{ /* The default page also works without storage or a saved budget. */ }
   if(done.value && choice.value==='register')return openNewAccount(done.value.book)

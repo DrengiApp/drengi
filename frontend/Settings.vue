@@ -19,7 +19,7 @@ import TelegramAccount from './TelegramAccount.vue'
 import TelegramAccess from './TelegramAccess.vue'
 import TwoFactor from './TwoFactor.vue'
 
-const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'}>()
+const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'|'preferences'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
@@ -175,7 +175,7 @@ async function save(){
         <span>Валюта отчётов</span>
         <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
       </div>
-      <TelegramAccess v-if="telegramLogin" v-model:busy="busy"/>
+      <TelegramAccess v-if="telegramLogin" v-model:busy="busy" @credentials="screen='account'"/>
       <h3>Интерфейс</h3>
       <label class="inline"><input type="checkbox" v-model="prefs.month" @change="prefs.monthFolded=false">Сводка за месяц в боковом меню</label>
       <label class="inline"><input type="checkbox" v-model="prefs.masked">Скрывать суммы</label>
