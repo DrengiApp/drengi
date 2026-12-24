@@ -50,6 +50,16 @@ final class LedgerTest extends TestCase
         }
     }
 
+    public function testDraftChecksPostingRulesWithoutWritingOrBypassingAccountLimits(): void
+    {
+        $editor = new Editor($this->db,'Europe/Berlin');
+        $before = $this->read->version();
+        $editor->preview(['lines'=>[$this->line()]]);
+        self::assertSame($before,$this->read->version());
+        $this->expectExceptionMessage('Валюта вне списка счёта');
+        $editor->preview(['lines'=>[$this->line('cash','-1','btc')],'once'=>true]);
+    }
+
     public function testAdminCanInspectAndRevokeButNotIssueAnotherMembersKey(): void
     {
         $db = $this->db;

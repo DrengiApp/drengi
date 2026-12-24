@@ -107,18 +107,8 @@ final class Editor
             [$op,$before,$result] = Icons::edit($this->db,$data);
         } else {
             Problem::check(in_array($action, ['save','void'], true));
-            $before = [];
-            if ($op !== '') {
-                $before = $this->read->lines($op);
-                if ($apiKeyId!==null && !$before) throw new Problem('Операция не найдена.',404);
-                if (!$before || $this->read->version($op)!==($data['version']??null)) {
-                    $message = 'Операцию уже изменили. Открой её заново.';
-                    throw new Problem($apiKeyId ? $message : $message.' Черновик сохранён в форме.',409,['code'=>'version_conflict']);
-                }
-                Problem::check($before[0]['kind'] !== 'opening', 'Начальные остатки меняются в настройках счёта.');
-            } else {
-                $op = 'n'.bin2hex(random_bytes(12));
-            }
+            $before = $this->original($data,$apiKeyId);
+            if ($op==='') $op = 'n'.bin2hex(random_bytes(12));
             if ($action === 'void') {
                 Problem::check($before && preg_match('/\S/u',$reason), 'Напиши причину удаления.');
                 $after = [];
@@ -139,6 +129,27 @@ final class Editor
             $result = $this->replace($op,$before,$after);
         }
         return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId);
+    }
+
+    private function original(array $data, ?string $apiKeyId=null): array
+    {
+        $op = $data['op']??'';
+        if ($op==='') return [];
+        $before = $this->read->lines($op);
+        if ($apiKeyId!==null && !$before) throw new Problem('Операция не найдена.',404);
+        if (!$before || $this->read->version($op)!==($data['version']??null)) {
+            $message = 'Операцию уже изменили. Открой её заново.';
+            throw new Problem($apiKeyId ? $message : $message.' Черновик сохранён в форме.',409,['code'=>'version_conflict']);
+        }
+        Problem::check($before[0]['kind'] !== 'opening', 'Начальные остатки меняются в настройках счёта.');
+        return $before;
+    }
+
+    /** A draft never gets an override. run() rechecks the final submission under the book lock. */
+    public function preview(array $data): void
+    {
+        $before = $this->original($data);
+        (new PostingRules($this->db,$this->zone))->check($before,$this->validate($data,$before));
     }
 
     private function replace(string $op, array $before, array $after): ?array
