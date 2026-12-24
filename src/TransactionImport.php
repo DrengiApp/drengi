@@ -32,7 +32,8 @@ final readonly class TransactionImport
         $context = [$book,$this->viewer['member'],$this->viewer['access_id'],$this->viewer['admin'],$author,$person,
             $this->zone,$sourceZone,$options,$upload->getClientOriginalName(),hash_file('sha256',$upload->getPathname())];
         $read = new Reports($this->db,$this->zone);
-        $token = hash_hmac('sha256',json_encode(['append',$context,$read->version()],JSON_THROW_ON_ERROR),$this->session);
+        // Pairing two file rows changes selection indices. Reject previews made with the old parser.
+        $token = hash_hmac('sha256',json_encode(['append-v2',$context,$read->version()],JSON_THROW_ON_ERROR),$this->session);
         if ($apply) {
             $request = $p['request']??null;
             $selected = json_decode($p['selected']??'[]',true,4,JSON_THROW_ON_ERROR);

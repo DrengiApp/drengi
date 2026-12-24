@@ -268,6 +268,52 @@ final class TransactionImportTest extends TestCase
         self::assertNull($plan['rows'][2]['duplicate']);
     }
 
+    public function testDetailedStatementPairsAndTotals(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            Тип операции;Счёт;Категория;Сумма;Валюта;Дата;Комментарии;Пользователь
+            Перемещение;Основная карта;;15;€;2025-02-10 15:10:30;Взнос;user
+            Перемещение;Наличные;;-15,00;€;2025-02-10 15:10:30;Взнос;user
+            Обмен валют;Наличные;;-12;€;2025-02-10 15:10:30;Обмен;user
+            Обмен валют;Наличные;;13;$;2025-02-10 15:10:30;Обмен;user
+            Расход;Наличные;Продукты;-5;€;2025-02-10 16:00;Чай [Поездка];user
+            Итого ;;;-17;€;;;
+            ;;;13;$;;;
+            CSV);
+        $plan=$this->load();
+        self::assertSame(['2–3','4–5','6'],array_column($plan['rows'],'number'));
+        self::assertSame([null,null,null],array_column($plan['rows'],'error'));
+        self::assertSame(['-15','15'],array_column($plan['rows'][0]['lines'],'minor'));
+        self::assertSame(['exchange','exchange'],array_column($plan['rows'][1]['lines'],'kind'));
+        self::assertSame('Чай [Поездка]',$plan['rows'][2]['lines'][0]['note']);
+        self::assertSame(2,$this->load($this->apply($plan,[1,2]))['added']);
+        self::assertSame([['cash','eur',-1500],['bank','eur',1500],['cash','eur',-1200],['cash','usd',1300]],
+            $this->db->fetchAllNumeric("SELECT account,asset,minor FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+        self::assertCount(2,array_filter(array_column($this->load()['rows'],'duplicate')));
+    }
+
+    public function testIncompleteOrAmbiguousPostingsCannotBeAdded(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            Тип операции;Счёт;Сумма;Валюта;Дата;Пользователь
+            Перемещение;Наличные;-3;€;2025-01-02 12:00;a
+            Перемещение;Основная карта;3;€;2025-01-02 12:00;b
+            Перемещение;Наличные;-4;€;2025-01-02 12:01;b
+            Перемещение;Основная карта;5;€;2025-01-02 12:01;b
+            Обмен валют;Наличные;-3;€;2025-01-02 13:00;a
+            Обмен валют;Наличные;3;$;2025-01-02 13:00;a
+            Обмен валют;Наличные;5;₽;2025-01-02 13:00;a
+            Итого;;10;€;;
+            ;;6;€;2025-01-03;
+            CSV);
+        $plan=$this->load();
+        self::assertSame(['2','3','4–5','6–8','10'],array_column($plan['rows'],'number'));
+        self::assertStringContainsString('второй строки',$plan['rows'][0]['error']);
+        self::assertStringContainsString('совпадать',$plan['rows'][2]['error']);
+        self::assertStringContainsString('Несколько вариантов',$plan['rows'][3]['error']);
+        $this->rejected($this->apply($plan,[4]));
+    }
+
     public function testLevSymbolMatchesTheRightCurrency(): void
     {
         file_put_contents($this->path,"Дата;Счёт;Сумма;Валюта;Категория\n2025-01-03;Наличные;-4,50;лв.;Продукты");

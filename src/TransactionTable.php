@@ -7,6 +7,8 @@ namespace Drengi;
 final class TransactionTable
 {
     private const SIMPLE = ['amount','asset','ref','account','date','note','user','group'];
+    private const PAIRS = ['перевод'=>'transfer','перемещение'=>'transfer','transfer'=>'transfer',
+        'обмен'=>'exchange','обмен валют'=>'exchange','exchange'=>'exchange'];
     private const HEADERS = [
         'date'=>['дата','дата и время','дата время','дата операции','дата и время операции','дата проведения','дата транзакции','date','datetime','timestamp','operation date','transaction date','date time'],
         'time'=>['время','время операции','time'],
@@ -16,7 +18,7 @@ final class TransactionTable
         'account'=>['счет','наименование счета','счет откуда','счет списания','откуда','счет отправителя','место хранения','кошелек','account','from','from account','place'],
         'ref'=>['категория','статья','категория расходов','статья расходов','категория расхода','категория доходов','источник','источник доходов','источник дохода','категория или источник','категория / источник','категория/источник','category','object','source','ref'],
         'source'=>['источник','источник дохода','источник доходов','категория доходов','source'],
-        'note'=>['описание','комментарий','примечание','назначение платежа','операция','описание операции','comment','note','memo','description'],
+        'note'=>['описание','комментарий','комментарии','примечание','назначение платежа','операция','описание операции','comment','note','memo','description'],
         'type'=>['тип','тип операции','вид операции','type','kind'],
         'debit'=>['расход','расходы','дебет','списание','сумма-расход','debit','expense','withdrawal'],
         'credit'=>['доход','приход','доходы','кредит','поступление','зачисление','сумма-доход','credit','income','deposit'],
@@ -225,6 +227,10 @@ final class TransactionTable
                 if (in_array('код валюты (+)',$labels,true) && in_array('assetIn',$roles,true)) $basis = 'exchange';
             }
         }
+        // Detailed statements list the two signed postings separately, without a destination column.
+        $detailed = $header && !array_diff(['type','account','date','amount','asset'],$roles)
+            && !array_intersect(['to','toId','amountIn','assetIn','debit','credit','source','group'],$roles);
+        $totals = false;
         $pending = null;
         while ($records->valid()) {
             $n = $records->key();
@@ -257,17 +263,29 @@ final class TransactionTable
                 continue;
             }
             $group = $r['group']??'';
-            if ($pending && $group!=='' && $group!=='0' && ($pending['r']['group']??null)===$group) {
+            $leg = null;
+            if ($detailed) {
+                $type = TransactionFile::key($r['type']);
+                $totals = ($type==='итого' || ($totals && $type==='')) && $r['amount']!=='' && $r['asset']!==''
+                    && count(array_filter($values,'strlen'))===($type===''?2:3);
+                if (isset(self::PAIRS[$type]) && ($r['ref']??'')==='') {
+                    $kind = self::PAIRS[$type];
+                    $leg = [$kind,$r['date'],$r['time']??'',$r['zone']??'',$r['user']??'',
+                        TransactionFile::key($kind==='transfer'?$r['asset']:$r['account'])];
+                }
+            }
+            if ($pending && (($leg!==null && $pending['leg']===$leg)
+                || ($group!=='' && $group!=='0' && ($pending['r']['group']??null)===$group))) {
                 Problem::check(count($pending['rows'])<10000,'Слишком много позиций в группе.');
                 $pending['rows'][] = $r;
                 $pending['end'] = '–'.$n;
                 $pending['invalid'] = $invalid || $pending['invalid'];
                 continue;
             }
-            if ($pending) $this->emit($pending['number'].$pending['end'],$pending['rows'],$basis,false,$pending['invalid']);
-            $pending = ['r'=>$r,'rows'=>[$r],'number'=>$line,'end'=>'','invalid'=>$invalid];
+            if ($pending) $this->emit($pending['number'].$pending['end'],$pending['rows'],$basis,$pending['leg']!==null,$pending['invalid']);
+            $pending = $totals ? null : ['r'=>$r,'rows'=>[$r],'number'=>$line,'end'=>'','invalid'=>$invalid,'leg'=>$leg];
         }
-        if ($pending) $this->emit($pending['number'].$pending['end'],$pending['rows'],$basis,false,$pending['invalid']);
+        if ($pending) $this->emit($pending['number'].$pending['end'],$pending['rows'],$basis,$pending['leg']!==null,$pending['invalid']);
         if ($this->dateOnly) {
             $this->file->warnings[] = 'Для дат без времени выбрано начало дня.';
             $this->dateOnly = false;
@@ -346,10 +364,8 @@ final class TransactionTable
         $kind = match ($type) {
             'расход','расходы','списание','expense','debit'=>'expense',
             'доход','доходы','зачисление','приход','income','credit'=>'income',
-            'перевод','перемещение','transfer'=>'transfer',
-            'обмен','обмен валют','exchange'=>'exchange',
             ''=>$basis,
-            default=>throw new Problem('Неизвестный вид операции. Проверь столбец типа.'),
+            default=>self::PAIRS[$type]??throw new Problem('Неизвестный вид операции. Проверь столбец типа.'),
         };
         $amount = $r['amount']??'';
         $debit = !preg_match('/^(?:[+-]?0+(?:[.,]0+)?)?$/D',$r['debit']??'');
@@ -381,7 +397,7 @@ final class TransactionTable
             } elseif ($ref!=='' && !$kind) $kind='expense';
         }
         if ($pair) {
-            $kind = TransactionFile::key($ref)===TransactionFile::key($r['account'])?'exchange':'transfer';
+            if (!$kind) $kind = TransactionFile::key($ref)===TransactionFile::key($r['account'])?'exchange':'transfer';
             return [$line+['kind'=>$kind,'ref'=>null]];
         }
         if ($to!=='' || ($r['toId']??'')!=='') $kind = 'transfer';
@@ -420,6 +436,8 @@ final class TransactionTable
         $sample = '';
         try {
             Problem::check(!$invalid,'Лишние поля. Проверь столбцы и кавычки.');
+            if ($pair) Problem::check(count($rows)===2,count($rows)===1
+                ? 'Нет второй строки перевода или обмена.' : 'Несколько вариантов связи перевода или обмена.');
             foreach ($rows as $r) array_push($lines,...$this->line($r,$basis,$pair));
             if ($pair && $lines[0]['minor'][0]!=='-') $lines = array_reverse($lines);
         } catch (Problem $problem) {
