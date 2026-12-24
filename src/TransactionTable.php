@@ -185,6 +185,7 @@ final class TransactionTable
         $this->file->format = 'Excel';
         $this->parse('', $sheet->rows(...));
         if (!$this->file->count && count($sheet->sheets)>1) $this->file->row('—',[],'В этом листе нет операций. Выбери другой лист.');
+        if ($sheet->corrected) $this->file->warnings[] = 'Убрана погрешность Excel в суммах · '.$sheet->corrected;
         if ($sheet->formulas) $this->file->warnings[] = 'Формулы не вычисляются. Проверь сохранённые в файле значения.';
     }
 
@@ -230,11 +231,15 @@ final class TransactionTable
         // Detailed statements list the two signed postings separately, without a destination column.
         $detailed = $header && !array_diff(['type','account','date','amount','asset'],$roles)
             && !array_intersect(['to','toId','amountIn','assetIn','debit','credit','source','group'],$roles);
+        $amountColumn = $detailed && $this->sheet ? array_search('amount',$roles,true) : false;
         $totals = false;
         $pending = null;
         while ($records->valid()) {
             $n = $records->key();
             $values = $records->current();
+            if ($amountColumn!==false && isset($values[$amountColumn])) {
+                $values[$amountColumn] = $this->sheet->amount($amountColumn,$values[$amountColumn]);
+            }
             $records->next();
             if ($header) { $header=false; continue; }
             $line = ($this->multi ? $name.' · ' : '').$n;

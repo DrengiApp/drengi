@@ -10,10 +10,12 @@ use ZipArchive;
 final class TransactionSpreadsheet
 {
     private array $shared = [];
+    private array $numeric = [];
     private bool $calendar1904 = false;
     private string $path;
     public array $sheets = [];
     public bool $formulas = false;
+    public int $corrected = 0;
 
     public function __construct(private ZipArchive $zip, int $index)
     {
@@ -73,7 +75,7 @@ final class TransactionSpreadsheet
             switch ($node->localName) {
                 case 'row':
                     if ($row) yield $n=>$row;
-                    $row = [];
+                    $row = $this->numeric = [];
                     $n = (int)($node->getAttribute('r')??$n+1);
                     $column = -1;
                     break;
@@ -99,11 +101,23 @@ final class TransactionSpreadsheet
                     if ($text==='') break;
                     Problem::check($column<128 && strlen($text)<=131072,"Строка $n. Слишком много данных в XLSX.");
                     if ($column>=count($row)) $row = array_pad($row,$column+1,'');
+                    $this->numeric[$column] = $node->localName==='v' && ($type===null || $type==='n');
                     $row[$column] = $text;
                     break;
             }
         }
         if ($row) yield $n=>$row;
+    }
+
+    public function amount(int $column, string $value): string
+    {
+        // A two-decimal amount can arrive as e.g. 7.350000000000001 in a numeric cell.
+        if (!($this->numeric[$column]??false) || !preg_match('/^[+-]?\d{1,20}\.\d{14,18}$/D',$value)) return $value;
+        $rounded = bcround($value,2);
+        $error = abs((float)bcsub($value,$rounded,18));
+        if (!$error || $error>min(1e-14,abs((float)$rounded)*PHP_FLOAT_EPSILON)) return $value;
+        ++$this->corrected;
+        return $rounded;
     }
 
     public function date(string $date, string $time): string

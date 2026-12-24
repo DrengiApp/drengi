@@ -268,6 +268,38 @@ final class TransactionImportTest extends TestCase
         self::assertNull($plan['rows'][2]['duplicate']);
     }
 
+    public function testDetailedExcelOnlyCleansNumericNoiseNearCents(): void
+    {
+        $zip=new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('xl/workbook.xml','<workbook xmlns:r="urn:test"><sheets>
+            <sheet r:id="s1" name="Операции"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels','<Relationships>
+            <Relationship Id="s1" Target="worksheets/sheet1.xml"/></Relationships>');
+        $xml='<worksheet><sheetData><row><c t="str"><v>Тип операции</v></c><c t="str"><v>Счёт</v></c>
+            <c t="str"><v>Сумма</v></c><c t="str"><v>Валюта</v></c><c t="str"><v>Дата</v></c></row>';
+        foreach ([
+            ['Перемещение','Наличные','-7.350000000000001','n'],
+            ['Перемещение','Основная карта','7.349999999999999','n'],
+            ['Расход','Наличные','-67.20000000000001','n'],
+            ['Расход','Наличные','-7.350000000000001','str'],
+            ['Расход','Наличные','-7.351','n'],
+            ['Расход','Наличные','-7.35000000000001','n'],
+        ] as [$type,$account,$amount,$format]) {
+            $xml.='<row><c t="str"><v>'.$type.'</v></c><c t="str"><v>'.$account.'</v></c>
+                <c t="'.$format.'"><v>'.$amount.'</v></c><c t="str"><v>€</v></c><c><v>45292.5</v></c></row>';
+        }
+        $zip->addFromString('xl/worksheets/sheet1.xml',$xml.'</sheetData></worksheet>');
+        $zip->close();
+        $plan=$this->load();
+        self::assertCount(5,$plan['rows']);
+        self::assertSame(['-735','735'],array_column($plan['rows'][0]['lines'],'minor'));
+        self::assertStringContainsString('Excel в суммах · 3',implode(' ',$plan['warnings']));
+        foreach ([2,3,4] as $i) self::assertStringContainsString('точнее',$plan['rows'][$i]['error']);
+        $this->load($this->apply($plan,[1,2]));
+        self::assertSame([-735,735,-6720],$this->db->fetchFirstColumn("SELECT minor FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+    }
+
     public function testDetailedStatementPairsAndTotals(): void
     {
         file_put_contents($this->path,<<<'CSV'
