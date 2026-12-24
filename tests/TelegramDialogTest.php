@@ -267,4 +267,50 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(1,$this->db->fetchOne("SELECT count(*) FROM history WHERE action='create'"));
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
     }
+
+    public function testBlockedReplacementDoesNotStallOtherChats(): void
+    {
+        $id = $this->send('/start');
+        $key = $this->key($id,'Расход');
+        $batch = [['update_id'=>1,'callback_query'=>['id'=>'callback','from'=>['id'=>1234,'is_bot'=>false],
+            'message'=>['message_id'=>$id,'chat'=>['id'=>1234,'type'=>'private'],'from'=>['id'=>100]],'data'=>$key['data']]]];
+        $calls = [];
+        $send = static function ($url,$fields) use ($batch,&$calls) {
+            $calls[] = $method = basename($url);
+            return match ($method) {
+                'getUpdates'=>[200,json_encode(['ok'=>true,'result'=>$batch])],
+                'answerCallbackQuery'=>[200,'{"ok":true,"result":true}'],
+                'editMessageText'=>[400,'{"description":"Bad Request: message to edit not found"}'],
+                'sendMessage'=>[403,'{}'],
+            };
+        };
+        $worker = new TelegramWorker($this->db,$this->settings,$this->ai,$send);
+        self::assertTrue($worker->poll());
+        self::assertSame(['getUpdates','answerCallbackQuery','editMessageText','sendMessage'],$calls);
+        self::assertTrue($this->db->fetchOne('SELECT blocked FROM telegram_contacts'));
+        self::assertSame([],$this->chat->dialog());
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
+    }
+
+    public function testPendingResponseDoesNotSurviveRevocationAndNewConsent(): void
+    {
+        $calls = [];
+        $send = static function ($url,$fields) use (&$calls) {
+            $calls[] = $method = basename($url);
+            if ($method==='sendMessage') return [503,'{}'];
+            $batch = [['update_id'=>3,'message'=>['message_id'=>5,'date'=>time(),'from'=>['id'=>1234,'is_bot'=>false],
+                'chat'=>['id'=>1234,'type'=>'private'],'text'=>'/start']]];
+            return [200,json_encode(['ok'=>true,'result'=>$batch])];
+        };
+        $worker = new TelegramWorker($this->db,$this->settings,$this->ai,$send);
+        try {
+            $worker->poll();
+            self::fail('Доставка должна остаться в очереди.');
+        } catch (Problem $e) { self::assertSame(503,$e->getCode()); }
+        $this->consent('personal',false);
+        $this->consent('personal',true,true);
+        $worker->poll();
+        self::assertSame(['getUpdates','sendMessage','getUpdates'],$calls);
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
+    }
 }

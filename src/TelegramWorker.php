@@ -75,7 +75,7 @@ final readonly class TelegramWorker
                         if ($out) {
                             $this->db->executeStatement('INSERT INTO telegram_outbox(bot_id,chat_id,user_id,stamp,items)
                                 SELECT ?,?,user_id,?,? FROM telegram_actor',
-                                [$bot,$chat->chat,self::stamp($chat),json_encode($out,JSON_THROW_ON_ERROR)]);
+                                [$bot,$chat->chat,self::stamp($dialog->books),json_encode($out,JSON_THROW_ON_ERROR)]);
                         }
                     }
                     $this->db->executeStatement('INSERT INTO telegram_offsets(bot_id,next_update,updated) VALUES (?,?,now())
@@ -91,10 +91,11 @@ final readonly class TelegramWorker
         return true;
     }
 
-    private static function stamp(TelegramChat $chat): string
+    // Bind queued content to the grants used to render it, including menus listing other budgets.
+    private static function stamp(array $books): string
     {
         $permissions = [];
-        foreach ($chat->books() as $id=>$book) $permissions[$id] = [$book['permission'],$book['excluded']];
+        foreach ($books as $id=>$book) $permissions[$id] = [$book['permission'],$book['excluded']];
         ksort($permissions);
         return hash('sha256',serialize($permissions));
     }
@@ -107,7 +108,7 @@ final readonly class TelegramWorker
             if (!$this->current($bot,$version)) return;
             $authorized = $this->db->transactional(function () use ($chat,$row) {
                 $chat->scope();
-                if ($row['expired'] || ($chat->actor()['user_id']??null)!==$row['user_id'] || self::stamp($chat)!==$row['stamp']) {
+                if ($row['expired'] || ($chat->actor()['user_id']??null)!==$row['user_id'] || self::stamp($chat->books())!==$row['stamp']) {
                     $this->db->executeStatement('DELETE FROM telegram_outbox');
                     return false;
                 }
@@ -124,14 +125,18 @@ final readonly class TelegramWorker
             $blocked = false;
             $result = null;
             try {
-                $result = $api->call($method,$fields);
+                try {
+                    $result = $api->call($method,$fields);
+                } catch (Problem $e) {
+                    if (!isset($item['track']) || !($e->fields['missing']??false)) throw $e;
+                    unset($fields['message_id']);
+                    $method = 'sendMessage';
+                    $result = $api->call($method,$fields);
+                }
             } catch (Problem $e) {
                 if ($e->getCode()===403) {
                     $blocked = true;
                     $items = [];
-                } elseif ($e->getCode()===400 && ($e->fields['missing']??false) && isset($item['track'])) {
-                    unset($fields['message_id']);
-                    $result = $api->call('sendMessage',$fields);
                 } elseif ($e->getCode()!==400) {
                     throw $e;
                 } elseif ($method!=='answerCallbackQuery' && $method!=='editMessageReplyMarkup') {

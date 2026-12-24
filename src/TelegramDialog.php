@@ -11,7 +11,7 @@ final class TelegramDialog
     private const EXPIRED = 'Эта форма уже не действует. Отправь /start или используй последние кнопки.';
     private const FINISH = 'Сначала закончи открытую операцию или отмени её командой /cancel.';
     private array $state;
-    private array $books;
+    public private(set) array $books;
     private ?string $access;
     private TelegramForm $form;
 
