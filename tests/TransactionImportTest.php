@@ -268,6 +268,19 @@ final class TransactionImportTest extends TestCase
         self::assertNull($plan['rows'][2]['duplicate']);
     }
 
+    public function testLevSymbolMatchesTheRightCurrency(): void
+    {
+        file_put_contents($this->path,"Дата;Счёт;Сумма;Валюта;Категория\n2025-01-03;Наличные;-4,50;лв.;Продукты");
+        $plan=$this->load();
+        $asset=$plan['rows'][0]['lines'][0]['asset'];
+        self::assertSame('BGN',array_column($plan['items'],'draft','id')[$asset]['code']);
+        $this->db->executeStatement("INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position) VALUES
+            ('personal','lev','лв.','BGN',2,false,false,10),('personal','second','Лев','BGN',2,false,false,11)");
+        self::assertSame('lev',array_column($this->load()['items'],'target','id')[$asset]);
+        $this->db->executeStatement("UPDATE assets SET name='Другой лев' WHERE id='lev'");
+        self::assertSame('@choose',array_column($this->load()['items'],'target','id')[$asset]);
+    }
+
     public function testSeparatedIncomeSourcesAndExpenses(): void
     {
         file_put_contents($this->path,<<<'CSV'

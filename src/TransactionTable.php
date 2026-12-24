@@ -321,6 +321,7 @@ final class TransactionTable
         $currency = $currency ?: ($this->catalog['asset'][$currencyId??'']??'');
         $code = match (TransactionFile::key($currency)) {
             'руб','руб.','рубль','рубли','рублей','р.','₽','rur'=>'RUB',
+            'лв','лв.'=>'BGN',
             'евро','€'=>'EUR','доллар','доллары','долл.','$','us$'=>'USD','₿'=>'BTC',
             default=>strtoupper($currency),
         };
