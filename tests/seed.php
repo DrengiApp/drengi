@@ -60,7 +60,7 @@ $db->transactional(static function ($db) {
     $db->executeStatement('SET LOCAL ROLE nobody');
     foreach (['assets','books','entries','rate_rules','manual_rates','history','sessions','book_members','book_sources','archive_users',
         'app_users','my_books','login_limits','resettable_otp','book_people','book_invitations','invitation_info','api_keys','api_identity','book_key_ids','book_addresses',
-        'current_book_address','installation_rights','account_rights','my_rights','registration_invites',
+        'current_book_address','installation_rights','account_rights','my_rights','registration_invites','installation_invites',
         'telegram_links','telegram_access','ai_connections','effective_ai','shared_ai','telegram_ai','telegram_actor','telegram_books',
         'telegram_bot','telegram_outbox','telegram_offsets','telegram_receipts','telegram_dialogs','telegram_contacts'] as $table) {
         if ($db->fetchOne("SELECT has_table_privilege(current_user,?,'SELECT')",[$table])) {

@@ -315,7 +315,7 @@ final class Accounts
     }
 
     // The caller must enforce the installation policy, invitation or initial setup code.
-    public function credentials(array $p, ?array $user): void
+    public function credentials(array $p, ?array $user, ?string $installationInvite=null): void
     {
         $login = self::login($p);
         // Validate new names here so a previously registered account can still sign in.
@@ -330,6 +330,9 @@ final class Accounts
                 $this->db->executeStatement('UPDATE app_users SET login=?,password_hash=? WHERE id=?',[$login,$next,$user['id']]);
                 $this->db->executeStatement('DELETE FROM sessions WHERE user_id=? AND digest<>?',[$user['id'],$this->digest]);
                 $id = $user['id'];
+            } elseif ($installationInvite!==null) {
+                $id = $this->db->fetchOne('SELECT register_invited_user(?,?,?)',[$installationInvite,$login,$next]);
+                Problem::check((bool)$id,InstallationInvites::GONE,410);
             } else {
                 $id = $this->db->fetchOne('INSERT INTO app_users(login,password_hash) VALUES(?,?) RETURNING id',[$login,$next]);
             }

@@ -181,10 +181,16 @@ final readonly class Budgets
         return compact('id');
     }
 
-    public function invite(array $p): array
+    public static function invitationHours(array $p): int
     {
         $hours = array_key_exists('hours',$p) ? $p['hours'] : 1;
         Problem::check(is_int($hours) && $hours>=1 && $hours<=2147483647,'Укажи целое число часов от 1.');
+        return $hours;
+    }
+
+    public function invite(array $p): array
+    {
+        $hours = self::invitationHours($p);
         $target = $p['target']??null;
         $name = trim($p['profile']??'');
         $name = $name==='' ? null : self::name($name);

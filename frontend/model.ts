@@ -46,6 +46,8 @@ export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'l
   canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
 export type InstallationRights = {version:string;users:{id:string;login:string;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
+export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
+export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
 export type TelegramBot = {id:string;username:string;name:string}
@@ -362,17 +364,19 @@ type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
-  telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;canCreate:boolean;otp:boolean;name:string;username:string;login:string|null}
+  telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;otp:boolean;name:string;username:string;login:string|null}
   telegramComplete:{ok:true;book?:string;chat?:string;backup?:{login:string;password:string}}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
+  installationInvites:InstallationInvites;revokeInstallationInvite:InstallationInvites
+  createInstallationInvite:InstallationInvites&{token:string;expires:number}
   installationAi:AiConfig&{remainingMs:number};saveInstallationAi:AiConfig
   budgetAi:AiConfig;saveBudgetAi:AiConfig
   telegramSettings:TelegramConfig&{remainingMs:number}; telegramCheck:{bot:TelegramBot}; telegramSave:TelegramConfig; telegramRemove:TelegramConfig
   telegramAccess:{chat:TelegramAccess|null}; saveTelegramAccess:{chat:TelegramAccess}
   otpSetup:{qr:string;secret:string;uri:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
-  createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
+  createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo|InstallationInvite
   deleteBook:BookDeletion|{deleted:true}
   sessions:{sessions:ActiveSession[]}; revokeSession:{sessions:ActiveSession[]}
   people:{people:Person[];invitations:Invitation[];canInviteUser:boolean}; peopleTotals:{totals:Record<string,number>}
@@ -432,6 +436,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
+    'installationInvites','createInstallationInvite','revokeInstallationInvite',
     'telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData

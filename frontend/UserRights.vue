@@ -11,7 +11,7 @@ const current=ref(props.initial)
 const saved=ref(false),stale=ref(false),error=ref('')
 const actions=[
   {key:'createBooks',title:'Создавать бюджеты',all:'Все пользователи',hint:'Включая создание нового бюджета при импорте.'},
-  {key:'inviteUsers',title:'Приглашать новых пользователей',all:'Все администраторы',hint:'Ссылки создают только администраторы бюджета. Приглашать людей с готовым аккаунтом они смогут всегда.'}
+  {key:'inviteUsers',title:'Приглашать новых пользователей',all:'Все администраторы',hint:'В свои бюджеты. Приглашать людей с готовым аккаунтом администраторы могут всегда. Ссылку без бюджета выдаёт только владелец установки.'}
 ] as const
 function drafts(data:InstallationRights){
   return actions.map(action=>{
@@ -68,7 +68,7 @@ async function save(){
         <UserList v-else :users="current.users" v-model="group.lists[group.mode]"/>
       </div>
     </fieldset>
-    <small>Если отозвать право приглашать новых пользователей, по уже выданным ссылкам можно будет только войти в существующий аккаунт.</small>
+    <small>Если отозвать у администратора право приглашать новых пользователей, вступить в бюджет по его ссылкам смогут только те, у кого уже есть аккаунт.</small>
     <small v-if="registration!=='invite'" class="warn">Включена свободная регистрация. Создать аккаунт можно и без приглашения.</small>
     <Notice :error="error"/>
     <small v-if="saved" role="status" class="mint">Права сохранены</small>

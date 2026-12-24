@@ -23,7 +23,7 @@ const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'|'preferences'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
-  installationAi:'Нейросеть установки',budgetAi:'Нейросеть бюджета',
+  installationAi:'Нейросеть установки',budgetAi:'Нейросеть бюджета',invites:'Пригласить пользователя',
   linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',rights:'Права пользователей',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
@@ -42,7 +42,7 @@ watch(admin,ok=>{if(!ok && (screen.value==='properties'||screen.value==='budgetA
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
 const installationScreen=computed(()=>{
   const s=screen.value
-  if(s==='installation'||s==='telegram'||s==='registration'||s==='rights'||s==='installationAi')return s
+  if(s==='installation'||s==='telegram'||s==='registration'||s==='rights'||s==='invites'||s==='installationAi')return s
 })
 watch(management,ok=>{if(!ok && installationScreen.value)back()})
 function properties(){
@@ -141,6 +141,9 @@ async function save(){
           </button>
           <button :autofocus="last==='registration'" @click="screen='registration'">
             <Icon name="people"/><span>{{titles.registration}}</span><Icon name="next" :size="16"/>
+          </button>
+          <button :autofocus="last==='invites'" @click="screen='invites'">
+            <Icon name="add"/><span>{{titles.invites}}</span><Icon name="next" :size="16"/>
           </button>
           <button :autofocus="last==='rights'" @click="screen='rights'">
             <Icon name="shield"/><span>{{titles.rights}}</span><Icon name="next" :size="16"/>

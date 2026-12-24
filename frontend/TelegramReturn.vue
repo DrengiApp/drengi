@@ -4,6 +4,7 @@ import {api,bookUrl,Failure,findBook,openNewAccount,pages,passwordRules} from '.
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
+import RegistrationInvite from './RegistrationInvite.vue'
 
 const {callback}=defineProps<{callback:URLSearchParams}>()
 const state=callback.get('state')
@@ -146,13 +147,14 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
   <template v-else>
     <div class="field">
       <small>Telegram<span v-if="flow.name"> · <bdi>{{flow.name}}</bdi></span><bdi v-if="flow.username"> · @{{flow.username}}</bdi></small>
-      <h1>{{invite?'Приглашение в бюджет «'+invite.name+'»':choice==='recover'?'Восстановление пароля':choice==='link'?'Подключение Telegram':'Вход в Дреньги'}}</h1>
+      <h1 v-if="!flow.installationInvite">{{invite?'Приглашение в бюджет «'+invite.name+'»':choice==='recover'?'Восстановление пароля':choice==='link'?'Подключение Telegram':'Вход в Дреньги'}}</h1>
     </div>
     <template v-if="invite">
       <p v-if="invite.assigned">Твой профиль — <strong>{{invite.profile}}</strong>. Он сохранит авторство прежних операций.</p>
       <small>Участники видят все счета и могут менять операции.</small>
     </template>
-    <template v-if="flow.step==='choose'">
+    <RegistrationInvite v-if="flow.installationInvite" :invite="flow.installationInvite"/>
+    <template v-else-if="flow.step==='choose'">
       <div v-if="flow.canCreate" class="flex auth-tabs">
         <button class="soft" :aria-pressed="choice==='register'" :disabled="busy" @click="choose(true)">Новый аккаунт</button>
         <button class="soft" :aria-pressed="choice==='connect'" :disabled="busy" @click="choose(false)">Уже есть аккаунт</button>

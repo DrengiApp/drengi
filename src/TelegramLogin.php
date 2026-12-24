@@ -31,8 +31,13 @@ final readonly class TelegramLogin
         $invitation = null;
         if (isset($p['token'])) {
             Problem::check($intent==='login');
-            $this->budgets->preview($p);
-            $invitation = hash('sha256',$p['token']);
+            if (InstallationInvites::matches($p['token'])) {
+                $invitation = InstallationInvites::digest($p['token']);
+                (new InstallationInvites($this->db))->preview($invitation);
+            } else {
+                $this->budgets->preview($p);
+                $invitation = hash('sha256',$p['token']);
+            }
         }
         $state = bin2hex(random_bytes(32));
         $this->db->executeStatement('DELETE FROM telegram_attempts WHERE expires<=now()');
@@ -80,12 +85,18 @@ final readonly class TelegramLogin
         if ($step==='recover') Problem::check($user && $user['otp'] && !$user['owner'] && !$user['launcher'],
             'Восстановление недоступно. Нужны привязанный Telegram и приложение с кодами. Владельцу доступна только консоль.',403);
         if ($step==='login' && !$user) $step='choose';
-        $invite = $row['invitation']===null ? null : $this->budgets->preview([],$row['invitation']);
-        $canCreate = $invite ? $invite['canRegister'] : $row['registration']!=='invite';
+        $installationInvite = $invite = null;
+        if (InstallationInvites::matches($row['invitation'])) {
+            $installationInvite = (new InstallationInvites($this->db))->preview($row['invitation']);
+            Problem::check(!$user,'Этот Telegram уже подключён к аккаунту. Приглашение предназначено для нового аккаунта. Ссылка не использована.',409);
+        } elseif ($row['invitation']!==null) {
+            $invite = $this->budgets->preview([],$row['invitation']);
+        }
+        $canCreate = $invite ? $invite['canRegister'] : ($installationInvite!==null || $row['registration']!=='invite');
         Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?,chat_id=?,display_name=?,username=?
             WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
             [$subject,$user['auth_version']??null,$identity['chatId'],$identity['name'],$identity['username'],$row['digest']])===1,self::EXPIRED,410);
-        return compact('step','invite','canCreate')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
+        return compact('step','invite','installationInvite','canCreate')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
             'otp'=>$local['otp']??$user['otp']??false];
     }
 
@@ -94,6 +105,8 @@ final readonly class TelegramLogin
         $row = $this->attempt($p,$verifier);
         Problem::check($row['subject']!==null,self::EXPIRED,410);
         $choice = $p['choice']??null;
+        Problem::check(!InstallationInvites::matches($row['invitation']) || $choice==='register',
+            'Это приглашение предназначено для нового аккаунта.',403);
         Problem::check(match($row['intent']) {
             'login'=>in_array($choice,['login','register','connect'],true),
             'link'=>$choice===($row['auth_version']===null ? 'link' : 'login'),
@@ -114,17 +127,17 @@ final readonly class TelegramLogin
             $digest = $row['invitation'];
             $out = [];
             if ($choice==='register') {
-                Problem::check($digest!==null || $row['registration']!=='invite','Нужно приглашение в бюджет.',403);
+                Problem::check($digest!==null || $row['registration']!=='invite','Нужно приглашение.',403);
                 $data = ['login'=>'user-'.bin2hex(random_bytes(6)),'password'=>bin2hex(random_bytes(16))];
                 if (isset($p['login']) || isset($p['password'])) {
                     $data = ['login'=>$p['login']??null,'password'=>$p['password']??null];
                 } else {
                     $out['backup'] = $data;
                 }
-                if ($digest!==null) {
+                if ($digest!==null && !InstallationInvites::matches($digest)) {
                     $out += $this->budgets->join($data+['profile'=>$p['profile']??null],$this->accounts,true,$digest);
                 } else {
-                    $this->accounts->credentials($data,null);
+                    $this->accounts->credentials($data,null,$digest);
                 }
                 $this->accounts->setTelegram($subject,null);
             } elseif ($choice==='link') {

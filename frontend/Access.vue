@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,inviteToken,local,registration,startTelegram,telegramLogin,useSession,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,findBook,inviteToken,local,registration,startTelegram,telegramLogin,useSession,type InstallationInvite,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
+import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
 const invite=ref<InviteInfo>(), error=ref(''), profile=ref(''), busy=ref(false), register=ref(true)
-const signup=ref(false)
+const signup=ref(false),installation=ref<InstallationInvite>()
 async function telegram(intent:'login'|'recover'){
   busy.value=true;error.value=''
   try{await startTelegram(intent)}
@@ -19,9 +20,10 @@ function openIfMember(book:string){
   return true
 }
 async function preview(){
-  error.value='';invite.value=undefined
+  error.value='';invite.value=installation.value=undefined
   try{
     const info=await api('inviteInfo',{token:inviteToken})
+    if(!('book' in info)){installation.value=info;return}
     if(openIfMember(info.book))return
     invite.value=info
     profile.value=info.profile||''
@@ -75,7 +77,21 @@ async function changeUser(){
 </script>
 <template>
   <template v-if="inviteToken!==null">
-    <template v-if="invite">
+    <template v-if="installation">
+      <RegistrationInvite :invite="installation"/>
+      <template v-if="account">
+        <p>Ты уже вошёл в аккаунт <strong>{{account.login||'Локальный владелец'}}</strong>. Ссылка предназначена для нового аккаунта. Твои права не изменились.</p>
+        <button class="link" :disabled="busy" @click="changeUser">Выйти и создать новый аккаунт</button>
+      </template>
+      <template v-else>
+        <button v-if="telegramLogin" class="soft" :disabled="busy" @click="telegram('login')">
+          <Icon name="send"/>Создать аккаунт через Telegram
+        </button>
+        <Credentials mode="signup" @busy="busy=$event"/>
+        <a class="link" href="/">Войти в свой аккаунт без изменения прав</a>
+      </template>
+    </template>
+    <template v-else-if="invite">
       <div class="field">
         <small>Приглашение в бюджет</small>
         <h1>{{invite.name}}</h1>
@@ -108,7 +124,7 @@ async function changeUser(){
     <p v-else-if="!error" role="status">Проверяю приглашение…</p>
     <h1 v-else>Приглашение недоступно</h1>
     <Notice :error="error"/>
-    <a v-if="account || (!invite && error)" class="soft" href="/">{{account?'К моим бюджетам':'Ко входу'}}</a>
+    <a v-if="account || (!invite && !installation && error)" class="soft" href="/">{{account?'К моим бюджетам':'Ко входу'}}</a>
   </template>
   <template v-else>
     <h1>{{signup?'Новый аккаунт':'Вход в Дреньги'}}</h1>
@@ -120,14 +136,14 @@ async function changeUser(){
     <button v-if="registration==='open'" class="link" :disabled="busy" @click="signup=!signup">
       {{signup?'Уже есть аккаунт':'Зарегистрироваться с паролем'}}
     </button>
-    <small v-else-if="registration==='telegram'">Для регистрации выбери Telegram или открой приглашение в бюджет.</small>
-    <small v-else-if="!local">Для регистрации открой ссылку от администратора бюджета.</small>
+    <small v-else-if="registration==='telegram'">Для регистрации выбери Telegram или открой ссылку приглашения.</small>
+    <small v-else-if="!local">Для регистрации открой приглашение в Дреньги или в бюджет.</small>
     <button v-if="telegramLogin && !signup" class="link" :disabled="busy" @click="telegram('recover')">
       Восстановить пароль через Telegram и код приложения
     </button>
     <details v-if="local" class="rules">
       <summary>Первый вход и личный файл</summary>
-      <p v-if="registration==='invite'">Для регистрации открой ссылку от администратора бюджета.</p>
+      <p v-if="registration==='invite'">Для регистрации открой приглашение в Дреньги или в бюджет.</p>
       <p>Владелец локальной установки может открыть файл <strong>Drengi.html</strong> в этом браузере и задать логин и пароль в настройках аккаунта.</p>
       <small>Файл содержит личный ключ. Не пересылай его.</small>
     </details>

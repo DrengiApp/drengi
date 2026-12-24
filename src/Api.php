@@ -173,7 +173,11 @@ final class Api
                 ? $request->headers->get('x-real-ip') : ($request->getClientIp()??'local');
             $accounts = new Accounts($db,$key,$ip);
             $budgets = new Budgets($db);
-            if ($action==='inviteInfo') return new JsonResponse($budgets->preview($p));
+            if ($action==='inviteInfo') {
+                return new JsonResponse(InstallationInvites::matches($p['token']??null)
+                    ? (new InstallationInvites($db))->preview(InstallationInvites::digest($p['token']))
+                    : $budgets->preview($p));
+            }
             if (in_array($action,['telegramStart','telegramExchange','telegramComplete'],true)) {
                 Problem::check(!$server || !(new Installation($db))->pending(),'Сначала настрой установку.',403);
                 return $this->telegramLogin($request,$action,$p,$db,$accounts,$budgets);
@@ -191,9 +195,15 @@ final class Api
                 Problem::check(!$user && (!$server || !(new Installation($db))->pending()),'Регистрация недоступна.',403);
                 $accounts->limit(null);
                 $db->transactional(function () use ($db,$accounts,$p) {
-                    Problem::check($db->fetchOne('SELECT registration FROM login_options')==='open',
-                        'Свободная регистрация с паролем закрыта.',403);
-                    $accounts->credentials($p,null);
+                    $digest = null;
+                    if (array_key_exists('token',$p)) {
+                        $digest = InstallationInvites::digest($p['token']);
+                        (new InstallationInvites($db))->preview($digest);
+                    } else {
+                        Problem::check($db->fetchOne('SELECT registration FROM login_options')==='open',
+                            'Свободная регистрация с паролем закрыта.',403);
+                    }
+                    $accounts->credentials($p,null,$digest);
                 });
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }
@@ -233,6 +243,7 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave',
+                'installationInvites','createInstallationInvite','revokeInstallationInvite',
                 'telegramSettings','telegramCheck','telegramSave','telegramRemove','installationAi','saveInstallationAi'],true)) {
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
             }

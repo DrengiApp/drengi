@@ -17,6 +17,9 @@ final readonly class Installation
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
         if ($action==='installationStats') {
             $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
+            if ($out) $out['invites'] += $this->db->fetchOne('SELECT count(*) FROM installation_invites WHERE expires>now()');
+        } elseif (in_array($action,['installationInvites','createInstallationInvite','revokeInstallationInvite'],true)) {
+            $out = $this->db->transactional(fn()=>(new InstallationInvites($this->db))->manage($action,$p));
         } elseif ($action==='installationRights' || $action==='saveInstallationRights') {
             $out = $this->db->transactional(fn()=>(new InstallationRights($this->db))->manage($p,$action==='saveInstallationRights'));
         } elseif ($action==='installationAi' || $action==='saveInstallationAi') {

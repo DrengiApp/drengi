@@ -35,7 +35,7 @@ async function submit(){
       const result=await api('register',{...data,token:inviteToken,profile:profile.value})
       openNewAccount(result.book)
     }else if(p.mode==='signup'){
-      await api('signup',data)
+      await api('signup',{...data,token:inviteToken??undefined})
       openNewAccount()
     }else{
       useSession(editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):

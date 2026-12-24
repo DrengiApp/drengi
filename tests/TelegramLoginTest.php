@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts,Budgets,Database,Installation,Problem,TelegramAccess,TelegramLogin,TelegramSettings};
+use Drengi\{Accounts,Budgets,Database,Installation,InstallationInvites,Problem,TelegramAccess,TelegramLogin,TelegramSettings};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__.'/TelegramFixture.php';
@@ -339,6 +339,51 @@ final class TelegramLoginTest extends TestCase
         $flow->complete($p+['choice'=>'login'],$this->verifier);
         self::assertSame($member,$this->db->fetchOne('SELECT member FROM my_books'));
         $this->refused(410,fn()=>$this->budgets->preview($return));
+    }
+
+    public function testInstallationInvitationRegistersOnlyANewAccountWithoutJoiningABudget(): void
+    {
+        $links = new InstallationInvites($this->db);
+        $grant = ['name'=>'Ира','canCreateBook'=>true,'canInviteUser'=>false];
+        $link = $links->manage('createInstallationInvite',$grant);
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$link['token']]);
+        $info = $flow->exchange($p,$this->verifier);
+        self::assertTrue($info['canCreate']);
+        self::assertNull($info['invite']);
+        self::assertSame($grant,$info['installationInvite']);
+        self::assertStringNotContainsString($link['token'],json_encode($info));
+        $this->refused(403,fn()=>$flow->complete($p+['choice'=>'connect'],$this->verifier));
+        $result = $flow->complete($p+['choice'=>'register','canInviteUser'=>true,'book'=>'personal'],$this->verifier);
+        self::assertArrayNotHasKey('book',$result);
+        self::assertArrayHasKey('backup',$result);
+        $overview = $this->accounts->overview();
+        self::assertSame([],$overview['books']);
+        self::assertTrue($overview['user']['canCreateBook']);
+        self::assertFalse($overview['user']['canInviteUser']);
+        self::assertFalse($overview['user']['installationOwner']);
+        $this->refused(410,fn()=>$links->preview(InstallationInvites::digest($link['token'])));
+
+        new Accounts($this->db,'verified');
+        $next = $links->manage('createInstallationInvite',['canInviteUser'=>true]+$grant);
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$next['token']]);
+        $this->refused(409,fn()=>$flow->exchange($p,$this->verifier));
+        self::assertTrue($links->preview(InstallationInvites::digest($next['token']))['canInviteUser']);
+    }
+
+    public function testRevokedInstallationLinkBlocksAnAlreadyStartedTelegramRegistration(): void
+    {
+        $links = new InstallationInvites($this->db);
+        $link = $links->manage('createInstallationInvite',['canCreateBook'=>true,'canInviteUser'=>true]);
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$link['token']]);
+        self::assertTrue($flow->exchange($p,$this->verifier)['canCreate']);
+        new Accounts($this->db,'verified');
+        $links->manage('revokeInstallationInvite',['id'=>$link['invitations'][0]['id']]);
+        $flow = $this->flow();
+        $this->refused(410,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+        self::assertSame(2,$this->db->fetchOne('SELECT count(*) FROM app_users'));
     }
 
     public function testInvitationPermissionIsCheckedAgainAfterTelegramExchange(): void

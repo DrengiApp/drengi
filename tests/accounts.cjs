@@ -904,7 +904,8 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   assert.equal((await api(other,'deleteBook',trial.ctx,403)).appOnly,true)
   assert.equal((await api(owner,'deleteBook',trial.ctx,403)).passwordOnly,false)
   await api(owner,'reauthenticate',{...setup,passwordOnly:true},422)
-  for(const action of ['installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi','telegramSettings','telegramCheck','telegramSave','telegramRemove']){
+  for(const action of ['installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
+    'installationInvites','createInstallationInvite','revokeInstallationInvite','telegramSettings','telegramCheck','telegramSave','telegramRemove']){
     const denied=await api(other,action,{identity,verified_by:'app',appOnly:false},403)
     assert.equal(denied.step,'reauth')
     assert.equal(denied.appOnly,true)
@@ -959,6 +960,8 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   await api(invited,'installationStats',{identity:user.id,...workshop},403)
   await api(invited,'installationRights',{identity:user.id,...workshop},403)
   await api(invited,'saveInstallationRights',{identity:user.id,...workshop},403)
+  for(const action of ['installationInvites','createInstallationInvite','revokeInstallationInvite'])
+    await api(invited,action,{identity:user.id,...workshop},403)
   await api(invited,'telegramSettings',{identity:user.id,...workshop},403)
   assert.equal(await allowed(),false)
   await fill(owner,'Текущий пароль',currentPassword)
