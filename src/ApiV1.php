@@ -361,7 +361,7 @@ final class ApiV1
         return (new \DateTimeImmutable('now',Clock::zone($this->zone)))->format('Y-m-d');
     }
 
-    private function amount(string $asset, string $minor): string
+    public function amount(string $asset, string $minor): string
     {
         $this->scales ??= $this->db->fetchAllKeyValue('SELECT id,scale FROM assets');
         $scale = $this->scales[$asset];

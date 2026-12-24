@@ -64,7 +64,7 @@ export type Person = {id:string;name:string;icon:string|null;active:boolean;admi
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
-export type KeyDirectory = {root:string;endpoint:string;keys:ApiKey[]}
+export type KeyDirectory = {root:string;endpoint:string;mcp:string;keys:ApiKey[]}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
 export type Catalog = {revision:number;ratesVersion:string;

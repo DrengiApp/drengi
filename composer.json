@@ -18,6 +18,8 @@
         "doctrine/dbal": "^4.3",
         "doctrine/migrations": "^3.9",
         "firebase/php-jwt": "^7.3.1",
+        "mcp/sdk": "^0.10",
+        "nyholm/psr7": "^1.8",
         "openspout/openspout": "^5.16.2",
         "spomky-labs/otphp": "^11",
         "symfony/console": "7.4.*",

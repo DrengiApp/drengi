@@ -41,6 +41,14 @@ final class Api
         return JsonResponse::fromJsonString($json,$status,$headers);
     }
 
+    public function mcp(Request $request, string $budget): Response
+    {
+        if (!$this->validHost($request) || $request->headers->get('origin',$this->origin())!==$this->origin()) {
+            return new Response('',403);
+        }
+        return Mcp::serve($request,$this->origin(),$budget);
+    }
+
     public function v1(Request $request, string $resource, string $budget='', ?string $id=null): Response
     {
         try {
@@ -69,10 +77,7 @@ final class Api
             return self::json($result);
         } catch (Problem $e) {
             $status = $e->getCode();
-            $code = $e->fields['code'] ?? match ($status) {
-                401=>'invalid_token',403=>'insufficient_scope',404=>'not_found',405=>'method_not_allowed',
-                409=>isset($write)?'write_conflict':'snapshot_changed',415=>'unsupported_media_type',default=>'invalid_parameter',
-            };
+            $code = self::problemCode($e,isset($write));
             $headers = match ($status) {
                 401=>['WWW-Authenticate'=>'Bearer'],405=>['Allow'=>implode(', ',$allowed)],default=>[],
             };
@@ -83,6 +88,14 @@ final class Api
         } finally {
             if (isset($keys)) $keys->recordUse();
         }
+    }
+
+    public static function problemCode(Problem $e, bool $write): string
+    {
+        return $e->fields['code'] ?? match ($e->getCode()) {
+            401=>'invalid_token',403=>'insufficient_scope',404=>'not_found',405=>'method_not_allowed',
+            409=>$write?'write_conflict':'snapshot_changed',415=>'unsupported_media_type',default=>'invalid_parameter',
+        };
     }
 
     public function changePassword(Request $request): Response
@@ -347,6 +360,7 @@ final class Api
             'createServiceAccount' => $budgets->createServiceAccount($p),
             'apiKeys' => (new ApiKeys($db))->listing($p['owner']??$viewer['member'],$viewer) + [
                 'root'=>$this->origin().ApiV1::PATHS['root'],
+                'mcp'=>$this->origin().'/mcp/'.rawurlencode($viewer['bookId']),
                 'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookId']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
             'revokeApiKey' => (new ApiKeys($db))->revoke($p),

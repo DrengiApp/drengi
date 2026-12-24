@@ -17,7 +17,7 @@ if [[ ${1:-} == bundle ]]; then
   if [[ $(tar --version) == bsdtar* ]]; then owner=(--uid 0 --gid 0); fi
   git ls-files -z -- VERSION LICENSE CHANGELOG.md .dockerignore Dockerfile compose.yaml composer.json composer.lock \
     package.json package-lock.json tsconfig.json vite.config.ts bin/{drengi,console,keys.php,server} \
-    docs/13-server.md docs/14-api.md contracts/openapi.json docker/web.conf public/index.php 'frontend/*.vue' 'frontend/*.ts' \
+    docs/13-server.md docs/14-api.md docs/15-mcp.md contracts/openapi.json docker/web.conf public/index.php 'frontend/*.vue' 'frontend/*.ts' \
     frontend/{index.html,style.css,mark.svg} frontend/public/manifest.webmanifest 'frontend/public/icon-*.png' \
     'src/*.php' 'migrations/*.php' |
     COPYFILE_DISABLE=1 tar -czf "$file" --format=ustar --numeric-owner "${owner[@]}" --null -T -

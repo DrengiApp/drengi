@@ -4,7 +4,8 @@ import type {KeyDirectory} from './model'
 import Icon from './Icon.vue'
 
 defineProps<{directory:KeyDirectory;secret?:string}>()
-const addresses={root:'Корень API',endpoint:'Адрес API бюджета'}
+const addresses={root:'Корень API',endpoint:'Адрес API бюджета',mcp:'Адрес MCP'}
+const copyLabels={root:'Скопировать корень API',endpoint:'Скопировать адрес API',mcp:'Скопировать адрес MCP'}
 const message=ref('')
 const id=useId(), commands='CommandEvent' in window
 let timer=0
@@ -31,7 +32,7 @@ async function copy(what:keyof typeof addresses|'secret'){
       <div class="api-value between">
         <code :id="id+kind" tabindex="-1" translate="no" @command="copy(kind)"><template
           v-for="(part,i) in directory[kind].split('/')" :key="i">{{i?'/':''}}<wbr v-if="i>2">{{part}}</template></code>
-        <button type="button" class="iconbtn" :aria-label="kind==='root'?'Скопировать корень API':'Скопировать адрес API'"
+        <button type="button" class="iconbtn" :aria-label="copyLabels[kind]"
           :title="'Скопировать '+label.toLowerCase()" v-bind="{command:'--copy',commandfor:id+kind}"
           @click="!commands && copy(kind)"><Icon name="copy"/></button>
       </div>

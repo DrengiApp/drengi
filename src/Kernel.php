@@ -23,6 +23,8 @@ final class Kernel extends BaseKernel
         $routes->add('telegram','/auth/telegram')->controller([Api::class,'telegram'])->methods(['GET']);
         $routes->add('login','/session')->controller([Api::class,'login'])->methods(['POST']);
         $routes->add('change_password','/.well-known/change-password')->controller([Api::class,'changePassword'])->methods(['GET']);
+        $routes->add('mcp','/mcp/{budget}')->controller([Api::class,'mcp'])
+            ->requirements(['budget'=>'[a-zA-Z0-9_-]{1,128}']);
         // Accept a trailing slash directly. A redirect must never send a Bearer client to the proxy's HTTP origin.
         foreach (ApiV1::PATHS+['alias'=>'/api'] as $name=>$path) {
             $routes->add('api_'.$name,$path.'{slash}')->controller([Api::class,'v1'])

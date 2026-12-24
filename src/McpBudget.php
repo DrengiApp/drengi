@@ -1,0 +1,173 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+/** Keep IDs for follow-up calls, add readable labels and omit REST navigation. */
+final class McpBudget
+{
+    private array $catalogs = [];
+    private string $zone;
+
+    public function __construct(private ApiV1 $api, private Connection $db) {}
+
+    public function call(string $tool, array $args): array
+    {
+        $profile = $this->api->read('budget',null,[]);
+        $budget = ['id'=>$profile['id'],'name'=>$profile['name']];
+        $this->zone = $args['timezone']??$profile['timezone']??'UTC';
+        if ($tool==='get_budget') {
+            return compact('budget')+array_intersect_key($profile,array_flip([
+                'member','role','permissions','timezone','mainAsset','revision','catalogVersion',
+            ]));
+        }
+        $result = match ($tool) {
+            'find_catalog'=>$this->find($args),
+            'breakdown'=>$this->breakdown($args,$profile),
+            'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],[]))+['timezone'=>$this->zone],
+            'search_transactions','statement'=>$this->page($tool,$args),
+            'balances','summary'=>$this->totals($tool,$args),
+        };
+        return compact('budget')+$result;
+    }
+
+    private function catalog(string $kind): array
+    {
+        if (isset($this->catalogs[$kind])) return $this->catalogs[$kind];
+        $rows = array_column($this->api->read($kind,null,[])['items'],null,'id');
+        foreach ($rows as &$row) {
+            unset($row['links'],$row['actions'],$row['version']);
+            $path = [$row['name']];
+            $parent = $row['parentId']??null;
+            $seen = [];
+            while ($parent!==null && isset($rows[$parent]) && !isset($seen[$parent])) {
+                $seen[$parent] = true;
+                $ancestor = $rows[$parent];
+                if ($ancestor['hidden']) $row['hidden'] = true;
+                array_unshift($path,$ancestor['name']);
+                $parent = $ancestor['parentId'];
+            }
+            $row['path'] = implode(' / ',$path);
+        }
+        return $this->catalogs[$kind] = $rows;
+    }
+
+    private function label(string $kind, string $id): string
+    {
+        $item = $this->catalog($kind)[$id]??[];
+        return $item['code']??$item['path']??$id;
+    }
+
+    private static function slice(array $items, array $args): array
+    {
+        $start = $args['offset']??0;
+        $limit = $args['limit']??20;
+        return ['items'=>array_slice($items,$start,$limit),'nextOffset'=>$start+$limit<count($items)?$start+$limit:null];
+    }
+
+    private function find(array $args): array
+    {
+        $catalog = $args['catalog'];
+        $normalize = static fn($s)=>str_replace('ё','е',mb_strtolower(trim($s)));
+        $query = $normalize($args['query']??'');
+        $items = [];
+        foreach ($this->catalog($catalog) as $row) {
+            if (!($args['includeHidden']??false) && ($row['hidden']??$row['archived']??false)) continue;
+            $text = $row['path'].' '.($row['code']??'').' '.$row['id'];
+            if (str_contains($normalize($text),$query)) $items[] = $row;
+        }
+        return compact('catalog')+self::slice($items,$args);
+    }
+
+    private function describe(array $row): array
+    {
+        unset($row['links']);
+        $row['assetCode'] = $this->label('assets',$row['assetId']);
+        foreach (['account'=>'accounts','category'=>'categories','source'=>'sources','author'=>'authors'] as $name=>$kind) {
+            if (isset($row[$name.'Id'])) $row[$name] = $this->label($kind,$row[$name.'Id']);
+        }
+        if (array_key_exists('occurredAt',$row)) {
+            $row['localTime'] = $row['occurredAt']===null ? null :
+                (new \DateTimeImmutable($row['occurredAt']))->setTimezone(Clock::zone($this->zone))->format('c');
+            $row['tags'] = array_map(fn($id)=>$this->label('tags',$id),$row['tagIds']);
+        }
+        foreach (['initial','incoming','outgoing','closing','running'] as $name) {
+            if (isset($row[$name.'Minor'])) $row[$name] = $this->api->amount($row['assetId'],$row[$name.'Minor']);
+        }
+        return $row;
+    }
+
+    private function transaction(array $tx): array
+    {
+        unset($tx['links'],$tx['actions']);
+        $tx['lines'] = array_map($this->describe(...),$tx['lines']);
+        return $tx;
+    }
+
+    private function page(string $tool, array $q): array
+    {
+        $statement = $tool==='statement';
+        $id = $statement ? $q['account'] : null;
+        if ($statement) unset($q['account']);
+        $q['limit'] = (string)($q['limit']??20);
+        $data = $this->api->read($statement?'statement':'transactions',$id,$q);
+        if ($statement) {
+            $data['account'] = $this->label('accounts',$id);
+            $data['totals'] = array_map($this->describe(...),$data['totals']);
+        }
+        $data['items'] = array_map($statement ? $this->describe(...) : $this->transaction(...),$data['items']);
+        $next = $data['links']['next'];
+        if ($next) parse_str(parse_url($next,PHP_URL_QUERY),$query);
+        $data['nextCursor'] = $query['cursor']??null;
+        unset($data['links']);
+        return $data;
+    }
+
+    private function totals(string $tool, array $q): array
+    {
+        $data = $this->api->read($tool,null,$q);
+        unset($data['links']);
+        $data['items'] = array_map($this->describe(...),$data['items']);
+        if (isset($data['valuation'])) $data['valuation'] = $this->describe($data['valuation']);
+        return $data;
+    }
+
+    private function breakdown(array $q, array $profile): array
+    {
+        Problem::check(in_array('transactions:read',$profile['permissions'],true),'Нужен доступ к журналу.',403);
+        $group = $q['groupBy']??'category';
+        $kind = $q['kind']==='expense' ? 'categories' : 'sources';
+        $target = $q['target'] ??= $q['asset']??$profile['mainAsset']['id']??'';
+        $groups = $missing = [];
+        $sum = '0';
+        // Aggregate the same rounded, converted amounts as the screen. Each posting belongs to one group.
+        foreach ((new Reports($this->db,$this->zone))->reportRows($q) as $row) {
+            $key = ($group==='category'?'':$row['period']).':'.($group==='period'?'':$row['ref']);
+            if (!isset($groups[$key])) {
+                $item = ['minor'=>'0','count'=>0];
+                if ($group!=='category') $item['period'] = $row['period'];
+                if ($group!=='period') $item += ['ref'=>$row['ref'],'path'=>$this->label($kind,$row['ref'])];
+                $groups[$key] = $item;
+            }
+            $groups[$key]['count'] += $row['n'];
+            if ($row['missing']!==null) {
+                $missing[$row['missing']] = true;
+                $groups[$key]['minor'] = null;
+            } elseif ($groups[$key]['minor']!==null) {
+                $minor = ltrim($row['minor'],'-');
+                $groups[$key]['minor'] = bcadd($groups[$key]['minor'],$minor,0);
+                $sum = bcadd($sum,$minor,0);
+            }
+        }
+        ksort($groups,SORT_STRING);
+        foreach ($groups as &$item) {
+            $item['amount'] = $item['minor']===null ? null : $this->api->amount($target,$item['minor']);
+            unset($item['minor']);
+        }
+        return ['kind'=>$q['kind'],'from'=>$q['from'],'to'=>$q['to'],'timezone'=>$this->zone,'mode'=>$q['mode']??'historical',
+            'assetId'=>$target,'assetCode'=>$this->label('assets',$target),'total'=>$missing?null:$this->api->amount($target,$sum),
+            'missingAssetIds'=>array_map('strval',array_keys($missing))]+self::slice(array_values($groups),$q);
+    }
+}

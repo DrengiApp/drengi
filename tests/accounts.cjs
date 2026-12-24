@@ -68,6 +68,9 @@ async function apiKeys(owner,bob,home,member,ownerPass,bobPass){
   await click(bob,'Скопировать адрес API')
   await wait(bob,'Адрес скопирован')
   assert.ok(await bob.evaluate(()=>window.testCopy))
+  await wait(bob,base+'mcp/'+home.book)
+  await click(bob,'Скопировать адрес MCP')
+  await wait(bob,'Адрес скопирован')
   await click(bob,'Создать ключ')
   const scope=bob.getByRole('radio',{name:'Только проверка подключения'})
   assert.ok(await scope.isChecked())
@@ -1300,6 +1303,7 @@ async function test(browser){
   await api(bob,'exportTable',{...table,generation:randomUUID()},409)
   await api(bob,'exportTable',{...table,book:'personal'},403)
   await checkKey(family,familyKey)
+  await require('./mcp.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}))
   await require('./api.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}),
     (action,data)=>api(owner,action,{...home,identity:id,...data}))
   await api(bob,'profile',{...member,target:'me',name:'Подмена'},403)
