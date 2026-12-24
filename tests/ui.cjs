@@ -1097,7 +1097,7 @@ async function test(browser) {
   await click('Экспорт остатков')
   await pg.locator('dialog').getByText(/Счета без полной оценки/).waitFor()
   await radio('Наглядно').check()
-  assert.match((await downloadTable('CSV')).toString(),/Иван,"Нет курса"\r\n/)
+  assert.match((await downloadTable('CSV')).toString(),/Иван,\r\n/)
   await ui('.balance-top .incomplete').click()
   await ui('.catalog-item').first().waitFor()
   assert.equal(await pg.getByLabel('Курсы на').count(),0)

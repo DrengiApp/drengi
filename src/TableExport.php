@@ -53,9 +53,9 @@ final readonly class TableExport
             self::SHEETS[$q['view']],$rows);
     }
 
-    private function amount(string $asset,?string $minor): Number|string
+    private function amount(string $asset,?string $minor): ?Number
     {
-        if ($minor===null) return 'Нет курса';
+        if ($minor===null) return null;
         $scale = $this->assets[$asset]['scale'];
         return new Number(bcdiv($minor,'1'.str_repeat('0',$scale),$scale));
     }
@@ -130,7 +130,7 @@ final readonly class TableExport
                     $asset = $part['asset'];
                     $row = ['Счёт'=>$this->path($id),'Остаток'=>$asset===''?'—':$this->amount($asset,$part['minor']),
                         'Валюта'=>$this->assets[$asset]['label']??''];
-                    if ($target!=='') $row += ['В итог'=>$value===null?'':$this->amount($target,$part['converted']),
+                    if ($target!=='') $row += ['В итог'=>$value===null?null:$this->amount($target,$part['converted']),
                         'Валюта итога'=>$this->assets[$target]['label'],'Без курса'=>$gap];
                     $row += ['Раздел'=>self::section($account,$target===''?$part['minor']:$value)]+$date+$extra;
                     if ($layout==='analysis') $row += ['Папка счёта'=>$this->path($account['parent']),
@@ -154,7 +154,7 @@ final readonly class TableExport
             if ($target!=='') $totals[$target] = $grand;
             foreach (array_intersect_key($this->assets,$totals) ?: [''=>[]] as $asset=>$unit) {
                 yield ['Остаток'=>$asset===''?'—':$this->amount((string)$asset,$totals[$asset]),
-                    'Валюта'=>$unit['label']??'','Счетов в выборке'=>count($accounts),'Счетов без курса'=>count($missing)]+$date;
+                    'Валюта'=>$unit['label']??'','Счетов в выборке'=>count($accounts)]+$date;
             }
             return;
         }
@@ -482,6 +482,7 @@ final readonly class TableExport
             $amounts = [];
             foreach ($sums as $asset=>$minor) {
                 $amount = $this->amount((string)$asset,$minor);
+                if ($amount===null) return '';
                 $amounts[] = strtr((string)$amount,['.'=>',','-'=>'−']).' '.$this->assets[$asset]['label'];
             }
             $parts[] = implode(', ',$amounts);
