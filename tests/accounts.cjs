@@ -434,6 +434,22 @@ async function bookAddresses(owner,identity){
   const third=(await catalog(owner,first)).viewer.bookId
   await api(owner,'renameBook',{...edit,bookId:last,previousId:third})
   await api(owner,'renameBook',{...edit,bookId:first,previousId:last,name:'Лишняя смена'},409)
+  // The tab still knows the previous ID. Downloads use the current one, even through an older link.
+  await click(owner,'Настройки')
+  await click(owner,'Импорт и экспорт')
+  const download=owner.waitForEvent('download')
+  await click(owner,'Скачать бюджет .drengi')
+  const archive=await download
+  assert.ok(archive.suggestedFilename().startsWith('Drengi-'+last+'-'))
+  await archive.delete()
+  await close(owner)
+  const day='2026-12-26'
+  const {revision,snapshot}=await api(owner,'balances',{book:first,day})
+  const table={...ctx,book:first,bookId:'ignored',view:'balances',layout:'visual',format:'csv',
+    from:day,to:day,accounts:['cash','card'],revision,snapshot}
+  const csv=await owner.context().request.post(base+'api/exportTable',{headers,data:table})
+  assert.equal(csv.status(),200)
+  assert.equal(csv.headers()['content-disposition'],`attachment; filename="Drengi-${last}-balances-visual-${day}.csv"`)
   const session=await api(owner,'session')
   await api(owner,'createBook',{identity:session.user.id,name,profile:'Автор',bookId:first},409)
   assert.equal((await api(owner,'session')).books.length,session.books.length)
@@ -1040,6 +1056,7 @@ async function test(browser){
     revision:(await catalog(bob,family)).revision}
   const csv=await bob.context().request.post(base+'api/exportTable',{headers,data:table})
   assert.equal(csv.status(),200)
+  assert.equal(csv.headers()['content-disposition'],`attachment; filename="Drengi-${family}-journal-analysis-2025-01-12-2025-01-14.csv"`)
   assert.match(csv.headers()['content-type'],/^text\/csv/)
   assert.match(csv.headers()['cache-control'],/no-store/)
   assert.match(await csv.text(),/ID проводки/)

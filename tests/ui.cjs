@@ -39,7 +39,7 @@ async function mobileEntry(browser,storageState,startUrl){
     await phone.getByRole('button',{name:'Скачать Excel'}).tap()
     const download=await file
     assert.equal(await download.failure(),null)
-    assert.ok(download.suggestedFilename().endsWith('.xlsx'))
+    assert.match(download.suggestedFilename(),/^Drengi-personal-.+\.xlsx$/)
     await download.delete()
   }
   await phone.locator('.dock').getByText('Ввод').tap()
@@ -190,7 +190,7 @@ async function test(browser) {
     await click('Скачать '+label)
     const dl=await downloading
     assert.equal(await dl.failure(),null)
-    assert.ok(dl.suggestedFilename().startsWith('Drengi-')&&dl.suggestedFilename().endsWith('.'+format.toLowerCase()))
+    assert.ok(dl.suggestedFilename().startsWith('Drengi-personal-')&&dl.suggestedFilename().endsWith('.'+format.toLowerCase()))
     const content=await require('node:fs/promises').readFile(await dl.path())
     await dl.delete()
     return content
@@ -1462,7 +1462,7 @@ async function test(browser) {
     await click(label)
     const download=await event
     const name=download.suggestedFilename()
-    assert.match(name,/^Drengi-.+\.drengi$/)
+    assert.match(name,/^Drengi-personal-(?:operations-|import-)?\d{4}-\d{2}-\d{2}\.drengi$/)
     const buffer=await require('node:fs/promises').readFile(await download.path())
     assert.equal(buffer.subarray(0,2).toString(),'PK')
     return {name,mimeType:'application/octet-stream',buffer}
@@ -1482,8 +1482,9 @@ async function test(browser) {
     assert.ok(await ui('.archive').evaluate(el=>el.scrollWidth<=el.clientWidth))
     return r.json()
   }
-  assert.match((await archiveDownload('Скачать только операции .drengi')).name,/^Drengi-operations-/)
+  assert.match((await archiveDownload('Скачать только операции .drengi')).name,/^Drengi-personal-operations-/)
   const nativeFile=await archiveDownload('Скачать бюджет .drengi')
+  assert.match(nativeFile.name,/^Drengi-personal-\d/)
   const preview=await upload(nativeFile)
   assert.deepEqual(preview.after,preview.before)
   assert.equal(preview.applied,false)
@@ -1503,6 +1504,7 @@ async function test(browser) {
   assert.doesNotMatch(await ui('.archive').innerText(),/авторы из файла|авторы получат|перестанут работать/i)
   const convert=pg.waitForRequest(r=>r.url()===base+'api/convert')
   const convertedFile=await archiveDownload('Скачать .drengi без замены')
+  assert.match(convertedFile.name,/^Drengi-personal-import-/)
   assert.ok(!(await convert).postDataBuffer().includes('name="confirm"'))
   assert.ok(await field('Создать новый бюджет').isChecked())
   await field('Заменить текущий бюджет').check()

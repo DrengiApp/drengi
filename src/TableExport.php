@@ -38,7 +38,7 @@ final readonly class TableExport
             ORDER BY main DESC,position,id");
     }
 
-    public function download(): StreamedResponse
+    public function download(string $bookId): StreamedResponse
     {
         $q = $this->query;
         unset($q['offset']);
@@ -49,7 +49,7 @@ final readonly class TableExport
             default=>$layout==='summary' ? $this->summary($q) : $this->movements($q,$layout),
         };
         $dates = $q['view']==='balances' ? $q['from'] : $q['from'].'-'.$q['to'];
-        return TableFile::download($q['format']??'',"Drengi-{$q['view']}-$layout-$dates",
+        return TableFile::download($q['format']??'',"Drengi-$bookId-{$q['view']}-$layout-$dates",
             self::SHEETS[$q['view']],$rows);
     }
 

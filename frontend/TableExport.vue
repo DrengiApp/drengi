@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onDeactivated,ref,useId,watch} from 'vue'
-import {api,locked,mainAsset,replaced,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
+import {api,locked,mainAsset,replaced,saveDownload,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
 import {filterScope} from './useFilters'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
@@ -67,12 +67,7 @@ async function download(){
   try{
     const file=await api('exportTable',request,controller.signal)
     if(controller.signal.aborted||locked.value||replaced.value)return
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(file)
-    const dates=balances?request.from:request.from+'-'+request.to
-    a.download=`Drengi-${p.view}-${request.layout}-${dates}.${request.format}`
-    a.click()
-    window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+    saveDownload(file)
     open.value=false
   }catch(e){if(!controller.signal.aborted)failure.value=(e as Error).message}
   finally{busy.value=false;controller=undefined}

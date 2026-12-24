@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,shallowRef,useId} from 'vue'
-import {api,Failure,iso,locked,replaced,state,timezones,today,zone,type ArchivePreview} from './model'
+import {api,Failure,iso,locked,replaced,saveDownload,state,timezones,zone,type ArchivePreview} from './model'
 import Picker from './Picker.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -37,14 +37,10 @@ async function download(file?:File,transactions=false){
   try{
     const body=new FormData()
     if(file){body.set('file',file);body.set('sourceZone',sourceZone.value)}
-    const blob=file?await api('convert',body):await api('export',{transactions})
+    const result=file?await api('convert',body):await api('export',{transactions})
     if(locked.value||replaced.value)return
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(blob)
-    a.download=(file?'Drengi-import-':transactions?'Drengi-operations-':'Drengi-')+today.value+'.drengi'
-    a.click()
+    saveDownload(result)
     converted.value=!!file
-    window.setTimeout(()=>URL.revokeObjectURL(a.href),2000)
   }catch(e){error.value=(e as Error).message}
   finally{pending.value=''}
 }

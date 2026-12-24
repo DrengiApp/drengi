@@ -33,7 +33,8 @@ final class TableExportTest extends TestCase
     {
         $q+=$this->day+['view'=>'journal','format'=>'csv','layout'=>'detail',
             'revision'=>$this->reports->version(),'snapshot'=>$this->reports->priceSnapshot()];
-        $file=(new TableExport($this->db,self::ZONE,$q))->download();
+        $file=(new TableExport($this->db,self::ZONE,$q))->download('family');
+        self::assertStringStartsWith('attachment; filename="Drengi-family-',$file->headers->get('Content-Disposition'));
         ob_start();
         try {
             $file->sendContent();

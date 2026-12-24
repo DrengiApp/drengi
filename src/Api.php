@@ -260,12 +260,7 @@ final class Api
             Problem::check(is_string($book) && $book!=='' && strlen($book)<=128 && !str_contains($book,"\0"),'Недоступный бюджет.',403);
             $out = Database::inBook($db,$book,
                 fn() => $this->execute($db,$budgets,$accounts,$action,$p,$request), in_array($action,self::WRITE,true));
-            if ($out instanceof Response) return $out;
-            if ($action==='export' || $action==='convert') {
-                return new Response($out,200,['Content-Type'=>'application/zip',
-                    'Content-Disposition'=>'attachment; filename="Drengi-'.gmdate('Y-m-d').'.drengi"']);
-            }
-            return new JsonResponse($out);
+            return $out instanceof Response ? $out : new JsonResponse($out);
         } catch (Problem $e) {
             return new JsonResponse(['error'=>$e->getMessage()] + $e->fields,$e->getCode());
         } catch (\TypeError|\ValueError|\JsonException $e) {
@@ -276,7 +271,7 @@ final class Api
         }
     }
 
-    private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|string|Response
+    private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|Response
     {
         $viewer = $budgets->viewer($p);
         $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable'],true);
@@ -294,16 +289,28 @@ final class Api
         }
         $personal = $viewer['timezone'];
         $zone = $p['zone'] ?? (!$personal || $personal==='device' ? 'UTC' : $personal);
-        if (in_array($action,['import','export','convert','append'],true)) {
-            $archive = new BookArchive($db,$zone);
-            if ($action==='export') return $archive->export(($p['transactions']??false)===true);
+        if ($action==='append') {
             $secret = $this->confirmationKey($request,'archive');
-            if ($action==='append') {
-                return (new TransactionImport($db,$zone,$viewer,$secret))->run($request->files->get('file'),$p);
-            }
-            return $archive->import($request->files->get('file'),$p,$secret,$action==='convert');
+            return (new TransactionImport($db,$zone,$viewer,$secret))->run($request->files->get('file'),$p);
         }
-        if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download();
+        if (in_array($action,['import','export','convert'],true)) {
+            $archive = new BookArchive($db,$zone);
+            if ($action==='export') {
+                $operations = ($p['transactions']??false)===true;
+                $data = $archive->export($operations);
+                $suffix = $operations ? '-operations' : '';
+            } else {
+                $secret = $this->confirmationKey($request,'archive');
+                $data = $archive->import($request->files->get('file'),$p,$secret,$action==='convert');
+                if (is_array($data)) return $data;
+                $suffix = '-import';
+            }
+            $day = (new \DateTimeImmutable('now',Clock::zone($zone)))->format('Y-m-d');
+            $name = "Drengi-{$viewer['bookId']}$suffix-$day.drengi";
+            return new Response($data,200,['Content-Type'=>'application/zip',
+                'Content-Disposition'=>'attachment; filename="'.$name.'"']);
+        }
+        if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download($viewer['bookId']);
         $r = new Reports($db,$zone);
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);

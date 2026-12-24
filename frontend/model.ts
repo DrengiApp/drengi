@@ -362,7 +362,7 @@ type Answers = {
   invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
-  export:Blob; convert:Blob; exportTable:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
+  export:File; convert:File; exportTable:File; import:ArchivePreview; append:ImportPreview|ImportResult
   ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
   myTimezone:{timezone:string}
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
@@ -455,6 +455,11 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   if(res.status===403 && answer?.unavailable && !unavailable.value)closeBook({error:answer.error})
   if(res.status===409 && answer?.replaced===true) replaced.value=true
   if(!res.ok || !answer || (download&&!binary)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
+  if(binary){
+    const name=res.headers.get('Content-Disposition')?.match(/^attachment; filename="(Drengi-[a-z0-9_-]+\.(?:csv|xlsx|ods|drengi))"$/)?.[1]
+    if(!name)throw new Failure('Не удалось получить имя файла. Повтори экспорт.')
+    return new File([answer],name,{type:answer.type}) as Answer<K>
+  }
   if(action==='import' && answer.applied===true){
     if(answer.authors.length>1){
       try { sessionStorage.setItem('drengi:imported',answer.createdBook||book) } catch { /* Storage is optional. */ }
@@ -473,6 +478,13 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   if(write||['profile','preferences','renameBook','access','assignAuthor','createServiceAccount'].includes(action)||(action==='append'&&answer.applied))
     sync.postMessage({identity,book,action:catalog||!write?'catalog':'reload'})
   return answer
+}
+export function saveDownload(file:File){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(file)
+  a.download=file.name
+  a.click()
+  window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 export function requestKey() {
   let last='', key=''
