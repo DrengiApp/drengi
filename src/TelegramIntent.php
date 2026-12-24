@@ -39,6 +39,17 @@ final class TelegramIntent
             static fn($m)=>$m[1].mb_ucfirst($m[2]),trim($text));
     }
 
+    private static function ambiguousCard(string $text, array $accounts, string $selected): bool
+    {
+        $cards = preg_grep('/\b(?:карт[аыуе]|картой|cards?)\b/iu',$accounts);
+        if (count($cards)<2) return false;
+        // A generic card or bank name shared by multiple accounts cannot identify the one used.
+        unset($cards[$selected]);
+        $words = static fn($s)=>preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($s),-1,PREG_SPLIT_NO_EMPTY);
+        $distinct = array_diff($words($accounts[$selected]),$words(implode(' ',$cards)),['для','карта','card']);
+        return !array_intersect($words($text),$distinct);
+    }
+
     public static function suggest(AiClient $client, string $text, array $choices, array $draft, string $now): array
     {
         Problem::check(trim($text)!=='' && mb_strlen($text)<=2000,'Опиши одну операцию в пределах 2000 знаков.');
@@ -79,9 +90,13 @@ final class TelegramIntent
             unset($patch['toAccount']);
         }
         // A missing model match must not silently turn an explicit card payment into default cash (or vice versa).
-        if (!$draft && $kind!=='transfer' && $patch['account']===null
-            && preg_match('/\b(?:(?:с|на|по)\s+(?:банковск\p{L}+\s+)?карт[ыуе]|картой|наличными|наличкой|налом)\b/iu',$text)) {
-            $patch['account'] = '';
+        if ($kind!=='transfer' && $patch['account']!=='') {
+            $card = preg_match('/\b(?:(?:с|на|по)\s+(?:банковск\p{L}+\s+)?карт[ыуе]|картой)\b/iu',$text);
+            if ($patch['account']===null) {
+                if (!$draft && ($card || preg_match('/\b(?:наличными|наличкой|налом)\b/iu',$text))) $patch['account'] = '';
+            } elseif ($card && self::ambiguousCard($text,$choices['account'],$patch['account'])) {
+                $patch['account'] = '';
+            }
         }
         foreach (self::TEXT as $field) {
             $value = $patch[$field];
