@@ -59,6 +59,8 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   assert.ok(await key.evaluate(e=>e.hasAttribute('data-1p-ignore') && e.autocomplete==='off'))
   await checkThemes(page)
   assert.equal(await page.locator('input[name=base]').inputValue(),'https://api.openai.com/v1')
+  assert.equal(await page.locator('input[name=model]').inputValue(),'gpt-6-luna')
+  assert.equal(await page.locator('input[name=voice]').inputValue(),'gpt-transcribe')
   await page.getByLabel('Использовать для Telegram').check()
   const saved=page.waitForResponse(origin+'/api/saveInstallationAi')
   await click('Сохранить')

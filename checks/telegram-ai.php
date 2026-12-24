@@ -42,12 +42,47 @@ $cases = [
     ['Ой, было вчера в половине восьмого вечера',['when'=>'2026-12-23 19:30:00','amount'=>null,'note'=>null],$draft],
     ['Всё правильно. Запиши!',null,$draft],
 ];
+
+// A second catalog forces the parser to distinguish similar cards and ambiguous requests.
+$firstCount = count($cases);
+$extended = $choices;
+$extended['account']['bank'] = 'Банк › Карта для покупок';
+$extended['account']['wage'] = 'Банк › Карта для зарплаты';
+$extended['account']['dollar'] = 'Другой банк › Валютная карта';
+$extended['category']['presents'] = 'Подарки близким';
+$extended['category']['travel'] = 'Путешествия';
+$transfer = ['kind'=>'transfer','amount'=>'100','asset'=>'EUR','account'=>$extended['account']['card'],
+    'toAccount'=>$extended['account']['save'],'toAsset'=>'EUR','received'=>'100','when'=>'2026-12-24 10:17:00'];
+$cases = [...$cases,
+    ['Хлеб и молоко на восемь евро сорок, платил с револютовского счёта',['kind'=>'expense','account'=>'card','amount'=>'8.40','asset'=>'eur','ref'=>'food']],
+    ['До вокзала на такси, 17,80 лари, наличными',['kind'=>'expense','account'=>'cash','ref'=>'bus','amount'=>'17.8','asset'=>'gel']],
+    ['На день рождения подарили 75 баксов, положил в копилку',['kind'=>'income','amount'=>'75','asset'=>'usd','ref'=>'gift','account'=>'save']],
+    ['В копилку начислили проценты, три доллара семь центов',['kind'=>'income','amount'=>'3.07','asset'=>'usd','ref'=>'interest','account'=>'save']],
+    ['За квартиру отдал хозяину 520 евро налом',['kind'=>'expense','amount'=>'520','asset'=>'eur','ref'=>'home','account'=>'cash']],
+    ['С Революта снял в банкомате 80 евро, сверху два евро комиссии, наличные в Нал Ира',['kind'=>'transfer','account'=>'card','toAccount'=>'cash','amount'=>'80','asset'=>'eur','fee'=>'2']],
+    ['Сдал в обменнике 50 долларов, получил 135 лари. Всё наличными.',['kind'=>'exchange','amount'=>'50','received'=>'135','asset'=>'usd','toAsset'=>'gel','account'=>'cash']],
+    ['С карты для покупок отправил в копилку двести евро. Дошло 218 долларов',['kind'=>'transfer','account'=>'bank','amount'=>'200','asset'=>'eur','toAsset'=>'usd','received'=>'218','toAccount'=>'save']],
+    ['Нет, платил с зарплатной карты. Валюту оставь',['kind'=>null,'account'=>'wage','amount'=>null,'asset'=>null,'ref'=>null,'note'=>null,'when'=>null],$draft],
+    ['Не двадцать, а семнадцать с половиной',['kind'=>null,'amount'=>'17.50','account'=>null,'asset'=>null,'ref'=>null,'note'=>null,'when'=>null],$draft],
+    ['Поменяй время на 09:40, дату оставь',['kind'=>null,'when'=>'2026-12-23 09:40:00','amount'=>null,'note'=>null],$draft],
+    ['Вчера в восемь утра взял кофе за 1,70 с Revolut',['kind'=>'expense','when'=>'2026-12-23 08:00:00','amount'=>'1.70','account'=>'card','ref'=>'cafe','asset'=>null]],
+    ['За лекарства две упаковки по 4,75 евро наличкой',['kind'=>'expense','ref'=>'health','amount'=>'9.5','account'=>'cash','asset'=>'eur']],
+    ['В примечание напиши «для Маши» и больше ничего не трогай',['kind'=>null,'note'=>'Для Маши','when'=>null,'account'=>null,'ref'=>null,'amount'=>null],$draft],
+    ['Платил в долларах с карты банка Аметист, такого у меня нет в списке',['asset'=>'usd','account'=>'','amount'=>null,'ref'=>null],$draft],
+    ['Кофе с карты четыре евро',['kind'=>'expense','amount'=>'4','asset'=>'eur','account'=>'','ref'=>'cafe']],
+    ['Потратил 60 евро на подарок сестре с Революта',['kind'=>'expense','amount'=>'60','asset'=>'eur','account'=>'card','ref'=>'presents']],
+    ['Сколько я потратил за последнюю неделю?',null],
+    ['Два чека — 4 евро за булку и ещё 20 лари на такси',null],
+    ['Оставь сумму, сотри примечание',['kind'=>null,'note'=>'','amount'=>null,'asset'=>null,'account'=>null,'when'=>null],$draft],
+    ['Валюта получателя доллары, пришло 105,30',['kind'=>null,'toAsset'=>'usd','received'=>'105.30','amount'=>null,'account'=>null,'toAccount'=>null,'asset'=>null],$transfer],
+    ['Я ошибся с банком. Оплатил картой, но уже не знаю какой.',['kind'=>null,'account'=>'','amount'=>null,'asset'=>null,'ref'=>null],$draft],
+];
 $pass = 0;
 foreach ($cases as $i=>$case) {
     [$text,$want] = $case;
     $start = microtime(true);
     try {
-        $patch = TelegramIntent::suggest($client,$text,$choices,$case[2]??[],'2026-12-24 13:15:23');
+        $patch = TelegramIntent::suggest($client,$text,$i<$firstCount ? $choices : $extended,$case[2]??[],'2026-12-24 13:15:23');
         $ok = is_array($want);
         foreach ($want??[] as $field=>$value) {
             $got = $patch[$field]??null;

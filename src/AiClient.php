@@ -6,7 +6,8 @@ namespace Drengi;
 /** OpenAI-compatible endpoints. Never include request URLs, headers, audio or upstream error bodies in exceptions. */
 final readonly class AiClient
 {
-    public const DEFAULTS = ['base'=>'https://api.openai.com/v1','model'=>'gpt-5.4-mini','voice'=>'gpt-transcribe'];
+    private const LUNA = 'gpt-6-luna';
+    public const DEFAULTS = ['base'=>'https://api.openai.com/v1','model'=>self::LUNA,'voice'=>'gpt-transcribe'];
     private const LIMIT = 131072;
 
     public function __construct(#[\SensitiveParameter] private array $config, private \Closure $send=self::request(...)) {}
@@ -80,6 +81,9 @@ final readonly class AiClient
             ['role'=>'user','content'=>json_encode($input,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)],
         ],'response_format'=>['type'=>'json_schema','json_schema'=>['name'=>'transaction_patch','strict'=>true,'schema'=>$schema]],
             'max_completion_tokens'=>700,'store'=>false];
+        if ($request['model']===self::LUNA && rtrim($this->config['base'],'/')===self::DEFAULTS['base']) {
+            $request['reasoning_effort'] = 'none';
+        }
         $reply = $this->call('chat/completions',$request);
         $choice = $reply['choices'][0]??[];
         $content = $choice['message']['content']??null;

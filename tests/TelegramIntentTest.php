@@ -15,6 +15,8 @@ final class TelegramIntentTest extends TestCase
             static function ($url,$token,$body) use ($patch,$finish) {
                 self::assertSame('https://api.openai.com/v1/chat/completions',$url);
                 self::assertSame('fixture',$token);
+                self::assertSame('gpt-6-luna',$body['model']);
+                self::assertSame('none',$body['reasoning_effort']);
                 $schema = $body['response_format']['json_schema'];
                 self::assertTrue($schema['strict']);
                 self::assertFalse($body['store']);
@@ -47,6 +49,18 @@ final class TelegramIntentTest extends TestCase
         foreach (['  ёлка и подарки  '=>'Ёлка и подарки','«кофе» в IKEA'=>'«Кофе» в IKEA',
             'iPhone на замену'=>'iPhone на замену',''=>''] as $raw=>$expected) {
             self::assertSame(['note'=>$expected],$this->parse(['kind'=>'keep','note'=>$raw]));
+        }
+    }
+
+    public function testOtherModelsAndProvidersReceiveNoReasoningOption(): void
+    {
+        foreach ([['base'=>'https://drengi.example.com/v1'],['model'=>'gpt-5.4-mini']] as $custom) {
+            $client = new AiClient($custom+['token'=>'fixture']+AiClient::DEFAULTS,
+                static function ($url,$token,$body) {
+                    self::assertArrayNotHasKey('reasoning_effort',$body);
+                    return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>'{"kind":"expense"}']]]];
+                });
+            self::assertSame(['kind'=>'expense'],$client->extract('test',[],[]));
         }
     }
 
