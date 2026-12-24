@@ -83,8 +83,8 @@ async function transfer(file:File|null,review?:ArchivePreview){
     if(file && confirm && selfAuthor.value)body.set('selfAuthor',selfAuthor.value)
     const result=await api('import',body)
     if(result.applied)return
-    if(confirm||!(file?result.createConfirm:result.confirm))throw new Failure('Проверь данные заново.')
-    destination.value=file?'new':'replace'
+    if(confirm||!result.confirm)throw new Failure('Проверь данные заново.')
+    destination.value=file && result.createConfirm?'new':'replace'
     bookId.value=''
     selfAuthor.value=''
     const suffix=result.after.name===result.before.name?' · Копия':''
@@ -147,7 +147,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
         </div>
         <div class="field">
           <button type="submit" class="soft" :disabled="!!pending"><Icon name="upload"/>Проверить файл</button>
-          <small>Проверка не меняет бюджет. После неё можно создать новый бюджет, заменить текущий или скачать результат конвертации в .drengi.</small>
+          <small>Проверка не меняет бюджет. На следующем шаге выбери, как использовать данные файла.</small>
         </div>
         <button v-if="state?.book.can_undo===true" ref="undo" class="soft" type="button" :disabled="!!pending" @click="transfer(null)">
           <Icon name="undo"/>Вернуть предыдущую копию
@@ -181,7 +181,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
         <ul v-if="preview.warnings.length">
           <li v-for="warning in preview.warnings" :key="warning">{{warning}}</li>
         </ul>
-        <fieldset v-if="preview.file" class="flex wrap" :disabled="!!pending" @change="confirmed=false;selfAuthor=''">
+        <fieldset v-if="preview.file && preview.createConfirm" class="flex wrap" :disabled="!!pending" @change="confirmed=false;selfAuthor=''">
           <legend><strong>Куда импортировать</strong></legend>
           <label class="inline" :for="id+'-new'">
             <input :id="id+'-new'" type="radio" name="destination" value="new" v-model="destination">
@@ -192,6 +192,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
             Заменить текущий бюджет
           </label>
         </fieldset>
+        <small v-else-if="preview.file">Чтобы импортировать файл в новый бюджет, попроси владельца установки разрешить создание бюджетов.</small>
         <div v-if="preview.file && authors.length" class="field">
           <label :for="id+'-author'">Кто из них я?</label>
           <select :id="id+'-author'" name="selfAuthor" v-model="selfAuthor" :disabled="!!pending"

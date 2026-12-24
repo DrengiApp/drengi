@@ -20,7 +20,7 @@ function total(person:Person){
   const totals=counts.value?.totals
   if(totals)return Object.hasOwn(totals,person.id)?totals[person.id]:0
 }
-const selected=ref<Person>(), inviting=ref(false), target=ref<Person>()
+const selected=ref<Person>(), inviting=ref(false), target=ref<Person>(), canInviteUser=ref(false)
 const creatingService=ref(false), serviceName=ref(''), resetting=ref(false)
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
 const listError=ref(''), loading=ref(true)
@@ -60,7 +60,7 @@ async function refresh(){
   listError.value=''
   try{
     const result=await api('people')
-    people.value=result.people;pending.value=result.invitations
+    people.value=result.people;pending.value=result.invitations;canInviteUser.value=result.canInviteUser
     if(p.self && !selected.value){
       const me=people.value.find(o=>o.id===viewer.value.member)
       if(me)edit(me)
@@ -141,7 +141,9 @@ function entries(person:Person){
       <h3>Действующие ссылки</h3>
       <div class="people-list">
         <div class="between identity" v-for="link in pending" :key="link.id">
-          <span><strong>{{link.name||'Новый участник'}}</strong><small>До {{until(link.expires)}}</small></span>
+          <span><strong>{{link.name||'Новый участник'}}</strong><small>До {{until(link.expires)}}</small>
+            <small v-if="!link.canRegister">Только с существующим аккаунтом</small>
+          </span>
           <button class="link negative" :disabled="busy" @click="revoke(link.id)">Отозвать</button>
         </div>
       </div>
@@ -262,5 +264,5 @@ function entries(person:Person){
     </template>
     <Notice :error="error"/>
   </Modal>
-  <Invitation v-if="inviting" :target="target" @close="inviting=false" @updated="refresh"/>
+  <Invitation v-if="inviting" :target="target" :canInviteUser="canInviteUser" @close="inviting=false" @updated="refresh"/>
 </template>

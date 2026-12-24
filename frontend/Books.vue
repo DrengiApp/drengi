@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {api,books,bookUrl,currencyList,savePreferences,state,useSession} from './model'
+import {account,api,books,bookUrl,currencyList,savePreferences,state,useSession} from './model'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Picker from './Picker.vue'
@@ -57,10 +57,11 @@ async function save(){
         </a>
       </template>
     </div>
-    <p v-else>Пока нет доступных бюджетов. Создай свой или открой ссылку с приглашением.</p>
-    <button class="primary" @click="open"><Icon name="add"/>Создать бюджет</button>
+    <p v-else-if="account?.canCreateBook">Пока нет доступных бюджетов. Создай свой или открой ссылку с приглашением.</p>
+    <p v-else>Пока нет доступных бюджетов. Открой ссылку с приглашением или попроси владельца установки разрешить создание бюджетов.</p>
+    <button v-if="account?.canCreateBook" class="primary" @click="open"><Icon name="add"/>Создать бюджет</button>
   </div>
-  <Modal v-if="form" title="Новый бюджет" :busy="busy" @close="form=false">
+  <Modal v-if="form && account?.canCreateBook" title="Новый бюджет" :busy="busy" @close="form=false">
     <form class="stack" method="post" @submit.prevent="save">
       <label class="field">Название бюджета
         <input name="budget" required maxlength="80" v-model="name" autocomplete="off" placeholder="Например, Семья">

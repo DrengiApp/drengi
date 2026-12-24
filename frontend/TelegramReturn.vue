@@ -155,7 +155,9 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <button class="soft" :aria-pressed="choice==='register'" :disabled="busy" @click="choose(true)">Новый аккаунт</button>
         <button class="soft" :aria-pressed="choice==='connect'" :disabled="busy" @click="choose(false)">Уже есть аккаунт</button>
       </div>
-      <p v-else>{{invite?.returning_member?'Войди в прежний аккаунт этого участника.':'Регистрация доступна по приглашению. Если у тебя уже есть аккаунт, подключи к нему Telegram.'}}</p>
+      <p v-else-if="invite?.returning_member">Войди в прежний аккаунт этого участника.</p>
+      <p v-else-if="invite">По этой ссылке можно присоединиться только с существующим аккаунтом. Войди в него, чтобы подключить Telegram.</p>
+      <p v-else>Регистрация доступна по приглашению. Если у тебя уже есть аккаунт, подключи к нему Telegram.</p>
     </template>
     <form :id="'auth-telegram-'+choice" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
       <input v-if="flow.login" type="hidden" name="username" autocomplete="username" :value="flow.login">

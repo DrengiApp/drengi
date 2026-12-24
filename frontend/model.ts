@@ -37,7 +37,10 @@ export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;in
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
 export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
-export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean}
+export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;
+  canCreateBook:boolean;canInviteUser:boolean}
+export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
+export type InstallationRights = {version:string;users:{id:string;login:string}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
 export type TelegramBot = {id:string;username:string;name:string}
@@ -51,8 +54,8 @@ export type ApiKey = {id:string;member:string;name:string;created:number;lastUse
   scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;keys:ApiKey[]}
-export type Invitation = {id:string;target:string|null;name:string|null;expires:number}
-export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean}
+export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
+export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
 export type Catalog = {revision:number;ratesVersion:string;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
@@ -352,14 +355,15 @@ type Answers = {
   telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;canCreate:boolean;otp:boolean;name:string;login:string|null}
   telegramComplete:{ok:true;book?:string;backup?:{login:string;password:string}}
   installationStats:InstallationStats&{remainingMs:number}
+  installationRights:InstallationRights;saveInstallationRights:InstallationRights
   telegramSettings:TelegramConfig&{remainingMs:number}; telegramCheck:{bot:TelegramBot}; telegramSave:TelegramConfig; telegramRemove:TelegramConfig
   otpSetup:{qr:string;secret:string;uri:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo
   deleteBook:BookDeletion|{deleted:true}
   sessions:{sessions:ActiveSession[]}; revokeSession:{sessions:ActiveSession[]}
-  people:{people:Person[];invitations:Invitation[]}; peopleTotals:{totals:Record<string,number>}
-  invite:{id:string;token:string;expires:number}; revoke:{ok:boolean}
+  people:{people:Person[];invitations:Invitation[];canInviteUser:boolean}; peopleTotals:{totals:Record<string,number>}
+  invite:{id:string;token:string;expires:number;canRegister:boolean}; revoke:{ok:boolean}
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:File; convert:File; exportTable:File; import:ArchivePreview; append:ImportPreview|ImportResult
@@ -414,7 +418,8 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete',
-    'sessions','revokeSession','installationStats','telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
+    'sessions','revokeSession','installationStats','installationRights','saveInstallationRights',
+    'telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData
   if(data instanceof FormData){

@@ -169,7 +169,7 @@ case "${1:-}" in
       tests 33:33 -r 'require "tests/SnapshotFixture.php"; Drengi\SnapshotFixture::create("/tmp/test.zip"); readfile("/tmp/test.zip");' > "$DRENGI_HOME/fixture.zip"
       export DRENGI_TEST_ZIP="$DRENGI_HOME/fixture.zip"
       if [[ $2 == ui ]]; then node tests/ui.cjs; fi
-      node tests/accounts.cjs
+      DRENGI_TEST_PROJECT="$project" node tests/accounts.cjs
     fi ;;
   *) echo 'bin/drengi version | bundle
 bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | update

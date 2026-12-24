@@ -21,7 +21,7 @@ const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
-  linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',telegram:'Telegram-бот'}
+  linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',rights:'Права пользователей',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
@@ -35,7 +35,11 @@ function back(){
 }
 watch(admin,ok=>{if(!ok && screen.value==='properties')back()})
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
-watch(management,ok=>{if(!ok && (screen.value==='installation'||screen.value==='telegram'||screen.value==='registration'))back()})
+const installationScreen=computed(()=>{
+  const s=screen.value
+  if(s==='installation'||s==='telegram'||s==='registration'||s==='rights')return s
+})
+watch(management,ok=>{if(!ok && installationScreen.value)back()})
 function properties(){
   const {book,viewer}=state.value!
   previous=name.value=book.name
@@ -64,8 +68,8 @@ async function save(){
 <template>
   <People v-if="screen==='profile'||screen==='people'" :self="screen==='profile'" :go="go" :back="back" @close="emit('close')"/>
   <Archive v-else-if="screen==='archive'" :to-settings="back" @close="emit('close')"/>
-  <InstallationPanel v-else-if="management && (screen==='installation'||screen==='telegram'||screen==='registration')"
-    :title="titles[screen]" :screen="screen" :back="back" @close="emit('close')"/>
+  <InstallationPanel v-else-if="management && installationScreen"
+    :title="titles[installationScreen]" :screen="installationScreen" :back="back" @close="emit('close')"/>
   <Modal v-else :key="screen" :class="{'settings-menu':screen==='menu'}" :title="titles[screen]" :back="screen!=='menu'?back:undefined" :busy="busy" @close="emit('close')">
     <template v-if="screen==='menu'">
       <section class="settings-group">
@@ -124,6 +128,9 @@ async function save(){
           </button>
           <button :autofocus="last==='registration'" @click="screen='registration'">
             <Icon name="people"/><span>{{titles.registration}}</span><Icon name="next" :size="16"/>
+          </button>
+          <button :autofocus="last==='rights'" @click="screen='rights'">
+            <Icon name="shield"/><span>{{titles.rights}}</span><Icon name="next" :size="16"/>
           </button>
           <button :autofocus="last==='telegram'" @click="screen='telegram'">
             <Icon name="send"/><span>{{titles.telegram}}</span><Icon name="next" :size="16"/>

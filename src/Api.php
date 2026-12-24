@@ -232,7 +232,8 @@ final class Api
                 $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            if (in_array($action,['installationStats','registrationSave','telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
+            if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave',
+                'telegramSettings','telegramCheck','telegramSave','telegramRemove'],true)) {
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
             }
             if ($action==='credentials') {

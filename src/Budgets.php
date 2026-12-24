@@ -27,6 +27,7 @@ final readonly class Budgets
         $zone = $first ? ($p['timezone']??'device') : null;
         if ($first && $zone!=='device') Clock::zone($zone);
         Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$main,$account,$zone,$p) {
+            InstallationRights::requireCreation($db);
             $db->fetchOne('SELECT create_book(?,?)',[$title,$profile]);
             self::setId($db,$p,creating:true);
             self::starter($db,$main,$account);
@@ -44,6 +45,7 @@ final readonly class Budgets
         $title = self::name($p['name']??'');
         $profile = self::name($p['profile']??'');
         Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$historical,$p) {
+            InstallationRights::requireCreation($db);
             Problem::check(!$db->fetchOne('SELECT 1 FROM public.books'),
                 'Бюджет по этой проверке уже создан. Открой «Мои бюджеты».',409);
             $creator = $historical ? 'u'.bin2hex(random_bytes(12)) : 'me';
@@ -105,9 +107,11 @@ final readonly class Budgets
         $people = $this->db->fetchAllAssociative("SELECT *$reset FROM book_people
             ORDER BY admin DESC,active DESC,linked DESC,lower(name),id");
         $invitations = $admin ? $this->db->fetchAllAssociative("SELECT i.id,i.target,coalesce(p.name,i.suggested_name) AS name,
-            extract(epoch FROM i.expires)::bigint AS expires FROM book_invitations i LEFT JOIN book_people p ON i.target=p.id
+            extract(epoch FROM i.expires)::bigint AS expires, r.id IS NOT NULL AND p.linked IS NOT TRUE AS \"canRegister\"
+            FROM book_invitations i LEFT JOIN book_people p ON i.target=p.id LEFT JOIN registration_invites r ON r.id=i.id
             WHERE i.expires>now() ORDER BY i.expires") : [];
-        return compact('people','invitations');
+        $canInviteUser = $admin && $this->db->fetchOne('SELECT "canInviteUser" FROM my_rights');
+        return compact('people','invitations','canInviteUser');
     }
 
     public function peopleTotals(): array
@@ -130,8 +134,9 @@ final readonly class Budgets
             $digest = hash('sha256',$token);
         }
         $this->db->fetchOne("SELECT set_config('drengi.invite',?,false)",[$digest]);
-        $invite = $this->db->fetchAssociative("SELECT book,name,target,profile,returning_member
-            FROM invitation_info");
+        $invite = $this->db->fetchAssociative('SELECT book,name,target,profile,returning_member,
+            NOT returning_member AND EXISTS(SELECT FROM registration_invites WHERE requested) AS "canRegister"
+            FROM invitation_info');
         Problem::check((bool)$invite,$error,410);
         return $invite;
     }
@@ -149,8 +154,10 @@ final readonly class Budgets
         $book = $this->invitation($p,$digest)['book'];
         return Database::inBook($this->db,$book,function () use ($p,$accounts,$register,$book,$digest) {
             // Resolve the target again under the same lock as revocation, profile edits and import.
+            if ($register) InstallationRights::lock($this->db);
             $invitation = $this->invitation($p,$digest);
             Problem::check(!$register || !$invitation['returning_member'],'Войди в прежний аккаунт этого участника.',409);
+            Problem::check(!$register || $invitation['canRegister'],'По этой ссылке можно войти только с существующим аккаунтом.',403);
             if ($register) $accounts->credentials($p,null);
             // Reactivating a former membership must take the same lock as inserting a new user_id.
             else $this->db->fetchOne('SELECT 1 FROM app_users WHERE id=? FOR KEY SHARE',[$p['identity']]);
@@ -190,9 +197,12 @@ final readonly class Budgets
                 'Для этого профиля уже есть ссылка. Сначала отзови её.',409);
         }
         $token = bin2hex(random_bytes(32));
-        $result = $this->db->fetchAssociative("INSERT INTO book_invitations(book,issuer,digest,target,suggested_name,expires)
-            VALUES(current_setting('drengi.book'),current_setting('drengi.member'),?,?,?,now()+CAST(? AS integer)*interval '1 hour')
-            RETURNING id,extract(epoch FROM expires)::bigint AS expires",[hash('sha256',$token),$target,$name,$hours]);
+        InstallationRights::lock($this->db);
+        $result = $this->db->fetchAssociative("INSERT INTO book_invitations(book,issuer,digest,target,suggested_name,expires,registration)
+            VALUES(current_setting('drengi.book'),current_setting('drengi.member'),?,?,?,now()+CAST(? AS integer)*interval '1 hour',
+                EXISTS(SELECT FROM my_rights WHERE \"canInviteUser\") AND NOT EXISTS(SELECT FROM book_people WHERE id=? AND linked))
+            RETURNING id,extract(epoch FROM expires)::bigint AS expires,registration AS \"canRegister\"",
+            [hash('sha256',$token),$target,$name,$hours,$target]);
         return $result+compact('token');
     }
 

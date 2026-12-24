@@ -25,7 +25,7 @@ async function preview(){
     if(openIfMember(info.book))return
     invite.value=info
     profile.value=info.profile||''
-    register.value=!info.returning_member
+    register.value=info.canRegister
   }catch(e){error.value=(e as Error).message}
 }
 if(inviteToken!==null)void preview()
@@ -97,6 +97,7 @@ async function changeUser(){
           <Icon name="send"/>Присоединиться через Telegram
         </button>
         <p v-if="invite.returning_member">Чтобы вернуть доступ, войди в прежний аккаунт этого участника.</p>
+        <p v-else-if="!invite.canRegister">По этой ссылке можно присоединиться только с существующим аккаунтом. Войди в него.</p>
         <div v-else class="flex auth-tabs">
           <button class="soft" :aria-pressed="register" :disabled="busy" @click="register=true">Новый аккаунт</button>
           <button class="soft" :aria-pressed="!register" :disabled="busy" @click="existingAccount">Уже есть аккаунт</button>

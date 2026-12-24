@@ -13,10 +13,12 @@ final readonly class Installation
     {
         Problem::check(isset($p['identity']),'Обнови страницу перед управлением установкой.',409);
         Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM installation_owner'),'Доступно только владельцу установки.',403);
-        // Release the account lock before counting entries or contacting Telegram. Both queries enforce access again.
+        // Release the account lock before counting entries or contacting Telegram. RLS enforces access again.
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
         if ($action==='installationStats') {
             $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
+        } elseif ($action==='installationRights' || $action==='saveInstallationRights') {
+            $out = $this->db->transactional(fn()=>(new InstallationRights($this->db))->manage($p,$action==='saveInstallationRights'));
         } else {
             $out = (new TelegramSettings($this->db,self::secretKey('telegram')))->handle($action,$p);
         }
@@ -91,12 +93,11 @@ final readonly class Installation
             } catch (Problem $e) {
                 throw new Problem($e->getMessage(),$e->getCode(),['step'=>'account']);
             }
-            $out = $budgets->create($p,true);
             $owner = $accounts->current([]);
             if (isset($p['theme'])) $accounts->theme($p,$owner);
             $db->executeStatement('UPDATE server_setup SET owner_id=?,digest=NULL,expires=NULL,attempts=0',
                 [$owner['id']]);
-            return $out;
+            return $budgets->create($p,true);
         });
     }
 }

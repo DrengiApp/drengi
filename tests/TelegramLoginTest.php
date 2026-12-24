@@ -242,6 +242,30 @@ final class TelegramLoginTest extends TestCase
         $this->refused(410,fn()=>$this->budgets->preview($return));
     }
 
+    public function testInvitationPermissionIsCheckedAgainAfterTelegramExchange(): void
+    {
+        $db = $this->db;
+        $member = $db->fetchOne("SELECT id FROM app_users WHERE login='fixture'");
+        Database::inBook($db,'personal',function () use ($db) {
+            self::assertTrue($db->fetchOne("SELECT change_access('u2','admin')"));
+        },true,'me');
+        $db->executeStatement("UPDATE installation_rights SET invite_mode='all'");
+        $admin = new Accounts($db,'');
+        $admin->start($member);
+        $invite = Database::inBook($db,'personal',fn()=>$this->budgets->invite(['profile'=>'Ира']),true,'u2');
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$invite['token']]);
+        self::assertTrue($flow->exchange($p,$this->verifier)['canCreate']);
+        new Accounts($db,'verified');
+        $db->executeStatement("UPDATE installation_rights SET invite_mode='owner'");
+        $flow = $this->flow();
+        $this->refused(403,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+        self::assertSame(2,$db->fetchOne('SELECT count(*) FROM app_users'));
+        self::assertFalse($this->budgets->preview($invite)['canRegister']);
+        $p = $this->begin($flow,['token'=>$invite['token']]);
+        self::assertFalse($flow->exchange($p,$this->verifier)['canCreate']);
+    }
+
     public function testConcurrentBindingRollsBackRegistrationAndInvitation(): void
     {
         $invite = Database::inBook($this->db,'personal',fn()=>$this->budgets->invite(['profile'=>'Ира']),true,'me');

@@ -318,7 +318,9 @@ final readonly class BookArchive
             $confirm = hash_hmac('sha256',json_encode([$current,$version,$undo,$this->zone,$sourceZone,$digest],JSON_THROW_ON_ERROR),$session);
             // This new book ID can be used once. Its token cannot authorize replacement.
             $id = $new && is_string($p['confirm']) ? substr($p['confirm'],0,25) : 'b'.bin2hex(random_bytes(12));
-            $createConfirm = $undo ? null : $id.hash_hmac('sha256',json_encode(['new',$id,$current['book'],
+            $canCreate = !$undo && InstallationRights::canCreateBook($this->db);
+            Problem::check(!$new || $canCreate,InstallationRights::DENIED,403);
+            $createConfirm = !$canCreate ? null : $id.hash_hmac('sha256',json_encode(['new',$id,$current['book'],
                 $current['generation'],$current['viewer_timezone'],$this->zone,$sourceZone,$digest],JSON_THROW_ON_ERROR),$session);
             Problem::check(!$applied || (is_string($p['confirm']) && preg_match('/^b[a-f0-9]{24}$/D',$id)
                 && hash_equals($new ? $createConfirm : $confirm,$p['confirm'])),

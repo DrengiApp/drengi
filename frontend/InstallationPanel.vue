@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref} from 'vue'
-import {api,Failure,registration,type InstallationStats,type TelegramConfig} from './model'
+import {api,Failure,registration,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
 import Icon from './Icon.vue'
 import InstallationStatsView from './InstallationStats.vue'
+import UserRights from './UserRights.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import Reauthenticate from './Reauthenticate.vue'
 import TelegramSettings from './TelegramSettings.vue'
 
-const props=defineProps<{title:string;screen:'installation'|'registration'|'telegram';back:()=>void}>()
+const props=defineProps<{title:string;screen:'installation'|'registration'|'telegram'|'rights';back:()=>void}>()
 const emit=defineEmits<{close:[]}>()
 const stats=ref<InstallationStats>(),config=ref<TelegramConfig>()
+const rights=ref<InstallationRights>()
 const mode=ref<TelegramConfig['registration']>('invite'),saved=ref(false)
 async function save(){
   if(busy.value || !config.value)return
@@ -31,7 +33,7 @@ let until=0,timer=0
 const controller=new AbortController()
 function expire(){
   clearTimeout(timer)
-  stats.value=config.value=undefined
+  stats.value=config.value=rights.value=undefined
   busy.value=false
   reauth.value=true
 }
@@ -47,9 +49,10 @@ async function load(){
   error.value=''
   const start=Date.now()
   try{
-    const data=await api(props.screen==='installation'?'installationStats':'telegramSettings',{},controller.signal)
+    const data=await api(props.screen==='installation'?'installationStats':props.screen==='rights'?'installationRights':'telegramSettings',{},controller.signal)
     if(controller.signal.aborted)return
     if('bot' in data){config.value=data;mode.value=data.registration;saved.value=false}
+    else if('createBooks' in data)rights.value=data
     else stats.value=data
     // Measure the server's remaining time from request start. Opening a screen never restarts it.
     until=start+data.remainingMs
@@ -59,7 +62,7 @@ async function load(){
     else error.value=(e as Error).message
   }
 }
-function resume(){if(!document.hidden && (stats.value||config.value))tick()}
+function resume(){if(!document.hidden && (stats.value||config.value||rights.value))tick()}
 document.addEventListener('visibilitychange',resume)
 onUnmounted(()=>{
   controller.abort()
@@ -72,13 +75,14 @@ void load()
   <Reauthenticate v-if="reauth" app-only @verified="load" @cancel="back">
     Для управления установкой введи пароль и свежий код из приложения.
   </Reauthenticate>
-  <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'" :busy="busy" @close="emit('close')">
+  <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='rights'" :busy="busy" @close="emit('close')">
     <template v-if="error && !config">
       <Notice :error="error"/>
       <button class="soft" @click="load">Повторить</button>
     </template>
-    <template v-else-if="stats||config">
+    <template v-else-if="stats||config||rights">
       <InstallationStatsView v-if="stats" :stats="stats"/>
+      <UserRights v-else-if="rights" :initial="rights" v-model:busy="busy" @expired="expire" @reload="rights=undefined;load()"/>
       <form v-else-if="config && screen==='registration'" class="stack" method="post" @submit.prevent="save">
         <fieldset class="radio-options" aria-label="Режим регистрации" :disabled="busy">
           <label><input v-model="mode" type="radio" name="registration" value="invite">Только по приглашениям</label>
@@ -88,7 +92,7 @@ void load()
           </label>
           <label><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
         </fieldset>
-        <small>После регистрации можно создать свой бюджет. Для доступа к чужому бюджету всегда нужно приглашение.</small>
+        <small>Кто может создавать бюджеты и приглашать новых пользователей, выбираешь отдельно в «Правах пользователей». Для доступа к чужому бюджету нужно приглашение.</small>
         <small v-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
         <Notice :error="error"/>
         <small v-if="saved && mode===config.registration" role="status" class="mint">Режим регистрации сохранён</small>

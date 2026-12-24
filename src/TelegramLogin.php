@@ -69,7 +69,7 @@ final readonly class TelegramLogin
             'Восстановление недоступно. Нужны привязанный Telegram и приложение с кодами. Владельцу доступна только консоль.',403);
         if ($step==='login' && !$user) $step='choose';
         $invite = $row['invitation']===null ? null : $this->budgets->preview([],$row['invitation']);
-        $canCreate = $invite ? !$invite['returning_member'] : $row['registration']!=='invite';
+        $canCreate = $invite ? $invite['canRegister'] : $row['registration']!=='invite';
         Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?
             WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
             [$subject,$user['auth_version']??null,$row['digest']])===1,self::EXPIRED,410);

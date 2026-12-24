@@ -38,7 +38,7 @@ final class Accounts
     public function overview(): array
     {
         $user = $this->current([]);
-        $user['installationOwner'] = (bool)$this->db->fetchOne('SELECT 1 FROM installation_owner');
+        $user += $this->db->fetchAssociative('SELECT * FROM my_rights') ?: [];
         $books = $this->db->fetchAllAssociative("SELECT book,name,profile,admin,
             array_to_json(ARRAY(SELECT address FROM book_addresses a WHERE a.book=m.book ORDER BY slot DESC)) AS ids
             FROM my_books m

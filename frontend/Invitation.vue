@@ -5,10 +5,11 @@ import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import Icon from './Icon.vue'
 
-const p=defineProps<{target?:Person}>()
+const p=defineProps<{target?:Person;canInviteUser:boolean}>()
 const emit=defineEmits<{close:[];updated:[]}>()
 const hours=ref(1), profile=ref(''), busy=ref(false), error=ref(''), message=ref('')
 const link=ref(''), expires=ref(''), input=ref<HTMLInputElement>()
+const canRegister=ref<boolean>()
 const commands='CommandEvent' in window
 let clear=0
 onUnmounted(()=>clearTimeout(clear))
@@ -17,6 +18,7 @@ async function create(){
   busy.value=true;error.value=''
   try{
     const result=await api('invite',{target:p.target?.id,profile:profile.value,hours:hours.value})
+    canRegister.value=result.canRegister
     link.value=location.origin+'/#invite='+result.token
     expires.value=new Date(result.expires*1000).toLocaleString('ru')
     emit('updated')
@@ -37,6 +39,7 @@ async function copy(){
 </script>
 <template>
   <Modal :title="link?'Приглашение готово':'Пригласить участника'" :busy="busy" @close="emit('close')">
+    <p v-if="!(canRegister??canInviteUser) && !target?.linked" class="warn">Ссылка подойдёт только тем, у кого уже есть аккаунт на этой установке.</p>
     <template v-if="link">
       <p v-if="target||profile">Для профиля «{{target?.name||profile}}»</p>
       <div class="field">
