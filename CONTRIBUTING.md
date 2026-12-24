@@ -31,7 +31,7 @@ bin/drengi sandbox open
 | `bin/drengi test ui` | Полный набор предыдущих сценариев с проверкой интерфейса в Chrome на порту 43188 |
 | `node tests/server.cjs` | Установка, вход, обновление и восстановление копии в отдельной базе на локальном стенде с портом 43191 |
 
-Для браузерных тестов нужны Node 24 и Google Chrome. Для теста сервера нужен также OpenSSL. Установи Playwright отдельно в игнорируемую папку. В каждом новом терминале повторяй строку с `export`.
+Для браузерных тестов нужны Node 24 и Google Chrome. Для проверки выгруженных архивов в `test ui` нужен Python 3.9 или новее. Для теста сервера нужен также OpenSSL. Установи Playwright отдельно в игнорируемую папку. В каждом новом терминале повторяй строку с `export`.
 
 ```sh
 npm install --prefix .local/browser --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1

@@ -92,6 +92,18 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
   await click('Светлая тема')
   await width('.receipt-list')
   await openArchive()
+  const {execFileSync}=require('node:child_process')
+  const originals=field('Включить оригиналы чеков')
+  await originals.waitFor()
+  assert.ok(await originals.isChecked())
+  for(const include of [true,false]){
+    await originals.setChecked(include)
+    const saved=pg.waitForEvent('download')
+    await click('Скачать бюджет .drengi')
+    const file=await (await saved).path()
+    const report=execFileSync('python3',['tools/check_archive.py',file],{encoding:'utf8'})
+    assert.match(report,/receipts=1 receipt_rules=2 receipt_files=1/)
+  }
   await pg.locator('.archive summary').filter({hasText:'Оригиналы чеков'}).click()
   const zip=pg.waitForEvent('download')
   await pg.getByRole('button',{name:/Скачать ZIP · часть 1/}).click()

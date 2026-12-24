@@ -8,6 +8,8 @@ import zipfile
 
 
 TABLES = ('assets', 'icons', 'objects', 'manual_rates', 'rate_rules', 'entries', 'history', 'users', 'source')
+RECEIPTS = ('receipts', 'receipt_rules', 'receipt_files')
+EXTENSIONS = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf'}
 
 
 def require(condition):
@@ -26,19 +28,21 @@ def check(path, number):
             section = 'manifest'
             require(archive.getinfo('manifest.json').file_size <= 524288)
             meta = json.loads(archive.read('manifest.json'))
-            require(meta['format'] in ('drengi-book/2', 'drengi-book/3') and isinstance(meta['settings'], dict))
-            utc = meta['format'] == 'drengi-book/3'
+            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4') and isinstance(meta['settings'], dict))
+            utc = meta['format'] != 'drengi-book/2'
+            tables = TABLES + RECEIPTS if meta['format'] == 'drengi-book/4' else TABLES
             require(('timezone' in meta['settings']) != utc)
-            require(set(meta['files']) == set(TABLES))
-            expected = {'manifest.json', *(table + '.jsonl' for table in TABLES)}
+            require(set(meta['files']) == set(tables))
+            expected = {'manifest.json', *(table + '.jsonl' for table in tables)}
             meta['settings'].pop('fee_account', None)  # Obsolete budget default, ignored on import.
             result = {'settings': json.dumps(meta['settings'], sort_keys=True, allow_nan=False)}
             counts = []
             assets, icons, objects = set(), set(), {}
             authors, users, source = {}, set(), set()
             assignments = {}
+            receipts, attachments, rules = {}, set(), set()
             has_member = False
-            for section in TABLES:
+            for section in tables:
                 raw, content = hashlib.sha256(), hashlib.sha256()
                 count = 0
                 with archive.open(section + '.jsonl') as stream:
@@ -53,7 +57,7 @@ def check(path, number):
                         # Keep row order, ignoring JSON whitespace and the order of object keys.
                         content.update(json.dumps(row, sort_keys=True, allow_nan=False).encode() + b'\n')
                         count += 1
-                        if section in ('assets', 'icons', 'objects', 'users'):
+                        if section in ('assets', 'icons', 'objects', 'users', *RECEIPTS):
                             key = row['id']
                             require(isinstance(key, str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,160}', key))
                         if section == 'assets':
@@ -93,6 +97,25 @@ def check(path, number):
                             require(pair not in source and isinstance(row['fields'], dict))
                             require(all(v is None or type(v) in (str, int) for v in row['fields'].values()))
                             source.add(pair)
+                        elif section == 'receipts':
+                            require(key not in receipts and row['buyer'] in authors and isinstance(row['data']['items'], list))
+                            receipts[key] = {}
+                        elif section == 'receipt_rules':
+                            require(key not in rules and re.fullmatch(r'[0-9a-f]{64}', key))
+                            rules.add(key)
+                        elif section == 'receipt_files':
+                            pages = receipts[row['receipt']]
+                            page, size = row['page'], row['bytes']
+                            require(type(page) is int and 1 <= page <= 20 and page not in pages)
+                            require(type(size) is int and 1 <= size <= 16 * 1024**2 and key not in attachments)
+                            require(re.fullmatch(r'[0-9a-f]{64}', row['checksum']))
+                            pages[page] = size
+                            attachments.add(key)
+                            name = f"receipts/{key}.{EXTENSIONS[row['mime']]}"
+                            if row['path'] is not None:
+                                require(row['path'] == name and archive.getinfo(name).file_size == size)
+                                require(hashlib.sha256(archive.read(name)).hexdigest() == row['checksum'])
+                                expected.add(name)
                 if section == 'objects':
                     ref = meta['settings'].get('fee_category')
                     require(ref is None or isinstance(ref, str) and objects.get(ref) == 'category')
@@ -102,6 +125,9 @@ def check(path, number):
                     require(all(target in authors and target not in assignments for target in assignments.values()))
                 elif section == 'users':
                     require(has_member and users == authors.keys())
+                elif section == 'receipt_files':
+                    for pages in receipts.values():
+                        require(sum(pages.values()) <= 40 * 1024**2 and set(pages) == set(range(1, len(pages) + 1)))
                 spec = meta['files'][section]
                 require(type(spec['rows']) is int and count == spec['rows'] and raw.hexdigest() == spec['sha256'])
                 result[section] = content.digest()
@@ -123,7 +149,7 @@ if __name__ == '__main__':
     first = check(sys.argv[1], 1)
     if len(sys.argv) == 3:
         second = check(sys.argv[2], 2)
-        changed = [section for section in first if first[section] != second[section]]
+        changed = [section for section in first | second if first.get(section) != second.get(section)]
         if changed:
             print('Различия в разделах · ' + ', '.join(changed))
             sys.exit(1)
