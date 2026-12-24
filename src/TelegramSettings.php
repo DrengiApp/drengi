@@ -69,17 +69,20 @@ final readonly class TelegramSettings
         $box = $config===null ? null : $this->seal($config);
         $client = !isset($config['clientSecret']) ? null :
             $this->seal(['id'=>$config['bot']['id'],'secret'=>$config['clientSecret']]);
+        $bot = $client===null ? null : $config['bot'];
+        $chat = $bot && $config['chat'] ? $this->seal(['token'=>$config['token']]) : null;
         // Check the version and the session policy again after a potentially slow getMe.
-        $next = $this->db->fetchOne("UPDATE installation_telegram SET box=?,login_box=?,version=gen_random_uuid(),
+        $next = $this->db->fetchOne("UPDATE installation_telegram SET box=?,login_box=?,bot_id=?,chat_name=?,chat_box=?,version=gen_random_uuid(),
             registration=CASE WHEN ?::text IS NULL AND registration='telegram' THEN 'invite' ELSE registration END
-            WHERE version=? RETURNING version",[$box,$client,$client,$version]);
+            WHERE version=? RETURNING version",[$box,$client,$bot['id']??null,$chat ? $bot['username'] : null,$chat,$client,$version]);
         Problem::check(is_string($next),self::CHANGED,409);
         return $next;
     }
 
     public function handle(string $action, #[\SensitiveParameter] array $p): array
     {
-        $row = $this->db->fetchAssociative('SELECT version,box,registration,login_box IS NOT NULL AS enabled FROM installation_telegram');
+        $row = $this->db->fetchAssociative('SELECT version,box,registration,login_box IS NOT NULL AS enabled,
+            chat_box IS NOT NULL AS chatting FROM installation_telegram');
         Problem::check((bool)$row,'Подтверди доступ к управлению установкой.',403);
         $version = $row['version'];
         $config = $row['box']===null ? null : $this->read($row['box']);
@@ -118,8 +121,10 @@ final readonly class TelegramSettings
         }
         if ($action==='telegramRemove' || $action==='telegramSave') {
             $row['enabled'] = isset($config['clientSecret']);
+            $row['chatting'] = $row['enabled'] && $config['chat'];
             if (!$row['enabled'] && $row['registration']==='telegram') $row['registration']='invite';
         }
-        return ['registration'=>$row['registration'],'enabled'=>$row['enabled'],'version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
+        return ['registration'=>$row['registration'],'enabled'=>$row['enabled'],'chatting'=>$row['chatting'],
+            'version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
     }
 }

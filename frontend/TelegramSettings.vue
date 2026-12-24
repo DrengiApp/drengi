@@ -12,7 +12,7 @@ const step=ref<'token'|'options'|'summary'|'remove'>(saved.value.bot?'summary':'
 const token=ref(''),secret=ref(''),error=ref(''),message=ref('')
 const copyState=ref<'copied'|'manual'>(),address=ref<HTMLElement>()
 const bot=ref<TelegramBot|null>(saved.value.bot)
-const login=ref(false),chat=ref(true)
+const login=ref(false),chat=ref(false)
 const keepSecret=computed(()=>saved.value.login && saved.value.bot?.id===bot.value?.id)
 const id=useId(), heading=ref<HTMLElement>()
 const redirectUri=new URL('/auth/telegram',location.origin)
@@ -52,7 +52,7 @@ async function submit(){
     if(step.value==='remove'){
       saved.value=await api('telegramRemove',{version})
       bot.value=null
-      login.value=false;chat.value=true
+      login.value=false;chat.value=false
       show('token','Настройки Telegram удалены')
     }else if(step.value==='options'){
       saved.value=await api('telegramSave',{version,botId:bot.value!.id,token:token.value||undefined,
@@ -106,17 +106,20 @@ async function submit(){
       </div>
       <template v-if="step==='summary'">
         <small v-if="saved.login && !saved.enabled" class="warn">Для включения входа после обновления открой «Изменить настройки» и сохрани их заново.</small>
+        <small v-if="saved.login && saved.chat && !saved.chatting" class="warn">Для запуска чата после обновления открой «Изменить настройки» и сохрани их заново.</small>
         <div class="between"><span>Токен бота</span><strong class="mint">Сохранён</strong></div>
         <div class="between"><span>Client Secret</span><strong :class="{mint:saved.login}">{{saved.login?'Сохранён':'Не задан'}}</strong></div>
-        <div class="between"><span>Назначение</span><strong>{{saved.login?(saved.chat?'Вход и чат':'Вход'):'Чат'}}</strong></div>
+        <div class="between"><span>Назначение</span><strong>{{saved.chatting?'Вход и чат':saved.login?'Вход':'Чат без входа недоступен'}}</strong></div>
       </template>
       <template v-else>
         <p v-if="saved.bot && saved.bot.id!==bot.id" class="warn">После сохранения этот бот заменит @{{saved.bot.username}}. Старые секреты будут удалены.</p>
         <fieldset :disabled="busy">
           <legend>Для чего нужен бот <small v-if="token">2 из 2</small></legend>
-          <label class="inline"><input name="chat" type="checkbox" v-model="chat" @change="error=''">Работа с бюджетами в личном чате</label>
           <label class="inline"><input name="login" type="checkbox" v-model="login" @change="secret=error='';copyState=undefined">Вход через Telegram</label>
+          <label class="inline"><input name="chat" type="checkbox" v-model="chat" @change="error=''">Работа с бюджетами в личном чате</label>
         </fieldset>
+        <small v-if="chat && !login">Чтобы бот отвечал в личном чате, включи вход через того же бота.</small>
+        <small v-if="saved.chatting && (!login || !chat || saved.bot?.id!==bot.id)" class="warn">Доступ участников через чат будет отозван во всех бюджетах.</small>
         <small v-if="saved.enabled && (!login || saved.bot?.id!==bot.id)" class="warn">Проверь, что у участников сохранены логины и пароли. Текущие попытки входа прервутся. Привязки останутся.</small>
         <template v-if="login">
           <p>В <a class="mint" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> выбери этого бота и открой <strong lang="en">Login Widget</strong>.
@@ -144,7 +147,7 @@ async function submit(){
         <small v-else-if="keepSecret" class="negative">При сохранении Client Secret будет удалён.</small>
       </template>
     </template>
-    <small v-if="step!=='remove'">Проверка токена подтверждает только данные бота. Команды в чате пока недоступны.</small>
+    <small v-if="step==='options' && chat && login">Для чата нужен отдельный бот этой установки без вебхука и других получателей сообщений. Каждый участник разрешает доступ в «Я в бюджете → Предпочтения».</small>
     <small class="mint" role="status">{{message}}</small>
     <Notice :error="error"/>
     <button v-if="step==='remove'" type="button" class="soft" :disabled="busy" @click="show('summary')">Отмена</button>

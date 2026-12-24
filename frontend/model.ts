@@ -46,7 +46,8 @@ export type InstallationStats = {users:number;protectedUsers:number;services:num
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
 export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
-export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;enabled:boolean;registration:Registration}
+export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration}
+export type TelegramAccess = {version:string;username:string;linked:boolean;enabled:boolean;zone:string|null}
 export const telegramLogin=ref(false)
 export const registration=ref<Registration>('invite')
 type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;ids:string[]}[];setup?:boolean;zones?:string[]}
@@ -359,6 +360,7 @@ type Answers = {
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
   telegramSettings:TelegramConfig&{remainingMs:number}; telegramCheck:{bot:TelegramBot}; telegramSave:TelegramConfig; telegramRemove:TelegramConfig
+  telegramAccess:{chat:TelegramAccess|null}; saveTelegramAccess:{chat:TelegramAccess}
   otpSetup:{qr:string;secret:string;uri:string}; otpDisable:Overview; resetMemberOtp:{ok:boolean}
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo

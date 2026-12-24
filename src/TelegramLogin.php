@@ -42,7 +42,7 @@ final readonly class TelegramLogin
     {
         $state = $p['state']??null;
         Problem::check(is_string($state) && preg_match('/^[a-f0-9]{64}$/D',$state) && strlen($verifier)===64,self::EXPIRED,410);
-        $row = $this->db->fetchAssociative("SELECT a.*,o.registration FROM telegram_attempts a
+        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id FROM telegram_attempts a
             JOIN login_options o USING(version) WHERE a.digest=? AND a.version=? AND a.expires>clock_timestamp()
             AND (a.session_digest IS NULL OR a.session_digest=current_setting('drengi.session'))".
             ($lock?' FOR UPDATE OF a':''),[hash('sha256',$state.$verifier),$this->version]);
@@ -70,9 +70,9 @@ final readonly class TelegramLogin
         if ($step==='login' && !$user) $step='choose';
         $invite = $row['invitation']===null ? null : $this->budgets->preview([],$row['invitation']);
         $canCreate = $invite ? $invite['canRegister'] : $row['registration']!=='invite';
-        Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?
+        Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?,chat_id=?
             WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
-            [$subject,$user['auth_version']??null,$row['digest']])===1,self::EXPIRED,410);
+            [$subject,$user['auth_version']??null,$identity['chatId'],$row['digest']])===1,self::EXPIRED,410);
         $local = $step==='link' ? $this->accounts->current($p) : null;
         return compact('step','invite','canCreate')+['name'=>$identity['name'],'login'=>$local['login']??null,
             'otp'=>$local['otp']??$user['otp']??false];
@@ -133,6 +133,15 @@ final readonly class TelegramLogin
                     }
                     $out['book'] = $book;
                 }
+            }
+            // A link from an existing session, a recovery or an unfinished second factor is not a login.
+            if ($row['intent']==='login' && $row['bot_id'] && $row['chat_id']) {
+                $id = $this->accounts->current([])['id'];
+                $this->db->executeStatement('DELETE FROM telegram_links WHERE user_id=? AND (bot_id<>? OR chat_id<>?)',
+                    [$id,$row['bot_id'],$row['chat_id']]);
+                $this->db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id)
+                    SELECT ?,bot_id,? FROM login_options WHERE version=? AND bot_id=? ON CONFLICT DO NOTHING',
+                    [$id,$row['chat_id'],$this->version,$row['bot_id']]);
             }
             $this->db->executeStatement('DELETE FROM telegram_attempts WHERE digest=?',[$row['digest']]);
             return $out+['ok'=>true];

@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey'];
+        'preferences','saveTelegramAccess','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -342,6 +342,8 @@ final class Api
             'profile' => $budgets->profile($p,$viewer),
             'assignAuthor' => $budgets->assignAuthor($p,$viewer),
             'preferences' => $budgets->preferences($p),
+            'telegramAccess','saveTelegramAccess' => ['chat'=>(new TelegramAccess($db))->settings(
+                $accounts,$viewer,$p,$action==='saveTelegramAccess')],
             'invite' => $budgets->invite($p),
             'revoke' => $budgets->revoke($p),
             'access' => $budgets->access($p,$viewer),

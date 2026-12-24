@@ -86,6 +86,8 @@ final readonly class TelegramOidc
             $name = trim(mb_substr(preg_replace('/[\p{Cc}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u','',$label),0,80));
             if ($name!=='') break;
         }
-        return ['sub'=>$claims->sub,'name'=>$name];
+        $id = $claims->id??null;
+        $chat = (is_int($id) || is_string($id)) && preg_match('/^[1-9]\d{0,15}$/D',(string)$id) && $id<=4503599627370495;
+        return ['sub'=>$claims->sub,'name'=>$name,'chatId'=>$chat ? (int)$id : null];
     }
 }

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts,Budgets,Database,Problem,TelegramLogin,TelegramSettings};
+use Drengi\{Accounts,Budgets,Database,Problem,TelegramAccess,TelegramLogin,TelegramSettings};
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__.'/TelegramFixture.php';
@@ -114,6 +114,7 @@ final class TelegramLoginTest extends TestCase
         self::assertSame([],$overview['books']);
         self::assertFalse($user['installationOwner']);
         self::assertTrue($user['telegram']);
+        self::assertSame(9876543210,$this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertSame($user['login'],$result['backup']['login']);
         $this->refused(410,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
         $other = new Accounts($this->db,'other');
@@ -152,6 +153,7 @@ final class TelegramLoginTest extends TestCase
         $this->refused(403,fn()=>$flow->complete($link,$this->verifier));
         $flow->complete($link+['currentPassword'=>$password],$this->verifier);
         self::assertTrue($this->accounts->current([])['telegram']);
+        self::assertFalse($this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertFalse($this->db->fetchOne("SELECT 1 FROM sessions WHERE digest IN ('first','second')"));
         $this->refused(403,fn()=>$this->accounts->setTelegram(null,['identity'=>$identity]));
         $this->accounts->setTelegram(null,['identity'=>$identity,'currentPassword'=>$password]);
@@ -164,6 +166,7 @@ final class TelegramLoginTest extends TestCase
         $this->refused(401,fn()=>$flow->complete($connect+['password'=>'wrong'],$this->verifier));
         $flow->complete($connect+['password'=>$password],$this->verifier);
         self::assertSame($identity,$this->accounts->current([])['id']);
+        self::assertSame(9876543210,$this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertTrue($this->accounts->current([])['telegram']);
     }
 
@@ -188,6 +191,38 @@ final class TelegramLoginTest extends TestCase
             self::assertNull($this->accounts->current([],true));
         }
         self::assertSame(0,$this->db->fetchOne("SELECT otp_failures FROM app_users WHERE login='fixture'"));
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_links'));
+    }
+
+    public function testChatConsentBelongsToVerifiedAccountAndOneMembership(): void
+    {
+        $db = $this->db;
+        $saved = $this->settings->handle('telegramSave',['version'=>$this->version,'botId'=>'100','login'=>true,'chat'=>true]);
+        $password = bin2hex(random_bytes(16));
+        Accounts::resetPassword($db,'fixture',$password);
+        $flow = $this->flow();
+        $p = $this->begin($flow);
+        $flow->exchange($p,$this->verifier);
+        $flow->complete($p+['choice'=>'connect','login'=>'fixture','password'=>$password],$this->verifier);
+        $identity = $this->accounts->current([])['id'];
+        $data = ['identity'=>$identity,'version'=>$saved['version'],'zone'=>'Europe/Podgorica','enabled'=>true];
+        $access = new TelegramAccess($db);
+        $settings = fn(string $book, ?array $input=null)=>Database::inBook($db,$book,
+            fn()=>$access->settings($this->accounts,$this->budgets->viewer([]),$input??[],$input!==null),true);
+        self::assertFalse($settings('personal')['enabled']);
+        $this->refused(403,fn()=>$settings('personal',$data));
+        $this->accounts->reauthenticate(['identity'=>$identity,'currentPassword'=>$password,'passwordOnly'=>true]);
+        $this->refused(409,fn()=>$settings('personal',['version'=>'old']+$data));
+        self::assertTrue($settings('personal',$data)['enabled']);
+        self::assertFalse($settings('other')['enabled']);
+        self::assertTrue($settings('personal')['enabled']);
+        $this->refused(422,fn()=>$this->budgets->preferences(['values'=>['telegram'=>true]]));
+        self::assertFalse($settings('personal',['enabled'=>false]+$data)['enabled']);
+        self::assertTrue($settings('personal',$data)['enabled']);
+        $this->accounts->setTelegram(null,['identity'=>$identity,'currentPassword'=>$password]);
+        self::assertFalse($settings('personal')['linked']);
+        self::assertFalse($settings('personal')['enabled']);
+        $this->refused(409,fn()=>$settings('personal',$data));
     }
 
     public function testPendingLoginCannotFollowChangedCredentialsOrBinding(): void

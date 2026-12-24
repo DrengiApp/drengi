@@ -15,6 +15,7 @@ import People from './People.vue'
 import Picker from './Picker.vue'
 import Sessions from './Sessions.vue'
 import TelegramAccount from './TelegramAccount.vue'
+import TelegramAccess from './TelegramAccess.vue'
 import TwoFactor from './TwoFactor.vue'
 
 const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'}>()
@@ -103,7 +104,7 @@ async function save(){
           <Icon v-else name="person"/><span>Мой профиль</span><small>{{state.viewer.name}}</small><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="titles.preferences" aria-describedby="preferences-hint" :autofocus="last==='preferences'" @click="screen='preferences'">
-          <Icon name="filter"/><span>Предпочтения<small id="preferences-hint">Часовой пояс, ввод и остатки</small></span><Icon name="next" :size="16"/>
+          <Icon name="filter"/><span>Предпочтения<small id="preferences-hint">Часовой пояс, ввод и остатки{{telegramLogin?', Telegram':''}}</small></span><Icon name="next" :size="16"/>
         </button>
         <button :autofocus="last==='keys'" @click="screen='keys'">
           <Icon name="key"/><span>API-ключи</span><Icon name="next" :size="16"/>
@@ -165,6 +166,7 @@ async function save(){
         <span>Валюта отчётов</span>
         <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
       </div>
+      <TelegramAccess v-if="telegramLogin" v-model:busy="busy"/>
       <h3>Интерфейс</h3>
       <label class="inline"><input type="checkbox" v-model="prefs.month" @change="prefs.monthFolded=false">Сводка за месяц в боковом меню</label>
       <label class="inline"><input type="checkbox" v-model="prefs.masked">Скрывать суммы</label>
