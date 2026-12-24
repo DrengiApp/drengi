@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,ref,shallowRef,useId} from 'vue'
+import {computed,nextTick,onMounted,ref,shallowRef,useId} from 'vue'
 import {api,Failure,iso,locked,replaced,saveDownload,state,timezones,zone,type ArchivePreview} from './model'
 import Picker from './Picker.vue'
 import Icon from './Icon.vue'
@@ -20,6 +20,39 @@ const destination=ref<'new'|'replace'>('new'), name=ref(''), bookId=ref(''), pro
 const selfAuthor=ref(''), idError=ref('')
 const authors=computed(()=>preview.value?.authors.filter(a=>destination.value==='new'||a.canReplace)??[])
 const confirmed=ref(false), converted=ref(false), pending=ref(''), error=ref('')
+const media=shallowRef<Awaited<ReturnType<typeof api<'receiptBatches'>>>>()
+const originals=ref(true), restored=ref<number>()
+async function batches(){
+  try{
+    media.value=await api('receiptBatches')
+    originals.value=media.value.fits
+  }catch(e){error.value=(e as Error).message}
+}
+onMounted(()=>{if(state.value?.viewer.admin)batches()})
+async function receiptFiles(token:string, input?:HTMLInputElement){
+  if(pending.value)return
+  const files=Array.from(input?.files||[])
+  if(!token&&!files.length)return
+  pending.value=token?'Собираю архив чеков…':'Проверяю оригиналы…'
+  restored.value=undefined;error.value=''
+  try{
+    if(token)saveDownload(await api('exportReceiptFiles',{token}))
+    else {
+      restored.value=0
+      for(const file of files){
+        const body=new FormData()
+        body.set('file',file)
+        const result=await api('restoreReceiptFiles',body)
+        restored.value+=result.added
+      }
+    }
+  }catch(e){error.value=(e as Error).message}
+  finally{
+    if(input)input.value=''
+    if(!token||error.value)await batches()
+    pending.value=''
+  }
+}
 const rows={name:'Название',operations:'Операции',entries:'Проводки',openings:'Начальные остатки',
   accounts:'Счета',assets:'Валюты',users:'Профили',icons:'Значки',linkedIcons:'Привязки значков',
   history:'Записи истории',from:'Первая дата',to:'Последняя дата'}
@@ -37,7 +70,7 @@ async function download(file?:File,transactions=false){
   try{
     const body=new FormData()
     if(file){body.set('file',file);body.set('sourceZone',sourceZone.value)}
-    const result=file?await api('convert',body):await api('export',{transactions})
+    const result=file?await api('convert',body):await api('export',{transactions,originals:originals.value})
     if(locked.value||replaced.value)return
     saveDownload(result)
     converted.value=!!file
@@ -129,11 +162,28 @@ async function transfer(file:File|null,review?:ArchivePreview){
           <button type="button" class="soft" :disabled="!!pending" @click="download()">
             <Icon name="download"/>Скачать бюджет .drengi
           </button>
-          <small>Один файл с операциями, историей, участниками, справочниками и значками. Файл не зашифрован и может содержать чувствительную информацию.</small>
+          <small>Операции, история, участники, справочники, значки, чеки и правила. Файлы не зашифрованы и могут содержать чувствительную информацию.</small>
+          <label v-if="media?.fits && media.batches.length" class="inline" :for="id+'-photos'">
+            <input :id="id+'-photos'" type="checkbox" v-model="originals" name="photos" :disabled="!!pending">Включить оригиналы чеков
+          </label>
+          <p v-if="!originals" class="warn">В файл бюджета войдут описания чеков. Скачай все части архива оригиналов отдельно.</p>
+          <p v-if="media?.missing" class="warn">Отсутствуют оригиналы ({{media.missing}}). Их можно восстановить из ZIP.</p>
           <button type="button" class="link" :disabled="!!pending" @click="download(undefined,true)">
             <Icon name="download" :size="16"/>Скачать только операции .drengi
           </button>
         </div>
+        <details v-if="media && (media.batches.length||media.missing)">
+          <summary>Оригиналы чеков</summary>
+          <div class="field">
+            <button type="button" class="link" v-for="(batch,i) in media.batches" :key="batch.id" :disabled="!!pending"
+              @click="receiptFiles(batch.id)"><Icon name="download" :size="16"/>Скачать ZIP · часть {{i+1}} из {{media.batches.length}} · {{(batch.bytes/1048576).toLocaleString('ru',{maximumFractionDigits:2})}} МиБ</button>
+            <small>Скачанные файлы останутся в бюджете. После переноса бюджета можно восстановить недостающие оригиналы из одного или нескольких ZIP.</small>
+            <label :for="id+'-restore'">Восстановить оригиналы из ZIP</label>
+            <input :id="id+'-restore'" name="originals" type="file" accept=".zip,application/zip" multiple :disabled="!!pending"
+              @change="receiptFiles('', $event.target as HTMLInputElement)">
+            <small v-if="restored!==undefined" role="status">Восстановлено файлов — {{restored}}.</small>
+          </div>
+        </details>
         <h3>Бюджет целиком</h3>
         <div class="field">
           <label :for="id">Файл .drengi или ZIP</label>

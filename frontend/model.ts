@@ -398,6 +398,8 @@ export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:b
 export type ActiveSession = {id:string;created:number;expires:number;current:boolean}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
+  receiptBatches:{batches:{id:string;count:number;bytes:number}[];fits:boolean;missing:number}
+  exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
@@ -464,7 +466,7 @@ sync.onmessage=({data})=>{
     else changes.value++
   }
 }
-type Answer<K extends keyof Answers> = K extends 'import'|'export'|'exportTable'|'convert'|'append' ? Answers[K] : Answers[K]&Reply
+type Answer<K extends keyof Answers> = K extends 'import'|'export'|'exportTable'|'convert'|'append'|'receiptFile'|'exportReceiptFiles' ? Answers[K] : Answers[K]&Reply
 export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
   if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
   const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
@@ -479,7 +481,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData
   if(data instanceof FormData){
-    if(!context || !['import','convert','append'].includes(action)) throw new Failure('Открой бюджет заново.')
+    if(!context || !['import','convert','append','uploadReceipt','restoreReceiptFiles'].includes(action)) throw new Failure('Открой бюджет заново.')
     body=data
     body.set('book',book)
     body.set('zone',zone.value)
@@ -504,9 +506,9 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
       throw new Failure(write?'Связь прервалась. Повтори без изменений или проверь журнал.':'Нет связи с сервером.')
     }
   }
-  const download=action==='export'||action==='convert'||action==='exportTable'
+  const download=action==='export'||action==='convert'||action==='exportTable'||action==='receiptFile'||action==='exportReceiptFiles'
   const mime=res.headers.get('Content-Type')?.split(';')[0]||''
-  const binary=download && res.ok && (action==='exportTable'?
+  const binary=download && res.ok && (action==='receiptFile'?['image/jpeg','image/webp','image/png','application/pdf'].includes(mime):action==='exportTable'?
     ['text/csv','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.oasis.opendocument.spreadsheet'].includes(mime):
     mime==='application/zip')
   const answer=await (binary?res.blob():res.json()).catch(()=>null)
@@ -517,7 +519,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   if(res.status===409 && answer?.replaced===true) replaced.value=true
   if(!res.ok || !answer || (download&&!binary)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
   if(binary){
-    const name=res.headers.get('Content-Disposition')?.match(/^attachment; filename="(Drengi-[a-z0-9_-]+\.(?:csv|xlsx|ods|drengi))"$/)?.[1]
+    const name=res.headers.get('Content-Disposition')?.match(/^attachment; filename="(Drengi-[a-z0-9_-]+\.(?:csv|xlsx|ods|drengi|zip)|receipt-[a-f0-9-]{36}\.(?:jpg|png|webp|pdf))"$/)?.[1]
     if(!name)throw new Failure('Не удалось получить имя файла. Повтори экспорт.')
     return new File([answer],name,{type:answer.type}) as Answer<K>
   }

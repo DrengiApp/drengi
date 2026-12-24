@@ -335,7 +335,10 @@ final class Api
             $archive = new BookArchive($db,$zone);
             if ($action==='export') {
                 $operations = ($p['transactions']??false)===true;
-                $data = $archive->export($operations);
+                $originals = ($p['originals']??true)===true;
+                Problem::check($operations || !$originals || (new ReceiptFiles($db))->fits(),
+                    'Оригиналы не помещаются в один файл. Скачай бюджет и части архива чеков отдельно.',409);
+                $data = $archive->export($operations,$originals);
                 $suffix = $operations ? '-operations' : '';
             } else {
                 $secret = $this->confirmationKey($request,'archive');
@@ -377,7 +380,8 @@ final class Api
             'receipt' => $receipts->show($p['id']??''),
             'addReceipt' => $receipts->add($p),
             'uploadReceipt' => $receipts->add($p,$request->files->all('pages')),
-            'receiptBatches' => ['batches'=>array_values($media->batches()),'fits'=>$media->fits()],
+            'receiptBatches' => ['batches'=>array_values($media->batches()),'fits'=>$media->fits(),
+                'missing'=>$db->fetchOne('SELECT count(*) FROM receipt_files WHERE NOT previous AND payload IS NULL')],
             'restoreReceiptFiles' => $media->restore($request->files->get('file')),
             'changeReceipt' => $receipts->change($p),
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
