@@ -180,18 +180,21 @@ class BookData
             WHERE book=current_setting('drengi.book') AND (kind='opening' OR wall<?) GROUP BY account,asset",[$stop]);
     }
 
-    public function check(bool $native, ?string $fee, bool $legacy=false, bool $partial=false): int
+    public function check(bool $native, ?string $fee, bool $legacy=false, bool $partial=false, bool $undo=false): int
     {
         if (!$native) $this->add('objects',['id'=>'me','kind'=>'author','name'=>'Вы · Дреньги','position'=>1]);
         $this->flush();
         $db = $this->db;
         $names=TagNotes::names($db);
-        $tagKeys=[];
-        foreach ($names as $name) {
-            $key=TagNotes::key($name);
-            Problem::check(TagNotes::valid($name),'Проверь названия тегов. Допускается до 64 знаков без квадратных скобок и переносов строк.');
-            Problem::check(!isset($tagKeys[$key]),'В архиве несколько тегов с именем «'.$name.'». Задай разные названия.');
-            $tagKeys[$key]=true;
+        // The server's previous copy may predate the naming rules for mentions.
+        if (!$undo) {
+            $tagKeys=[];
+            foreach ($names as $name) {
+                $key=TagNotes::key($name);
+                Problem::check(TagNotes::valid($name),'Проверь названия тегов. Допускается до 64 знаков без квадратных скобок и переносов строк.');
+                Problem::check(!isset($tagKeys[$key]),'В архиве несколько тегов с именем «'.$name.'». Задай разные названия.');
+                $tagKeys[$key]=true;
+            }
         }
         $notes=new TagNotes($names);
         foreach ($db->iterateAssociative('SELECT note,mentions,array_to_json(tags) AS tags FROM entries WHERE mentions IS NOT NULL') as $row) {

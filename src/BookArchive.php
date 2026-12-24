@@ -324,7 +324,7 @@ final readonly class BookArchive
                 fclose($stream);
             }
         }
-        $controls = $data->check($native,$settings['fee_category']??null,$legacy,$partial);
+        $controls = $data->check($native,$settings['fee_category']??null,$legacy,$partial,$undo);
         if (!$operations && $data->notes?->warning) $warnings[]=$data->notes->warning;
         if (array_key_exists('exception_tags',$settings)) CatalogTree::exceptionTags($this->db,$settings['exception_tags']);
         return [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$meta['origin']??null];

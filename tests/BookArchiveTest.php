@@ -79,6 +79,22 @@ final class BookArchiveTest extends TestCase
         self::assertSame('Поездка',$read->history(compact('op'))['changes'][0]['result'][0]->tagNames->t1);
     }
 
+    public function testOnlyUndoCanRestoreDuplicateTagNamesFromBeforeMentions(): void
+    {
+        file_put_contents($this->path,$this->archive->export());
+        $this->db->executeStatement("UPDATE objects SET name='Поездка' WHERE id='t2'");
+        $before=$this->snapshot();
+        $this->load($this->load()['confirm']);
+        self::assertSame('Зимняя поездка',$this->db->fetchOne("SELECT name FROM objects WHERE id='t2'"));
+        $this->load($this->load(undo:true)['confirm'],true);
+        self::assertSame($before,$this->snapshot());
+
+        file_put_contents($this->path,$this->archive->export());
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('несколько тегов с именем');
+        $this->load();
+    }
+
     public function testNewMentionRequiresCatalogCreateRight(): void
     {
         $keys=new ApiKeys($this->db);
