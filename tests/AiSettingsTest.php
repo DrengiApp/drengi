@@ -71,19 +71,19 @@ final class AiSettingsTest extends TestCase
         $global = $s->manage(true,true,['own'=>true,'telegram'=>true,'token'=>$token]+$s->manage(true,false));
         $bot = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),static fn()=>
             ['id'=>100,'is_bot'=>true,'username'=>'TestBot','first_name'=>'Demo']);
-        $saved = $bot->handle('telegramSave',['version'=>$bot->handle('telegramSettings',[])['version'],
+        $bot->handle('telegramSave',['version'=>$bot->handle('telegramSettings',[])['version'],
             'token'=>'100:'.bin2hex(random_bytes(24)),'botId'=>'100','chat'=>true,'login'=>true,'clientSecret'=>bin2hex(random_bytes(24))]);
         $identity = $this->owner->current([])['id'];
         $db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id) VALUES (?,100,1234)',[$identity]);
-        Database::inBook($db,'personal',function ($db) use ($s,$token,$global,$identity,$saved) {
+        Database::inBook($db,'personal',function ($db) use ($s,$token,$global,$identity) {
             $viewer = (new Budgets($db))->viewer([]);
             $access = new TelegramAccess($db);
-            $preferences = ['identity'=>$identity,'version'=>$saved['version'],'enabled'=>true];
+            $preferences = ['identity'=>$identity,'version'=>$access->settings($this->owner,$viewer,[],false)['version'],'enabled'=>true];
             $basic = $access->settings($this->owner,$viewer,$preferences,true);
             self::assertFalse($basic['ai']);
             $db->fetchOne("SELECT set_config('drengi.bot','100',true),set_config('drengi.chat','1234',true)");
             self::assertNull($s->telegram());
-            $access->settings($this->owner,$viewer,['provider'=>$basic['provider']]+$preferences,true);
+            $access->settings($this->owner,$viewer,['provider'=>$basic['provider'],'version'=>$basic['version']]+$preferences,true);
             [$client] = $s->telegram(static function ($url,$key) use ($token) {
                 self::assertSame(AiClient::DEFAULTS['base'].'/audio/transcriptions',$url);
                 self::assertTrue(hash_equals($token,$key));

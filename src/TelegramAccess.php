@@ -14,6 +14,7 @@ final readonly class TelegramAccess
     {
         $current = $this->db->fetchAssociative(<<<'SQL'
             SELECT o.version,o.chat_name AS username,l.user_id IS NOT NULL AS linked,a.permission IS NOT NULL AS enabled,a.zone,
+                concat_ws('/',o.version,l.linked_at,a.enabled_at,a.permission) AS revision,
                 CASE WHEN t.blocked THEN 'blocked' WHEN t.last_message IS NOT NULL THEN 'started' END AS contact,
                 c.provider,c.base,c.telegram AS available,coalesce(a.permission IS NOT NULL AND a.ai_version=c.provider,false) AS ai
             FROM login_options o LEFT JOIN telegram_links l ON l.bot_id=o.bot_id
@@ -23,6 +24,11 @@ final readonly class TelegramAccess
             LEFT JOIN effective_ai c ON c.telegram OR a.ai_version=c.provider
             WHERE o.chat_name IS NOT NULL
             SQL);
+        if ($current) {
+            $botVersion = $current['version'];
+            $current['version'] = hash('sha256',$current['revision']);
+            unset($current['revision']);
+        }
         if (!$save) return $current ?: null;
         Problem::check(isset($p['identity']) && is_bool($p['enabled']??null));
         Problem::check($current && $current['linked'] && ($p['version']??null)===$current['version'],
@@ -37,7 +43,6 @@ final readonly class TelegramAccess
             $zone = $viewer['timezone'];
             if (!$zone || $zone==='device') $zone = $p['zone']??'UTC';
             Clock::zone($zone);
-            $current['zone'] = $zone;
             $changed = $this->db->executeStatement(<<<'SQL'
                 INSERT INTO telegram_access(user_id,book,member,zone,ai_version)
                     SELECT l.user_id,current_setting('drengi.book'),current_setting('drengi.member'),?,?
@@ -45,15 +50,13 @@ final readonly class TelegramAccess
                     WHERE l.user_id=? AND o.version=? AND o.chat_name IS NOT NULL
                 ON CONFLICT(book,member) DO UPDATE SET permission=gen_random_uuid(),zone=excluded.zone,
                     ai_version=excluded.ai_version,enabled_at=now()
-                SQL,[$zone,$provider,$p['identity'],$current['version']]);
+                SQL,[$zone,$provider,$p['identity'],$botVersion]);
         } else {
             $changed = $this->db->executeStatement("UPDATE telegram_access SET permission=NULL,ai_version=NULL
                 WHERE user_id=? AND book=current_setting('drengi.book') AND member=current_setting('drengi.member')",
                 [$p['identity']]);
         }
         Problem::check($changed===1,'Не удалось изменить доступ. Проверь привязку Telegram.',409);
-        $current['enabled'] = $enable;
-        $current['ai'] = $provider!==null;
-        return $current;
+        return $this->settings($accounts,$viewer,[],false);
     }
 }

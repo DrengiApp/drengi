@@ -227,7 +227,7 @@ final class TelegramLoginTest extends TestCase
     public function testChatConsentBelongsToVerifiedAccountAndOneMembership(): void
     {
         $db = $this->db;
-        $saved = $this->settings->handle('telegramSave',['version'=>$this->version,'botId'=>'100','login'=>true,'chat'=>true]);
+        $this->settings->handle('telegramSave',['version'=>$this->version,'botId'=>'100','login'=>true,'chat'=>true]);
         $password = bin2hex(random_bytes(16));
         Accounts::resetPassword($db,'fixture',$password);
         $flow = $this->flow();
@@ -235,20 +235,26 @@ final class TelegramLoginTest extends TestCase
         $flow->exchange($p,$this->verifier);
         $flow->complete($p+['choice'=>'connect','login'=>'fixture','password'=>$password],$this->verifier);
         $identity = $this->accounts->current([])['id'];
-        $data = ['identity'=>$identity,'version'=>$saved['version'],'zone'=>'Europe/Podgorica','enabled'=>true];
         $access = new TelegramAccess($db);
         $settings = fn(string $book, ?array $input=null)=>Database::inBook($db,$book,
             fn()=>$access->settings($this->accounts,$this->budgets->viewer([]),$input??[],$input!==null),true);
-        self::assertFalse($settings('personal')['enabled']);
+        $initial = $settings('personal');
+        self::assertFalse($initial['enabled']);
+        $data = ['identity'=>$identity,'version'=>$initial['version'],'zone'=>'Europe/Podgorica','enabled'=>true];
         $this->refused(403,fn()=>$settings('personal',$data));
         $this->accounts->reauthenticate(['identity'=>$identity,'currentPassword'=>$password,'passwordOnly'=>true]);
         $this->refused(409,fn()=>$settings('personal',['version'=>'old']+$data));
-        self::assertTrue($settings('personal',$data)['enabled']);
+        $granted = $settings('personal',$data);
+        self::assertTrue($granted['enabled']);
         self::assertFalse($settings('other')['enabled']);
         self::assertTrue($settings('personal')['enabled']);
         $this->refused(422,fn()=>$this->budgets->preferences(['values'=>['telegram'=>true]]));
-        self::assertFalse($settings('personal',['enabled'=>false]+$data)['enabled']);
-        self::assertTrue($settings('personal',$data)['enabled']);
+        $revoked = $settings('personal',['enabled'=>false,'version'=>$granted['version']]+$data);
+        self::assertFalse($revoked['enabled']);
+        $this->refused(409,fn()=>$settings('personal',['version'=>$granted['version']]+$data));
+        $this->refused(409,fn()=>$settings('personal',$data));
+        self::assertFalse($settings('personal')['enabled']);
+        self::assertTrue($settings('personal',['version'=>$revoked['version']]+$data)['enabled']);
         $this->accounts->setTelegram(null,['identity'=>$identity,'currentPassword'=>$password]);
         self::assertFalse($settings('personal')['linked']);
         self::assertFalse($settings('personal')['enabled']);

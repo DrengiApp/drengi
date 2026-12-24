@@ -50,14 +50,18 @@ final class TelegramChatTest extends TestCase
         $owner = new Accounts($db,'verified');
         $settings = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),static fn()=>
             ['id'=>100,'is_bot'=>true,'username'=>'TestBot','first_name'=>'Demo']);
-        $saved = $settings->handle('telegramSave',['version'=>$settings->handle('telegramSettings',[])['version'],
+        $settings->handle('telegramSave',['version'=>$settings->handle('telegramSettings',[])['version'],
             'token'=>'100:'.bin2hex(random_bytes(24)),'botId'=>'100','chat'=>true,'login'=>true,'clientSecret'=>bin2hex(random_bytes(24))]);
         $identity = $owner->current([])['id'];
         $db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id) VALUES (?,100,123)',[$identity]);
         (new TelegramChat($db,100,999))->scope();
         new Accounts($db,'verified');
-        $access = Database::inBook($db,'personal',fn()=>(new TelegramAccess($db))->settings($owner,(new Budgets($db))->viewer([]),
-            ['identity'=>$identity,'version'=>$saved['version'],'enabled'=>true],true),true);
+        $access = Database::inBook($db,'personal',function () use ($db,$owner,$identity) {
+            $access = new TelegramAccess($db);
+            $viewer = (new Budgets($db))->viewer([]);
+            $version = $access->settings($owner,$viewer,[],false)['version'];
+            return $access->settings($owner,$viewer,compact('identity','version')+['enabled'=>true],true);
+        },true);
         self::assertSame('started',$access['contact']);
         $chat->scope();
         self::assertSame($identity,$chat->actor()['user_id']);

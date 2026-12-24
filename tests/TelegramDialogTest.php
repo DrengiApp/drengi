@@ -29,14 +29,14 @@ final class TelegramDialogTest extends TestCase
         new Accounts($db,'owner');
         $settings = $this->settings = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),static fn()=>
             ['id'=>100,'is_bot'=>true,'username'=>'TestBot','first_name'=>'Demo']);
-        $saved = $settings->handle('telegramSave',['version'=>$settings->handle('telegramSettings',[])['version'],
+        $settings->handle('telegramSave',['version'=>$settings->handle('telegramSettings',[])['version'],
             'token'=>'100:'.bin2hex(random_bytes(24)),'botId'=>'100','chat'=>true,'login'=>true,'clientSecret'=>bin2hex(random_bytes(24))]);
         $this->ai = new AiSettings($db,sodium_crypto_secretbox_keygen());
         $this->ai->manage(true,true,['own'=>true,'telegram'=>true,'token'=>bin2hex(random_bytes(28))]+$this->ai->manage(true,false));
         $member = new Accounts($db,'fixture');
         $identity = $member->current([])['id'];
         $db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id) VALUES (?,100,1234)',[$identity]);
-        $this->grant = ['identity'=>$identity,'version'=>$saved['version'],'zone'=>'Europe/Berlin'];
+        $this->grant = ['identity'=>$identity,'zone'=>'Europe/Berlin'];
         $this->chat = new TelegramChat($db,100,1234);
         $this->consent('personal',true,true);
     }
@@ -47,8 +47,9 @@ final class TelegramDialogTest extends TestCase
         Database::inBook($this->db,$book,function ($db) use ($enabled,$ai,$member) {
             $viewer = (new Budgets($db))->viewer([]);
             $access = new TelegramAccess($db);
-            $provider = $ai ? $access->settings($member,$viewer,[],false)['provider'] : null;
-            $access->settings($member,$viewer,compact('enabled','provider')+$this->grant,true);
+            $current = $access->settings($member,$viewer,[],false);
+            $provider = $ai ? $current['provider'] : null;
+            $access->settings($member,$viewer,compact('enabled','provider')+$this->grant+$current,true);
         },true);
         $this->chat->scope();
     }
