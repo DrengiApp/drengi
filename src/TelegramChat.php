@@ -47,7 +47,7 @@ final readonly class TelegramChat
                 ['image/jpeg','image/webp','image/png','application/pdf'],true))) {
                 $event['pages'] = [array_intersect_key($file,['file_id'=>1,'file_size'=>1])];
                 if (isset($message['media_group_id'])) $event['album'] = (string)$message['media_group_id'];
-                if (ReceiptME::read($message['caption']??'')) $event['text'] = $message['caption'];
+                if (ReceiptFormat::recognize($message['caption']??'')) $event['text'] = $message['caption'];
             }
         }
         return $event;

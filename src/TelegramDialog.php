@@ -53,7 +53,7 @@ final class TelegramDialog
         $receipt = null;
         $new = false;
         $text = $e['text']??'';
-        if (isset($e['pages']) || ReceiptME::read($text)) return $this->receiveReceipt($inference);
+        if (isset($e['pages']) || ReceiptFormat::recognize($text)) return $this->receiveReceipt($inference);
         $command = explode(' ',$text,2)[0];
         $saved = in_array($e['data']??null,['edit','new'],true);
         $deleting = ($this->state['input']??null)==='reason';

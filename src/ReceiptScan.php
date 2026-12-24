@@ -75,7 +75,7 @@ final class ReceiptScan
         foreach ($pages as $page) array_push($codes,...$page['codes']);
         $found = null;
         foreach ($codes as $text) {
-            $qr = ReceiptME::read($text);
+            $qr = ReceiptFormat::recognize($text);
             if (!$qr) continue;
             Problem::check(!$found || $found['fiscal']===$qr['fiscal'],
                 'На страницах разные чеки. Загрузи каждую покупку отдельно.');

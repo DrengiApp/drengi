@@ -172,6 +172,26 @@ final class ReceiptLedgerTest extends TestCase
         self::assertNull($this->process($this->add(3)['receipt']['id'])['receipt']['op']);
     }
 
+    public function testTemporaryOutageKeepsQrDetailsAndPostsOnceEvenAfterRecovery(): void
+    {
+        $id = $this->add()['receipt']['id'];
+        $worker = new ReceiptWorker($this->db,static fn()=>throw new Problem('Сервис недоступен.',502));
+        for ($i=1;$i<=3;$i++) {
+            $this->db->executeStatement('UPDATE receipts SET due=now() WHERE id=?',[$id]);
+            self::assertTrue($worker->process());
+            $row = $this->inbox->show($id)['receipt'];
+            self::assertSame($i<3,$row['pending']);
+            self::assertSame('5',$row['data']['total']);
+        }
+        self::assertStringContainsString('QR',$row['issue']);
+        self::assertSame('-500',$this->read->lines($row['op'])[0]['minor']);
+        $this->inbox->change(['id'=>$id,'version'=>$row['revision'],'action'=>'retry']);
+        $retry = $this->process($id)['receipt'];
+        self::assertSame($row['op'],$retry['op']);
+        self::assertCount(3,$retry['data']['items']);
+        self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM history'));
+    }
+
     public function testStaleResponseCannotRecreateDeletedReceipt(): void
     {
         $receipt = $this->add()['receipt'];

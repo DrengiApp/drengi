@@ -181,6 +181,7 @@ final readonly class ReceiptWorker
             }
             unset($data['duplicate']);
             $data['qr'] = $qr['link'];
+            $data['issuer'] = $qr['issuer'];
             if (!$task['op']) {
                 $data['when'] = (new \DateTimeImmutable($qr['instant']))->setTimezone(Clock::zone($data['zone']))->format(Clock::FORMAT);
             }
@@ -207,15 +208,21 @@ final readonly class ReceiptWorker
     {
         $data = $task['data'];
         if (!$qr) return [$data,null,'Формат не распознан. Заполни чек вручную.'];
-        $raw = ($this->fetch??ReceiptME::fetch(...))($qr);
-        $document = ReceiptME::document($qr,$raw);
+        $format = $qr['format'];
+        try {
+            $raw = ($this->fetch??$format::fetch(...))($qr);
+        } catch (Problem $failure) {
+            if ($failure->getCode()!==502 || $task['attempts']<3) throw $failure;
+            return [$data,null,'Сервис недоступен. Реквизиты взяты из QR-кода. Проверь товары вручную.'];
+        }
+        $document = $format::document($qr,$raw);
         $issue = '';
         if ($qr['total']!=='' && $qr['total']!==$document['total']) {
             $issue = 'Итог в QR-коде отличается от ответа сервиса. Сверь суммы.';
             $document['conflict'] = true;
         }
         $document['fiscalItems'] = count($document['items']);
-        unset($data['draft']);
+        unset($data['draft'],$data['conflict'],$data['calculated'],$data['ai'],$data['overlap'],$data['unpaid']);
         return [$document+$data,$raw,$issue];
     }
 }

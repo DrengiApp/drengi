@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drengi;
 
 /** Montenegro. Only the three verified form fields ever leave the application. */
-final class ReceiptME
+final class ReceiptME extends ReceiptFormat
 {
     public static function read(string $text): ?array
     {

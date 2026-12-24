@@ -97,7 +97,7 @@ final readonly class Receipts
                 'С чеком можно внести один расход.');
         }
         $digest = $files ? hash('sha256',implode('',array_column($files,'checksum'))) : null;
-        $qr = ReceiptME::read($source);
+        $qr = ReceiptFormat::recognize($source);
         $fiscal = $qr['fiscal']??null;
         $upload = hash('sha256',json_encode([$source,$digest,$purchase,$op,$p['version']??null,$p['account']??'',$p['asset']??''],JSON_THROW_ON_ERROR));
         $known = $this->db->fetchAssociative("SELECT id,op,data->>'upload' AS upload FROM receipts
