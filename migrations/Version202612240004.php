@@ -13,7 +13,7 @@ final class Version202612240004 extends AbstractMigration
         // Old installations must opt in again before the first getUpdates call.
         $this->addSql(<<<'SQL'
             ALTER TABLE installation_telegram ADD COLUMN bot_id bigint, ADD COLUMN chat_name text, ADD COLUMN chat_box text,
-                CHECK ((chat_name IS NULL)=(chat_box IS NULL) AND
+                ADD CHECK ((chat_name IS NULL)=(chat_box IS NULL) AND
                     (chat_box IS NULL OR (login_box IS NOT NULL AND bot_id IS NOT NULL)))
             SQL);
         $this->addSql('GRANT UPDATE(bot_id,chat_name,chat_box) ON installation_telegram TO "www-data"');
