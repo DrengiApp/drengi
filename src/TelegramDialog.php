@@ -298,7 +298,7 @@ final class TelegramDialog
         if ($result!==null) {
             Problem::check($result['stamp']===$stamp,'Пока я разбирал сообщение, данные изменились. Проверь форму и повтори.');
             if (isset($result['error'])) throw new Problem($result['error']);
-            if ($field==='note') return $this->input($result['heard']);
+            if ($field==='note') return $this->input(TelegramIntent::note($result['heard']));
         }
         if (!isset($result['patch'])) {
             $heard = $result['heard']??null;

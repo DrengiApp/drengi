@@ -66,7 +66,7 @@ final class TelegramDialogTest extends TestCase
         $input = json_decode($body['messages'][1]['content'],true);
         $index = static fn($type,$match)=>array_find_key($input['catalog'][$type],static fn($name)=>str_contains($name,$match));
         $patch = match ($input['text']) {
-            '20 замороженное'=>['kind'=>'expense','amount'=>'20','note'=>'Мороженое','ref'=>$index('category','Кафе')],
+            '20 замороженное'=>['kind'=>'expense','amount'=>'20','note'=>'мороженое','ref'=>$index('category','Кафе')],
             'На карту пришла зарплата 1200'=>['kind'=>'income','amount'=>'1200','ref'=>$index('source','Зарплата')],
             'не, это евро с карты'=>['kind'=>'keep','account'=>$index('account','Основная карта'),'asset'=>$index('asset','EUR')],
             'всё-таки наличными'=>['kind'=>'keep','account'=>$index('account','Наличные')],
@@ -127,6 +127,7 @@ final class TelegramDialogTest extends TestCase
         self::assertStringContainsString('Распознано · «20 замороженное»',$this->messages[$first]['text']);
         self::assertStringNotContainsString('замороженное',json_encode($this->chat->dialog(),JSON_UNESCAPED_UNICODE));
         self::assertStringContainsString('20 лари',$this->messages[$first]['text']);
+        self::assertStringContainsString('Примечание · Мороженое',$this->messages[$first]['text']);
         $apply = $this->key($first,'Применить');
         $second = $this->send('не, это евро с карты');
         self::assertNotSame($first,$second);
@@ -170,6 +171,9 @@ final class TelegramDialogTest extends TestCase
         $this->send('10/0');
         self::assertStringContainsString('ноль',$this->messages[$id]['text']);
         $this->send('2,50*4');
+        $this->tap($id,'Примечание');
+        $this->send('как написано');
+        self::assertStringContainsString('Примечание · как написано',$this->messages[$id]['text']);
         $apply = $this->key($id,'Применить');
         $this->send($apply);
         $this->send($apply);

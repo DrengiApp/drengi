@@ -19,7 +19,7 @@ $choices = [
 $draft = ['kind'=>'expense','amount'=>'20','asset'=>'GEL','account'=>$choices['account']['cash'],'ref'=>'Баловство',
     'note'=>'Мороженое','when'=>'2026-12-23 09:14:00'];
 $cases = [
-    ['20 замороженное',['kind'=>'expense','amount'=>'20','ref'=>'fun','note'=>'мороженое','asset'=>null,'account'=>null]],
+    ['20 замороженное',['kind'=>'expense','amount'=>'20','ref'=>'fun','note'=>'Мороженое','asset'=>null,'account'=>null]],
     ['не, это евро с революта',['account'=>'card','asset'=>'eur','amount'=>null,'note'=>null,'ref'=>null,'when'=>null],$draft],
     ['ой, не 10, а 10 и 20 центов',['amount'=>'10.20','note'=>null,'ref'=>null],['amount'=>'10']+$draft],
     ['Вчера в 18:15 купил колбасу за 3 лари наличкой',['kind'=>'expense','amount'=>'3','account'=>'cash','asset'=>'gel','ref'=>'food','when'=>'2026-12-23 18:15:00']],
@@ -36,7 +36,7 @@ $cases = [
     ['Кофе за 3 евро со счёта в несуществующем Синем банке',['kind'=>'expense','account'=>'','amount'=>'3']],
     ['Расскажи анекдот',null],
     ['Два расхода. Такси за 8 и отдельно ужин за 30.',null],
-    ['Двадцать. Замороженная.',['kind'=>'expense','amount'=>'20','ref'=>'fun','note'=>'мороженое']],
+    ['Двадцать. Замороженная.',['kind'=>'expense','amount'=>'20','ref'=>'fun','note'=>'Мороженое']],
     ['Не, это Евросреволюта.',['account'=>'card','asset'=>'eur','amount'=>null,'when'=>null],$draft],
     ['С карты банка ушло 100 евро на Револют, пришло 110 долларов',['kind'=>'transfer','amount'=>'100','asset'=>'eur','account'=>'bank','toAccount'=>'card','received'=>'110','toAsset'=>'usd']],
     ['Ой, было вчера в половине восьмого вечера',['when'=>'2026-12-23 19:30:00','amount'=>null,'note'=>null],$draft],
@@ -53,8 +53,6 @@ foreach ($cases as $i=>$case) {
             $got = $patch[$field]??null;
             if ($value!==null && $got && in_array($field,['amount','received','fee'],true)) {
                 $ok = $ok && TelegramAmount::parse($got,2)===TelegramAmount::parse($value,2);
-            } elseif ($field==='note' && $value!==null && $got) {
-                $ok = $ok && mb_strtolower($got)===mb_strtolower($value);
             } else {
                 $ok = $ok && $got===$value;
             }

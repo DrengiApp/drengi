@@ -42,6 +42,14 @@ final class TelegramIntentTest extends TestCase
         $this->parse(['kind'=>'expense','amount'=>'12'],'length');
     }
 
+    public function testGeneratedNoteStartsWithACapitalAndPreservesNames(): void
+    {
+        foreach (['  ёлка и подарки  '=>'Ёлка и подарки','«кофе» в IKEA'=>'«Кофе» в IKEA',
+            'iPhone на замену'=>'iPhone на замену',''=>''] as $raw=>$expected) {
+            self::assertSame(['note'=>$expected],$this->parse(['kind'=>'keep','note'=>$raw]));
+        }
+    }
+
     public function testCustomEndpointAndVoiceUpload(): void
     {
         $base = 'https://drengi.example.com:8443/models/v1/';
