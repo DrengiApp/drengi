@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Database,Problem,Reports,TelegramForm};
+use Drengi\{Database,Problem,Reports,TelegramForm,TelegramInput,TelegramScreen};
 use PHPUnit\Framework\TestCase;
 
 final class TelegramFormTest extends TestCase
@@ -75,5 +75,35 @@ final class TelegramFormTest extends TestCase
     {
         $this->expectException(Problem::class);
         $this->form->open('group1');
+    }
+
+    public function testInlineEditorOnlyOffersValidPostingsAndRotatesButtons(): void
+    {
+        $form = $this->form;
+        $d = $form->fresh('expense');
+        $state = [];
+        $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$d));
+        self::assertNotContains(['apply'],$state['keys']);
+        self::assertArrayHasKey('inline_keyboard',$screen['reply_markup']);
+        $previous = $state['keys'];
+        $d = TelegramInput::field($form,$d,'amount','1,50 + 0.3*5');
+        $d = TelegramInput::field($form,$d,'when','25.12.2026 18:30');
+        $d = TelegramInput::field($form,$d,'note','Кофе');
+        $d = $form->revise($d,['ref'=>'cafe']);
+        $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$d));
+        self::assertSame('3',$d['amount']);
+        self::assertSame('2026-12-25 18:30:00',$d['when']);
+        self::assertStringContainsString('Кофе',$screen['text']);
+        self::assertStringContainsString('Кафе и рестораны',$screen['text']);
+        self::assertSame([],array_intersect_key($previous,$state['keys']));
+        self::assertContains(['apply'],$state['keys']);
+        self::assertTrue(array_all(array_keys($state['keys']),static fn($key)=>strlen($key)<=64));
+        self::assertTrue(TelegramInput::confirms('Да, верно!'));
+        self::assertFalse(TelegramInput::confirms('Да, верно, только счёт другой'));
+        self::assertFalse(TelegramInput::confirms('не верно'));
+        self::assertSame(['10','10.20'],TelegramInput::correction('Ой, не 10, а 10 и 20 центов.'));
+        self::assertSame(['10','10.05'],TelegramInput::correction('не 10 а 10 и 5 центов'));
+        self::assertNull(TelegramInput::correction('не 10 а 15 с другого счёта'));
+        self::assertNull(TelegramInput::correction('не 10 а 15?'));
     }
 }
