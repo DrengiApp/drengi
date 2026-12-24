@@ -8,6 +8,10 @@ final class TelegramAmountTest extends TestCase
 {
     public function testSameExactResultsAsTheEntryForm(): void
     {
+        self::assertSame('10,20',TelegramAmount::display('-1020',2));
+        self::assertSame('10',TelegramAmount::display('1000',2));
+        self::assertSame('10,2',TelegramAmount::display('102',1));
+        self::assertSame('0,01234567',TelegramAmount::display('1234567',8));
         foreach ([
             ['2+3*4-7/2',2,'1050'],['5×2+12÷4',0,'13'],['1 123,45',2,'112345'],
             ['0.000000000000000001',18,'1'],['92233720368547758,07',2,'9223372036854775807'],

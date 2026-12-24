@@ -46,6 +46,9 @@ final class TelegramAmount
     public static function display(string $minor, int $scale): string
     {
         $value = bcdiv(ltrim($minor,'-'),'1'.str_repeat('0',$scale),$scale);
-        return $scale ? str_replace('.',',',rtrim(rtrim($value,'0'),'.')) : $value;
+        if (!$scale) return $value;
+        [$whole,$tail] = explode('.',$value);
+        $tail = rtrim($tail,'0');
+        return $tail==='' ? $whole : $whole.','.str_pad($tail,min(2,$scale),'0');
     }
 }
