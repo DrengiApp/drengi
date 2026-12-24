@@ -155,6 +155,23 @@ async function entryClock(phone,amount){
   await amount.tap()
   await check('2026-12-24','00:15')
   console.log('OK consecutive backdated entries, idle timeout, hidden draft, now shortcuts and resume')
+  await tap('Настройки')
+  await tap('Предпочтения')
+  const zones=phone.getByRole('button',{name:/^Часовой пояс ·/})
+  const hint=id=>phone.getByRole('option').locator('small').filter({hasText:id}).first().innerText()
+  await zones.tap()
+  assert.equal(await hint('Asia/Jerusalem'),'Asia/Jerusalem, +2:00, сейчас 01:15')
+  assert.equal(await hint('America/New_York'),'America/New_York, -5:00, сейчас 18:15')
+  assert.equal(await hint('Asia/Kathmandu'),'Asia/Kathmandu, +5:45, сейчас 05:00')
+  await phone.clock.fastForward(60000)
+  assert.equal(await hint('UTC,'),'UTC, +0:00, сейчас 23:16')
+  await phone.keyboard.press('Escape')
+  await phone.clock.setSystemTime(new Date('2026-07-14T11:03:01Z'))
+  await zones.tap()
+  assert.equal(await hint('Asia/Jerusalem'),'Asia/Jerusalem, +3:00, сейчас 14:03')
+  await phone.keyboard.press('Escape')
+  await tap('Закрыть')
+  console.log('OK mobile zone hints, new minute, day boundary, fractional and seasonal offsets')
 }
 
 async function test(browser) {
@@ -728,7 +745,7 @@ async function test(browser) {
     await click('Настройки')
     await click('Предпочтения')
     const done=pg.waitForResponse(r=>r.url()===base+'api/myTimezone')
-    await pick('dialog .picker[aria-label^="Мой пояс в этом бюджете"]',word)
+    await pick('dialog .picker[aria-label^="Часовой пояс ·"]',word)
     assert.equal((await done).status(),200)
     await click('Закрыть')
   }

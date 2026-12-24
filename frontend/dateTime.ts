@@ -3,6 +3,13 @@ export const localDate=(d:Date,timeZone:string)=>new Intl.DateTimeFormat('sv-SE'
 const utc=(wall:string)=>Date.parse(wall.replace(' ','T')+'Z')
 const pad=(s:string)=>s.padStart(2,'0')
 
+export function zoneHint(now:Date,zone:string){
+  const wall=localDate(now,zone)
+  const minutes=Math.round((utc(wall)-now.getTime())/60000)
+  const offset=(minutes<0?'-':'+')+Math.floor(Math.abs(minutes)/60)+':'+pad(String(Math.abs(minutes)%60))
+  return zone+', '+offset+', сейчас '+wall.slice(11,16)
+}
+
 // Check both sides of a possible clock change, in the same order as Clock::at.
 export function instants(when:string,zone:string){
   const wall=utc(when)

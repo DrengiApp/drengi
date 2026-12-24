@@ -1,11 +1,28 @@
 <script setup lang="ts">
-import {ref} from 'vue'
+import {computed,ref,watch} from 'vue'
 import {api,deviceZone,myZone,state,zoneOptions} from './model'
+import {zoneHint} from './dateTime'
 import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 
 const busy=defineModel<boolean>('busy',{required:true})
-const error=ref('')
+const error=ref(''),open=ref(false),now=ref(new Date())
+watch(open,(shown,_,cleanup)=>{
+  if(!shown)return
+  let timer:number
+  function tick(){
+    now.value=new Date()
+    timer=window.setTimeout(tick,60000-now.value.getTime()%60000)
+  }
+  tick()
+  cleanup(()=>clearTimeout(timer))
+})
+const options=computed(()=>open.value?zoneOptions.value.map(o=>{
+  const zone=o.id==='device'?deviceZone.value:o.id
+  if(!zone)return o
+  const name=o.id==='device'?o.name:o.name.split('/').at(-1)!
+  return {...o,name,hint:zoneHint(now.value,zone)}
+}):zoneOptions.value)
 async function choose(timezone:string){
   if(timezone===myZone.value||busy.value)return
   busy.value=true;error.value=''
@@ -18,8 +35,8 @@ async function choose(timezone:string){
 </script>
 <template>
   <div class="field">
-    <span>Мой пояс в этом бюджете</span>
-    <Picker :model-value="myZone" :options="zoneOptions" label="Мой пояс в этом бюджете" glyph="time" :disabled="busy" @pick="choose"/>
+    <span>Часовой пояс</span>
+    <Picker v-model:open="open" :model-value="myZone" :options="options" label="Часовой пояс" glyph="time" :disabled="busy" @pick="choose"/>
     <small v-if="myZone==='device'&&!deviceZone" class="warn">Пояс устройства недоступен. Используется UTC.</small>
   </div>
   <Notice :error="error"/>
