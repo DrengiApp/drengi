@@ -57,6 +57,21 @@ final class TransactionImportTest extends TestCase
         return ['options'=>json_encode(compact('choices'))];
     }
 
+    public function testLongBracketedTextDoesNotBlockOtherTagsOrChangeUnmatchedBrackets(): void
+    {
+        $long=str_repeat('Я',65);
+        file_put_contents($this->path,"Дата;Сумма;Валюта;Счёт;Категория;Комментарий\n".
+            "2025-03-01 11:00;-5;EUR;Наличные;Продукты;[] [Поездка] [$long] [");
+        $plan=$this->load();
+        self::assertStringContainsString('длиннее 64',implode(' ',$plan['warnings']));
+        self::assertSame([],$plan['newTags']);
+        self::assertSame("[] [Поездка] ［$long］ [",$plan['rows'][0]['lines'][0]['note']);
+        $plain=$this->load(['options'=>'{"tagMode":"plain"}']);
+        self::assertSame("[] Поездка $long [",$plain['rows'][0]['lines'][0]['note']);
+        $this->load($this->apply($plan,[1]));
+        self::assertSame('{t1}',$this->db->fetchOne('SELECT tags FROM entries WHERE note=?',["[] [Поездка] ［$long］ ["]));
+    }
+
     public function testSelectiveAppendAndRetry(): void
     {
         $db=$this->db;

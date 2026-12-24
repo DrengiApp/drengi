@@ -127,6 +127,7 @@ final class TransactionFile
             if (in_array(substr($e->getSQLState()??'',0,2),['22','23'],true)) throw new Problem('Проверь данные и связи в файле.');
             throw $e;
         }
+        if ($this->notes->warning) $this->warnings[]=$this->notes->warning;
         $this->items = array_filter($this->items,static fn($item)=>$item['uses']>0);
         Problem::check($this->count>0,'В файле нет операций для добавления. Начальные остатки не переносятся.');
     }

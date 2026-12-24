@@ -31,6 +31,7 @@ class BookData
 
     public function externalEntry(array $row): void
     {
+        Problem::check(is_string($row['note']??null),'Проверь комментарий проводки.');
         $this->notes??=new TagNotes([]);
         $linked=$this->notes->imported($row['note'],$row['tags']??[],$this->tagMode,function($name) {
             $id='nt'.(count($this->newTags)+1);

@@ -10,6 +10,7 @@ final class TagNotes
     private const PATTERN='/\[([^\[\]\r\n]+)\]/u';
     private array $index=[];
     public array $mentioned=[];
+    public ?string $warning=null;
 
     public static function mode(mixed $value): string
     {
@@ -21,13 +22,17 @@ final class TagNotes
     {
         if (!str_contains($note,'[')) return self::compose([$note],$manual,[]);
         $parts=self::parts($note,function($name) use($mode,$create) {
-            $this->mentioned[self::key($name)]??=$name;
+            $key=self::key($name);
+            $this->mentioned[$key]??=$name;
             Problem::check(count($this->mentioned)<=20000,'Слишком много разных тегов в комментариях.');
-            return $mode==='link' ? $this->resolve($name,$create) : $name;
-        });
-        if ($mode==='link') return self::compose($parts,$manual,$this->names);
-        if (count($parts)>1) $note=strtr($note,$mode==='wide' ? ['['=>'［',']'=>'］'] : ['['=>'',']'=>'']);
-        return self::compose([$note],$manual,[]);
+            if ($mode!=='link') return null;
+            if (!isset($this->index[$key]) && mb_strlen($name)>64) {
+                $this->warning='Упоминания длиннее 64 знаков останутся текстом в широких скобках ［…］.';
+                return null;
+            }
+            return $this->resolve($name,$create);
+        },$mode==='plain');
+        return self::compose($parts,$manual,$this->names);
     }
 
     public function __construct(public array $names)
@@ -51,19 +56,24 @@ final class TagNotes
     }
 
     // Even positions are literal text, odd positions are tag IDs. Never interpret user text as an ID.
-    public static function parts(string $note, callable $resolve): array
+    private static function parts(string $note, callable $resolve, bool $plain=false): array
     {
-        $parts=[];
+        $parts=[''];
         $start=0;
         preg_match_all(self::PATTERN,$note,$matches,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
         foreach ($matches as [[$token,$offset],[$raw]]) {
             $name=trim($raw);
             if (self::key($name)==='') continue;
-            $parts[]=substr($note,$start,$offset-$start);
-            $parts[]=$resolve($name);
+            $parts[array_key_last($parts)].=substr($note,$start,$offset-$start);
+            $id=$resolve($name);
+            if ($id===null) $parts[array_key_last($parts)].=$plain ? $raw : '［'.$raw.'］';
+            else {
+                $parts[]=$id;
+                $parts[]='';
+            }
             $start=$offset+strlen($token);
         }
-        $parts[]=substr($note,$start);
+        $parts[array_key_last($parts)].=substr($note,$start);
         return $parts;
     }
 
