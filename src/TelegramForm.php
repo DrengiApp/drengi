@@ -112,7 +112,10 @@ final class TelegramForm
         if ($kind==='transfer') {
             // An explicit second amount must reach PostingRules, even for the same currency.
             if (isset($patch['received'])) $d['toAsset'] ??= $d['asset'];
-            elseif (isset($patch['toAsset']) && $d['toAsset']===$d['asset'] && $d['asset']!=='') $d['toAsset'] = null;
+            if ($d['toAsset']===$d['asset'] && $d['asset']!==''
+                && ($d['amount']===$d['received'] || (isset($patch['toAsset']) && !isset($patch['received'])))) {
+                $d['toAsset'] = null;
+            }
         }
         Problem::check(self::paired($d) || !array_intersect_key($patch,array_flip(['toAccount','toAsset','received','fee','feeRef'])),
             'Для второй суммы или отдельной комиссии выбери перевод или обмен.');

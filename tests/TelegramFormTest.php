@@ -86,7 +86,11 @@ final class TelegramFormTest extends TestCase
         self::assertStringContainsString('Зачислить · 95',$screen['text']);
         self::assertStringContainsString('должны совпадать',$screen['text']);
         self::assertNotContains(['apply'],$state['keys']);
-        $form->validate($form->revise($d,['received'=>'100']));
+        $same = $form->revise($d,['received'=>'100']);
+        $form->validate($same);
+        $revised = $form->revise($same,['amount'=>'115']);
+        self::assertSame('115',$form->describe($revised)['received']);
+        $form->validate($revised);
         $this->expectException(Problem::class);
         $form->revise(null,['kind'=>'expense','asset'=>'eur','amount'=>'100','fee'=>'5']);
     }
