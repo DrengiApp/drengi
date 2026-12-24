@@ -274,7 +274,7 @@ final readonly class BookArchive
             $stream = $zip->getStream(array_key_first($names));
             Problem::check($stream!==false,'Не удалось прочитать бэкап.');
             try {
-                $warnings = DrebedengiBackup::read($stream,$data,$sourceZone);
+                $warnings = DrebedengiBackup::read($stream,$data,$sourceZone,$operations);
             } finally {
                 fclose($stream);
             }

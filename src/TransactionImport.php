@@ -55,16 +55,18 @@ final readonly class TransactionImport
         $map = new TransactionMap($this->db,$this->zone,$file->items,$options['choices']??[]);
         if ($apply) return $this->save($file,$map,$selected,$author,$request,$fingerprint);
 
-        $duplicates = new ImportDuplicates($this->db,$file,$this->zone);
+        $duplicates = new ImportDuplicates($this->db,$file,$this->zone,$sourceZone);
         $rows = [];
         $tz = Clock::zone($this->zone);
-        foreach ($file->rows() as [$number,$lines,$error,$sample]) {
+        foreach ($file->rows() as [$number,$lines,$error,$sample,$wall]) {
             $duplicate = null;
             $ignored = false;
             if (!$error) {
                 try {
                     $mapped = $map->operation($lines);
-                    $duplicate = $duplicates->check($mapped,$number);
+                    // A transfer is one observation for the file, never evidence for either owner's clock.
+                    $accounts = array_unique(array_column($lines,'account'));
+                    $duplicate = $duplicates->check($mapped,$number,$wall,count($accounts)===1 ? $accounts[0] : null);
                 } catch (Problem $e) {
                     $error = $e->getMessage();
                     $ignored = $e->fields['ignored']??false;
@@ -80,7 +82,7 @@ final readonly class TransactionImport
         }
         return ['applied'=>false,'confirm'=>$token,'items'=>array_values($map->items),'rows'=>$rows,'author'=>$author,
             'columns'=>$file->columns,'sheets'=>$file->sheets,'format'=>$file->format,'openings'=>$file->openings,
-            'warnings'=>array_values(array_unique($file->warnings))];
+            'zoneHint'=>$duplicates->zoneHint(),'warnings'=>array_values(array_unique($file->warnings))];
     }
 
     private function save(TransactionFile $file, TransactionMap $map, array $selected, string $author,

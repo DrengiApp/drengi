@@ -32,6 +32,20 @@ const options=computed(()=>JSON.stringify({choices:editedColumns.value?{}:choice
 const signature=computed(()=>JSON.stringify([author.value,sourceZone.value,zone.value,options.value]))
 const dirty=computed(()=>!!plan.value&&(editedColumns.value||reviewed.value!==signature.value))
 const invalid=computed(()=>plan.value?.rows.every(row=>row.error&&!row.ignored))
+const dismissed=ref(false)
+const hint=computed(()=>!dirty.value&&!dismissed.value?plan.value?.zoneHint:null)
+const accountNames=computed(()=>new Map(plan.value?.items.map(i=>[i.id,i.path])))
+function offsets(values:number[]){
+  const pad=(n:number)=>String(Math.floor(n)).padStart(2,'0')
+  return values.map(value=>{
+    const n=Math.abs(value)
+    return 'UTC'+(value<0?'−':'+')+pad(n/3600)+':'+pad(n/60%60)
+  }).join(' / ')
+}
+function checkZone(zone:string){
+  sourceZone.value=zone
+  review()
+}
 function select(next?:File){
   error.value=''
   file.value=next
@@ -39,6 +53,7 @@ function select(next?:File){
 }
 function startOver(){
   plan.value=undefined
+  sourceZone.value=props.initialZone
   columns.value=undefined
   sheet.value=loadedSheet.value=0
   editedColumns.value=false
@@ -113,6 +128,7 @@ async function review(selected?:number[]){
         revision.value++
       }
       plan.value=answer
+      dismissed.value=false
       loadedSheet.value=sheet.value
       reviewed.value=key
     }
@@ -210,6 +226,29 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
           <ImportMapping v-else-if="plan.items.length" :key="revision" v-model="choices" :items="plan.items" :dirty="dirty"/>
         </template>
         </div>
+        <div v-if="hint" class="zone-hint between wrap" role="status">
+          <div class="field" v-if="hint.suggestion">
+            <strong>Больше совпадений при {{offsets(hint.suggestion.offsets)}}</strong>
+            <span>Сравнили с бюджетом строки без часового пояса.</span>
+            <span>Сейчас ({{zoneName(sourceZone)}}) — <b>{{hint.suggestion.current.toLocaleString('ru')}}</b>.
+              При {{offsets(hint.suggestion.offsets)}} (например, {{zoneName(hint.suggestion.zone)}}) — <b>{{hint.suggestion.matches.toLocaleString('ru')}}</b>.</span>
+          </div>
+          <div v-else class="field">
+            <strong>Для разных счетов лучше подходят разные часовые пояса</strong>
+            <span>Совпадения с бюджетом по счетам из файла. Города приведены для примера.</span>
+            <ul>
+              <li v-for="group in hint.groups" :key="group.zone">
+                <b>{{offsets(group.offsets)}} ({{zoneName(group.zone)}})</b> ·
+                {{group.accounts.map(a=>accountNames.get(a.id)+' ('+a.matches.toLocaleString('ru')+')').join(', ')||'Весь файл ('+group.matches+')'}}
+              </li>
+            </ul>
+            <span>Для каждого пояса загрузи отдельный файл. Обе стороны перевода оставь вместе в одном файле.</span>
+          </div>
+          <div class="flex wrap">
+            <button v-if="hint.suggestion" class="soft" @click="checkZone(hint.suggestion.zone)">Проверить в поясе «{{zoneName(hint.suggestion.zone)}}»</button>
+            <button class="link" @click="dismissed=true">{{hint.suggestion?'Оставить как есть':'Скрыть подсказку'}}</button>
+          </div>
+        </div>
       </fieldset>
       <div class="stack send" v-if="!plan||dirty">
         <Notice :error="error"/>
@@ -231,6 +270,11 @@ dialog.tx-import.reviewing {width:min(1100px,calc(100% - 26px));scroll-padding-b
 .heading h3 {flex:1;font-size:.94rem;letter-spacing:normal}
 .heading h3 small {font-weight:400}
 .notes {flex-direction:row;flex-wrap:wrap;gap:4px 15px}
+.zone-hint {padding:12px 15px;border-radius:12px;background:var(--soft)}
+.zone-hint .field {flex:1 1 22rem}
+.zone-hint strong {color:var(--ink);font-size:1rem}
+.zone-hint ul {margin:0;padding-left:1.2em;max-height:10rem;overflow:auto;color:var(--ink)}
+.zone-hint button {min-height:42px}
 .reviewing fieldset {gap:10px;margin-bottom:10px}
 .tools {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
 .tools details[open] {grid-column:1/-1}

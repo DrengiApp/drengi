@@ -349,7 +349,10 @@ export type ImportItem = {id:string;kind:ImportField;name:string;path:string;use
   target:string;into:string;draft:Omit<ImportChoice,'target'>;error:string|null;default:string}
 export type ImportLine = Pick<Line,'account'|'asset'|'ref'|'minor'|'when'|'wall'|'tags'|'note'>&{kind:Kind;scale:number}
 export type ImportRow = {number:string;lines:ImportLine[];error:string|null;ignored:boolean;duplicate:string|null;sample:string}
+type ImportZone = {zone:string;offsets:number[]}
 export type ImportPreview = {applied:false;confirm:string;format:string;warnings:string[];openings:number;author:string;
+  zoneHint:{suggestion:ImportZone&{matches:number;current:number}|null;
+    groups:(ImportZone&{accounts:{id:string;matches:number}[];matches?:number})[]}|null;
   columns:{header:boolean;roles:string[];sample:string[]}|null;sheets:string[];items:ImportItem[];rows:ImportRow[]}
 export type ImportResult = {applied:true;added:number;created:number;replayed:boolean}
 type Counts = {name:string;operations:number;entries:number;openings:number;accounts:number;assets:number;

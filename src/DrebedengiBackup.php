@@ -10,7 +10,7 @@ final class DrebedengiBackup
     private const KINDS = ['2'=>'source', '3'=>'category', '4'=>'account', '9'=>'folder'];
 
     /** @param resource $stream */
-    public static function read($stream, BookData $data, string $timezone): array
+    public static function read($stream, BookData $data, string $timezone, bool $operations=false): array
     {
         $section = null;
         $line = 0;
@@ -104,9 +104,11 @@ final class DrebedengiBackup
                     'Знак суммы не соответствует операции.');
                 Problem::check(preg_match('/^[a-zA-Z0-9_-]{0,64}$/D', $group) === 1
                     && preg_match('/^[a-zA-Z0-9_-]{0,64}$/D', $user) === 1, 'Проверь автора и группу.');
+                $floating = $operations && strlen($wall)===19;
                 try {
                     [$wall,$moment] = Clock::imported($wall,$timezone,null,$kind==='opening');
                 } catch (Problem) {
+                    $floating = false;
                     // Old ZIP files can contain local times in a gap or fold. Validate the calendar first.
                     [$wall] = Clock::imported($wall,'UTC',null,$kind==='opening');
                     $moment = (new \DateTimeImmutable($wall,Clock::zone($timezone)))->format('c');
@@ -123,7 +125,7 @@ final class DrebedengiBackup
                 $tags = self::tags($note, $labels, $data);
                 $ref = in_array($kind, ['expense','income'], true) ? $target : null;
                 $entry = compact('wall','moment','kind','account','ref','asset','minor','note','tags','author')
-                    + ['zone'=>'archive'];
+                    + ['zone'=>$floating ? $timezone : 'archive'];
                 if ($ref !== null || $kind === 'opening') {
                     $op = $kind === 'opening' ? 'o'.$line : ($group === '' ? 'p'.$line : 'g'.$group);
                     $data->add('entries', compact('op') + $entry);

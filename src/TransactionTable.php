@@ -306,7 +306,8 @@ final class TransactionTable
         $text = preg_replace('/(?<=:\d\d)\.0+(?=$|Z|[+-])/D','',$text);
         $text = preg_replace('/\s+(?=Z$|[+-]\d\d:?\d\d$)/D','',$text);
         if (preg_match('/^\d{10}$/D',$text)) $text = gmdate('Y-m-d\TH:i:s\Z',(int)$text);
-        if (preg_match('/^\d{4}-\d\d-\d\d$/D',$text)) {
+        $dayOnly = preg_match('/^\d{4}-\d\d-\d\d$/D',$text);
+        if ($dayOnly) {
             $this->dateOnly = true;
             $text .= ' 00:00:00';
         }
@@ -320,7 +321,8 @@ final class TransactionTable
         [$wall,$moment] = Clock::imported($text,$zone);
         if (preg_match('/(?:Z|[+-]\d\d:?\d\d)$/D',$text)) $zone='archive';
         Clock::day(substr($wall,0,10));
-        return compact('wall','moment','zone');
+        $floating = !$dayOnly && $zone!=='archive' && ($row['zone']??'')==='';
+        return compact('wall','moment','zone','floating');
     }
 
     private function money(string $amount, string $currency, ?string $currencyId=null): array

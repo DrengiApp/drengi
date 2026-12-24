@@ -150,6 +150,7 @@ final class TransactionImportTest extends TestCase
         $zip->close();
         $plan=$this->load();
         self::assertSame(0,$plan['openings']);
+        self::assertNull($this->load(['sourceZone'=>'Asia/Tokyo'])['zoneHint']);
         self::assertSame($db->fetchOne("SELECT count(DISTINCT op) FROM entries WHERE kind<>'opening'"),count($plan['rows']));
         self::assertSame([],array_filter(array_column($plan['rows'],'error')));
         self::assertSame(count($plan['rows']),count(array_filter(array_column($plan['rows'],'duplicate'))));
@@ -298,6 +299,115 @@ final class TransactionImportTest extends TestCase
         foreach ([2,3,4] as $i) self::assertStringContainsString('точнее',$plan['rows'][$i]['error']);
         $this->load($this->apply($plan,[1,2]));
         self::assertSame([-735,735,-6720],$this->db->fetchFirstColumn("SELECT minor FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+        $shifted=$this->load(['sourceZone'=>'UTC']);
+        self::assertSame(['zone'=>'Europe/Berlin','offsets'=>[3600],'matches'=>2,'current'=>0],$shifted['zoneHint']['suggestion']);
+    }
+
+    public function testZoneHintIsOnlyAPreviewAndCountsCompleteBudgetOperations(): void
+    {
+        $csv=<<<'CSV'
+            Дата;Сумма;Валюта;Счёт;Категория;Куда
+            2025-01-30 00:01;-13.01;EUR;Наличные;Продукты;
+            2025-01-30 00:15;-77.02;EUR;Основная карта;;Наличные
+            CSV;
+        file_put_contents($this->path,$csv);
+        $params=['sourceZone'=>'Europe/Moscow'];
+        $this->load($params+$this->apply($this->load($params),[1,2]));
+        $count=$this->db->fetchOne('SELECT count(*) FROM entries');
+        $extra="\n2025-01-30 00:16;-77.02;EUR;Основная карта;;Наличные";
+        file_put_contents($this->path,str_replace('00:01','00:06:01',$csv).$extra);
+        self::assertNull($this->load()['zoneHint']); // One transfer, repeated, and an expense 301 seconds away.
+        file_put_contents($this->path,str_replace('00:01','00:06',$csv).$extra);
+        $plan=$this->load();
+        self::assertSame(['zone'=>'Europe/Moscow','offsets'=>[10800],'matches'=>2,'current'=>0],$plan['zoneHint']['suggestion']);
+        self::assertSame('2025-01-30 00:06:00',$plan['rows'][0]['lines'][0]['when']);
+        self::assertNull($plan['rows'][0]['duplicate']);
+        self::assertStringContainsString('В файле',$plan['rows'][2]['duplicate']);
+        $this->rejected($params+$this->apply($plan,[1]),409);
+        $review=$this->load($params);
+        self::assertNull($review['zoneHint']);
+        self::assertSame('2025-01-29 22:06:00',$review['rows'][0]['lines'][0]['when']);
+        foreach ($review['rows'] as $row) self::assertStringContainsString('В бюджете',$row['duplicate']);
+        self::assertSame($count,$this->db->fetchOne('SELECT count(*) FROM entries'));
+    }
+
+    public function testExplicitTimesAndBareDatesDoNotVote(): void
+    {
+        $header="Дата;Пояс;Сумма;Валюта;Счёт;Категория\n";
+        $rows='';
+        for ($i=1;$i<=7;++$i) $rows.="2025-01-20 00:00;;-$i;EUR;Наличные;Продукты\n";
+        file_put_contents($this->path,$header.$rows);
+        $params=['sourceZone'=>'Asia/Kathmandu'];
+        $this->load($params+$this->apply($this->load($params),range(1,7)));
+        $mixed=$header;
+        foreach (['2025-01-20;','2025-01-20 00:00;Europe/Berlin','2025-01-20 00:00;+01:00',
+            '2025-01-20T00:00:00Z;',strtotime('2025-01-20 UTC').';','2025-01-20 00:00;'] as $i=>$time) {
+            $mixed.=$time.';-'.($i+1).";EUR;Наличные;Продукты\n";
+        }
+        file_put_contents($this->path,$mixed);
+        $plan=$this->load();
+        self::assertSame([],array_filter(array_column($plan['rows'],'error')));
+        self::assertNull($plan['zoneHint']);
+        file_put_contents($this->path,$mixed.'2025-01-20 00:00;;-7;EUR;Наличные;Продукты');
+        self::assertSame(['zone'=>'Asia/Kathmandu','offsets'=>[20700],'matches'=>2,'current'=>0],$this->load()['zoneHint']['suggestion']);
+    }
+
+    public function testClosePaymentsWithTheSameAmountCanHaveSeparateMatches(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            Дата;Сумма;Валюта;Счёт;Категория
+            2025-01-21 13:03;-14;EUR;Наличные;Продукты
+            2025-01-21 13:01;-14;EUR;Наличные;Продукты
+            2025-01-21 13:01;-14;EUR;Наличные;Продукты
+            CSV);
+        $this->load($this->apply($this->load(),[1,2]));
+        $shifted=$this->load(['sourceZone'=>'UTC']);
+        self::assertSame(2,$shifted['zoneHint']['suggestion']['matches']);
+        self::assertStringContainsString('13:03:00',$this->load()['rows'][0]['duplicate']);
+    }
+
+    public function testDifferentAccountClocksOverrideAnOverallWinner(): void
+    {
+        $csv=<<<'CSV'
+            Дата;Пояс;Сумма;Валюта;Счёт;Категория;Куда
+            2025-01-03 14:01;Europe/Berlin;-10;EUR;Наличные;Продукты;
+            2025-01-03 14:05;Europe/Berlin;-11;EUR;Наличные;Продукты;
+            2025-01-03 14:11;Europe/Sofia;-12;EUR;Основная карта;Продукты;
+            2025-01-03 14:12;Europe/Sofia;-13;EUR;Основная карта;Продукты;
+            2025-01-03 14:13;Europe/Sofia;-14;EUR;Основная карта;Продукты;
+            2025-01-03 14:14;Europe/Sofia;-15;EUR;Основная карта;;Наличные
+            CSV;
+        file_put_contents($this->path,$csv);
+        $this->load($this->apply($this->load(),range(1,6)));
+        file_put_contents($this->path,str_replace(['Europe/Berlin','Europe/Sofia'],'',$csv));
+        $plan=$this->load();
+        self::assertNull($plan['zoneHint']['suggestion']);
+        $names=array_column($plan['items'],'name','id');
+        $groups=[];
+        foreach ($plan['zoneHint']['groups'] as $group) {
+            foreach ($group['accounts'] as $a) $groups[$group['zone']]=[$names[$a['id']],$a['matches']];
+        }
+        self::assertSame(['Europe/Berlin'=>['Наличные',2],'Europe/Sofia'=>['Основная карта',3]],$groups);
+        $only=$this->load($this->map($plan,['Наличные'=>'@skip']));
+        self::assertSame(['zone'=>'Europe/Sofia','offsets'=>[7200],'matches'=>3,'current'=>0],$only['zoneHint']['suggestion']);
+    }
+
+    public function testZoneRulesOnFileDatesAndTies(): void
+    {
+        $csv=<<<'CSV'
+            Дата;Сумма;Валюта;Счёт;Категория
+            2025-01-05 13:15;-11;EUR;Наличные;Продукты
+            2025-01-05 13:25;-12;EUR;Наличные;Продукты
+            2025-07-05 13:45;-13;EUR;Наличные;Продукты
+            2025-07-05 13:55;-14;EUR;Наличные;Продукты
+            CSV;
+        file_put_contents($this->path,$csv);
+        $params=['sourceZone'=>'Europe/Sofia'];
+        $this->load($params+$this->apply($this->load($params),range(1,4)));
+        self::assertSame(['zone'=>'Europe/Sofia','offsets'=>[7200,10800],'matches'=>4,'current'=>2],
+            $this->load(['sourceZone'=>'Europe/Moscow'])['zoneHint']['suggestion']);
+        $this->load($this->apply($this->load(),range(1,4)));
+        self::assertNull($this->load(['sourceZone'=>'UTC'])['zoneHint']);
     }
 
     public function testDetailedStatementPairsAndTotals(): void
@@ -416,5 +526,16 @@ final class TransactionImportTest extends TestCase
         $this->rejected($p+$this->apply($plan,[1]),409);
         file_put_contents($this->path,str_replace('135','136',$input));
         $this->rejected($this->apply($plan,[1]),409);
+        $two=$input."\n-136;1;12;11;2026-01-05 11:35:00;;3;\n136;1;11;12;2026-01-05 11:35:00;;3;";
+        file_put_contents($this->path,$two);
+        $params=['sourceZone'=>'Europe/Sofia']+$this->map($plan,['Карта'=>'bank']);
+        $this->load($params+$this->apply($this->load($params),[1,2]));
+        $mapped=$this->map($plan,['Карта'=>'bank']);
+        self::assertSame(2,$this->load($mapped)['zoneHint']['suggestion']['matches']);
+        $zip=new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('backup.txt',$two);
+        $zip->close();
+        self::assertSame('Europe/Sofia',$this->load($mapped)['zoneHint']['suggestion']['zone']);
     }
 }

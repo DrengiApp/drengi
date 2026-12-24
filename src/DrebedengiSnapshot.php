@@ -259,6 +259,7 @@ final class DrebedengiSnapshot
                 $stamp = $r['oper_timestamp']??null;
                 Problem::check($stamp===null || is_int($stamp), 'Неверное время проводки в снимке.');
                 if ($stamp===null && strlen($wall)<=19) ++$missingTime;
+                $floating = $operations && $stamp===null && strlen($wall)===19;
                 [$wall,$moment] = Clock::imported($wall,$timezone,$stamp,$opening);
                 $minor = self::minor($r);
                 $account = self::id($r['place_id']??null);
@@ -289,7 +290,7 @@ final class DrebedengiSnapshot
                 Problem::check(!isset($seen[$key]), 'Повторный идентификатор строки снимка.');
                 $seen[$key] = true;
                 $data->add('entries', compact('op','wall','kind','account','asset','minor','ref') + [
-                    'original'=>$id,'zone'=>'archive','moment'=>$moment,'tags'=>$labels,'note'=>$r['comment']??'',
+                    'original'=>$id,'zone'=>$floating ? $timezone : 'archive','moment'=>$moment,'tags'=>$labels,'note'=>$r['comment']??'',
                     'author'=>isset($r['author_id']) ? 'srcu'.self::id($r['author_id']) : null,
                 ]);
             }

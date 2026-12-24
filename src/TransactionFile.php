@@ -19,6 +19,7 @@ final class TransactionFile
     public int $count = 0;
     public int $first = PHP_INT_MAX;
     public int $last = PHP_INT_MIN;
+    public array $walls = [];
     private array $keys = [];
     private \SplTempFileObject $rows;
 
@@ -51,7 +52,12 @@ final class TransactionFile
     {
         Problem::check(++$this->count<=150000,'Больше 150 000 операций. Раздели файл на части.');
         $used = [];
-        foreach ($lines as $line) {
+        $wall = null;
+        $floating = true;
+        foreach ($lines as $index=>$line) {
+            $floating = $floating && $line['floating'] && ($wall===null || $wall===$line['wall']);
+            $wall = $line['wall'];
+            unset($lines[$index]['floating']);
             foreach ([$line['account'],$line['asset'],$line['ref'],...$line['tags']] as $key) {
                 if ($key!==null) $used[$key] = true;
             }
@@ -59,8 +65,10 @@ final class TransactionFile
             $this->first = min($this->first,$time);
             $this->last = max($this->last,$time);
         }
+        $wall = !$error && $floating && $wall!==null ? strtotime($wall.' UTC') : null;
+        if ($wall!==null) $this->walls[$wall] = $wall;
         foreach ($used as $key=>$_) ++$this->items[$key]['uses'];
-        $data = json_encode([$number,$lines,$error,$sample],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)."\n";
+        $data = json_encode([$number,$lines,$error,$sample,$wall],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)."\n";
         Problem::check($this->rows->fwrite($data)===strlen($data),'Не удалось подготовить строки импорта.',500);
     }
 
@@ -82,8 +90,8 @@ final class TransactionFile
                 if (isset($names['xl/workbook.xml'])) {
                     (new TransactionTable($this,$zone,$columns))->spreadsheet(new TransactionSpreadsheet($zip,$sheet));
                 } elseif ($prefix!==null || (count($names)===1 && self::backup($zip->getFromName(array_key_first($names),32)))) {
-                    [,,$this->format,,,$this->warnings] = (new BookArchive($db))->stage($zip,$zone,operations:true);
-                    $this->archive($db);
+                    [,,$this->format,$native,,$this->warnings] = (new BookArchive($db))->stage($zip,$zone,operations:true);
+                    $this->archive($db,$native);
                 } else {
                     $this->format = 'Таблицы Дребеденег';
                     (new TransactionTable($this,$zone,$columns))->zip($zip,array_keys($names));
@@ -95,10 +103,10 @@ final class TransactionFile
                 $this->format = 'Расширенный формат Дребеденег';
                 $source = new BookData($db);
                 $stream = fopen($path,'rb');
-                try { $this->warnings = DrebedengiBackup::read($stream,$source,$zone); }
+                try { $this->warnings = DrebedengiBackup::read($stream,$source,$zone,operations:true); }
                 finally { fclose($stream); }
                 $source->check(false,null);
-                $this->archive($db);
+                $this->archive($db,false);
             } else {
                 (new TransactionTable($this,$zone,$columns))->table($file->getClientOriginalName(),file_get_contents($path));
             }
@@ -115,7 +123,7 @@ final class TransactionFile
         return str_starts_with(ltrim($signature,"\xEF\xBB\xBF \t\n\r"),'[currency]');
     }
 
-    private function archive(Connection $db): void
+    private function archive(Connection $db, bool $native): void
     {
         $objects = $db->fetchAllAssociativeIndexed("SELECT id,name,parent,kind,debt FROM pg_temp.objects WHERE kind<>'author'");
         $ids = $assets = $scales = [];
@@ -138,7 +146,7 @@ final class TransactionFile
         $op = null;
         $lines = [];
         $sql = <<<'SQL'
-            SELECT op,wall,moment,kind,account,ref,asset,minor::text,note,array_to_json(tags) AS tags
+            SELECT op,wall,moment,zone,kind,account,ref,asset,minor::text,note,array_to_json(tags) AS tags
             FROM pg_temp.entries WHERE kind<>'opening' ORDER BY min(id) OVER (PARTITION BY op),id
             SQL;
         foreach ($db->iterateAssociative($sql) as $r) {
@@ -148,6 +156,7 @@ final class TransactionFile
             }
             $op = $r['op'];
             unset($r['op']);
+            $r['floating'] = !$native && $r['zone']!=='archive';
             $r['zone'] = 'archive';
             $r['account'] = $ids[$r['account']];
             $r['ref'] = $r['ref']===null ? null : $ids[$r['ref']];
