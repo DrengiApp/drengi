@@ -222,7 +222,7 @@ final class TelegramScreen
     {
         [$text,$entities] = self::summary($form,$d,'✅ Записано');
         return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>[
-            [['text'=>'✏️ Редактировать','callback_data'=>'edit'],['text'=>'➕ Новая операция','callback_data'=>'new']],
+            [['text'=>'✏️ Редактировать','callback_data'=>'edit']],
         ]]];
     }
 

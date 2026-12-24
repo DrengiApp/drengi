@@ -156,12 +156,19 @@ final class TelegramDialog
         if ($new || !$old) {
             if ($old) $out[] = ['method'=>'editMessageReplyMarkup','fields'=>['message_id'=>$old,'reply_markup'=>['inline_keyboard'=>[]]]];
             $this->state['message'] = null;
-            $out[] = $this->reply($fields)+['track'=>'dialog'];
+            $out[] = ($new ? $this->reply($fields) : ['method'=>'sendMessage','fields'=>$fields])+['track'=>'dialog'];
         } else {
             $out[] = ['method'=>'editMessageText','fields'=>['message_id'=>$old]+$fields,'track'=>'dialog'];
         }
         $this->chat->remember($this->state);
         return $out;
+    }
+
+    private function home(bool $new=false): array
+    {
+        $this->resetForm();
+        $available = (bool)$this->db->fetchOne('SELECT 1 FROM telegram_ai');
+        return $this->show(TelegramScreen::home($this->form,$available),$new);
     }
 
     private function editor(array $draft, bool $new=false, string $lead=''): array
@@ -189,9 +196,7 @@ final class TelegramDialog
                 // Fall through when the displayed form isn't ready to apply.
             case 'home':
             case 'discard':
-                $this->resetForm();
-                $available = (bool)$this->db->fetchOne('SELECT 1 FROM telegram_ai');
-                return $this->show(TelegramScreen::home($form,$available),$new);
+                return $this->home($new);
             case 'settings':
                 $this->resetForm();
                 return $this->show(TelegramScreen::settings($form,$this->books),$new);
@@ -366,7 +371,9 @@ final class TelegramDialog
         } else {
             if ($receipt) $out[] = ['method'=>'editMessageText','fields'=>['message_id'=>$this->state['message'],
                 'text'=>'Окей, поправил.','reply_markup'=>['inline_keyboard'=>[]]]];
-            $this->chat->remember(['access'=>$this->access,'permission'=>$this->form->budget['permission']]);
+            // The receipt keeps its edit button. Start a separate menu in the same budget.
+            $this->state = [];
+            array_push($out,...$this->home());
         }
         return $out;
     }

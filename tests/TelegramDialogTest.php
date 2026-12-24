@@ -159,7 +159,13 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(0,$this->send($apply));
         self::assertNull($this->chat->receipt($first));
         self::assertNull($this->chat->receipt($third));
-        self::assertSame($third,$this->send('Да, верно!'));
+        $next = $this->send('Да, верно!');
+        self::assertGreaterThan($third,$next);
+        self::assertSame($next,$this->chat->dialog()['message']);
+        self::assertArrayNotHasKey('reply_parameters',$this->messages[$next]);
+        self::assertStringStartsWith('Бюджет: ',$this->messages[$next]['text']);
+        $this->key($next,'Расход');
+        self::assertSame([[['text'=>'✏️ Редактировать','callback_data'=>'edit']]],$this->messages[$third]['reply_markup']['inline_keyboard']);
         $record = $this->chat->receipt($third);
         $read = new Reports($this->db,'Europe/Berlin');
         $line = $read->lines($record['op'])[0];
@@ -168,12 +174,17 @@ final class TelegramDialogTest extends TestCase
         $ack = $this->send('Ой, не 20, а 20 и 5 центов',$third);
         self::assertSame($this->id-1,$this->messages[$ack]['reply_parameters']['message_id']);
         self::assertSame('Окей, поправил.',$this->messages[$ack]['text']);
+        self::assertSame($next,$this->chat->dialog()['message']);
         self::assertSame('-2005',$read->lines($record['op'])[0]['minor']);
         self::assertStringContainsString('20,05',$this->messages[$third]['text']);
         self::assertSame(4,$this->calls);
         $draft = $this->send('не, это евро с карты',$third);
         self::assertSame('cash',$read->lines($record['op'])[0]['account']);
-        $this->tap($draft,'Применить');
+        $menu = $this->tap($draft,'Применить');
+        self::assertGreaterThan($draft,$menu);
+        $this->key($menu,'Расход');
+        self::assertSame([],$this->messages[$draft]['reply_markup']['inline_keyboard']);
+        $this->key($third,'Редактировать');
         self::assertSame('bank',$read->lines($record['op'])[0]['account']);
         self::assertStringContainsString('Основная карта',$this->messages[$third]['text']);
         self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
@@ -540,7 +551,7 @@ final class TelegramDialogTest extends TestCase
             $result = match ($method) {
                 'getUpdates'=>$batch,
                 'getFile'=>['file_path'=>'voice/file.oga'],
-                'sendMessage'=>['message_id'=>4],
+                'sendMessage'=>['message_id'=>$batch[0]['update_id']+1],
                 'editMessageText'=>['message_id'=>$fields['message_id']],
             };
             return [200,json_encode(['ok'=>true,'result'=>$result])];
@@ -563,7 +574,10 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
         $worker->poll();
         self::assertSame('editMessageText',$calls[6][0]);
-        self::assertSame(6,$calls[7][1]['offset']);
+        self::assertSame('sendMessage',$calls[7][0]);
+        self::assertSame(6,$this->chat->dialog()['message']);
+        self::assertNull($this->chat->receipt(6));
+        self::assertSame(6,$calls[8][1]['offset']);
         self::assertSame($version,$this->chat->receipt(4)['version']);
         self::assertSame(1,$this->db->fetchOne("SELECT count(*) FROM history WHERE action='create'"));
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
