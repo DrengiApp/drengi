@@ -33,7 +33,7 @@ final class AiSettingsTest extends TestCase
     {
         $s = $this->settings;
         $first = $s->manage(true,false);
-        self::assertFalse($first['own'] || $first['telegram'] || $first['receipts']);
+        self::assertFalse($first['own'] || $first['telegram'] || $first['receipts'] || $first['receiptItems']);
         $token = bin2hex(random_bytes(32));
         $global = $s->manage(true,true,['token'=>$token,'own'=>true,'telegram'=>true]+$first);
         self::assertStringNotContainsString($token,json_encode($global).$this->db->fetchOne('SELECT box FROM ai_connections'));
@@ -46,14 +46,14 @@ final class AiSettingsTest extends TestCase
             }
         }
         Database::inBook($this->db,'personal',function ($db) use ($s) {
-            $usage = static fn()=>$db->fetchAssociative('SELECT base,telegram,receipts FROM effective_ai');
+            $usage = static fn()=>$db->fetchAssociative('SELECT base,telegram,receipts,"receiptItems" FROM effective_ai');
             $budget = $s->manage(false,false);
             self::assertSame($budget['shared'],$usage());
             $limited = $s->manage(false,true,['telegram'=>false,'receipts'=>true]+$budget);
             self::assertFalse($usage()['telegram'] || $usage()['receipts']);
             $url = 'https://ai.example.com/v1';
             $local = $s->manage(false,true,['token'=>bin2hex(random_bytes(20)),'base'=>$url,'own'=>true]+$limited);
-            self::assertSame(['base'=>$url,'telegram'=>false,'receipts'=>true],$usage());
+            self::assertSame(['base'=>$url,'telegram'=>false,'receipts'=>true,'receiptItems'=>true],$usage());
             $s->manage(false,true,['own'=>false,'telegram'=>true]+$local);
             self::assertSame($budget['shared'],$usage());
             self::assertNull($db->fetchOne('SELECT box FROM ai_connections WHERE book IS NOT NULL'));
@@ -61,6 +61,68 @@ final class AiSettingsTest extends TestCase
         self::assertFalse($s->manage(true,true,['own'=>false]+$global)['own']);
         $this->db->executeStatement("DELETE FROM sessions WHERE digest='verified'");
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM ai_connections'));
+    }
+
+    public function testReceiptPermissionsAreIndependentAndCheckedAtExecution(): void
+    {
+        $db = $this->db;
+        $settings = $this->settings;
+        $settings->manage(true,true,['own'=>true,'receipts'=>true,'receiptItems'=>true,
+            'token'=>bin2hex(random_bytes(16))]+$settings->manage(true,false));
+        Database::inBook($db,'personal',function () use ($db,$settings) {
+            $db->executeStatement("INSERT INTO receipt_rules(id,shop,name,unit,template,ref)
+                VALUES(repeat('c',64),'demo','Milk premium','l','Молоко','hobby')");
+            $inbox = new Drengi\Receipts($db,'UTC','me','Demo');
+            $local = $settings->manage(false,false);
+            foreach ([[false,false],[true,false],[false,true],[true,true]] as $i=>[$images,$details]) {
+                $calls = [];
+                $send = static function ($url,$key,$input) use (&$calls,$i) {
+                    $name = $calls[] = $input['response_format']['json_schema']['name'];
+                    $content = $input['messages'][1]['content'];
+                    if ($name==='receipt_document') {
+                        self::assertStringStartsWith('data:image/jpeg;base64,',$content[1]['image_url']['url']);
+                        self::assertStringNotContainsString('category',$content[0]['text']);
+                        $answer = ['seller'=>'Shop','when'=>'2026-03-0'.($i+1).' 11:00:00','currency'=>'EUR','total'=>'',
+                            'discount'=>'','payments'=>[],'unpaid'=>false,
+                            'items'=>[['name'=>'Milk','amount'=>'3','page'=>1],['name'=>'Bread','amount'=>'2','page'=>1]]];
+                    } else {
+                        self::assertSame('receipt_suggestions',$name);
+                        $sent = json_decode($content,true);
+                        self::assertSame('Увлечения',$sent['examples'][0]['category']);
+                        self::assertStringNotContainsString('image_url',$content);
+                        self::assertStringNotContainsString('account',$content);
+                        $answer = ['suggestions'=>[['row'=>0,'category'=>array_search('Увлечения',$sent['categories'],true),
+                            'template'=>'Молоко','amount'=>'500'],['row'=>500,'category'=>0,'template'=>'Ignore']]];
+                    }
+                    return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode($answer)]]]];
+                };
+                $read = static fn($qr)=>['issuerTaxNumber'=>'00000000','iic'=>$qr['query']['iic'],'totalPrice'=>5,
+                    'items'=>[['name'=>'Milk','priceAfterVat'=>5]]];
+                $payload = ['request'=>$db->fetchOne('SELECT gen_random_uuid()'),'account'=>'bank'];
+                if (!$images && $details) $payload['source'] = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000'
+                    .'&iic=aaaa0000111122223333444455556666&crtd=2026-03-03T11:00:00Z&prc=5';
+                $photo = (new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer(240)))->writeString('Unknown '.$i);
+                $id = $inbox->add($payload,[$photo])['receipt']['id'];
+                $local = $settings->manage(false,true,['receipts'=>$images,'receiptItems'=>$details]+$local);
+                self::assertNull($settings->receipt($id));
+                $worker = new Drengi\ReceiptWorker($db,$read,$settings,$send);
+                self::assertTrue($worker->process());
+                $row = $inbox->show($id)['receipt'];
+                self::assertSame(array_merge($images ? ['receipt_document'] : [],$details ? ['receipt_suggestions'] : []),
+                    $calls,$row['issue']);
+                if (!$images && !$details) {
+                    self::assertNull($row['op']);
+                    continue;
+                }
+                self::assertNotNull($row['op'],$row['issue']);
+                self::assertFalse($row['completed']);
+                self::assertSame('5',$row['data']['total']);
+                self::assertSame($details,$row['data']['items'][0]['ai']??false);
+                self::assertSame($images ? '3' : '5',$row['data']['items'][0]['amount']);
+                if ($details) self::assertSame('hobby',$row['data']['items'][0]['ref']);
+                if ($images) self::assertCount(1,$row['files']);
+            }
+        },true,'me');
     }
 
     public function testOnlyConsentingParticipantCanUseSelectedProvider(): void

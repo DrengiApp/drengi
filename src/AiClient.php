@@ -74,13 +74,21 @@ final readonly class AiClient
         return trim($text);
     }
 
-    public function extract(string $instructions, #[\SensitiveParameter] array $input, array $schema, string $name='transaction_patch'): array
+    public function extract(string $instructions, #[\SensitiveParameter] array $input, array $schema, string $name='transaction_patch',
+                            #[\SensitiveParameter] array $images=[], int $tokens=700): array
     {
+        $content = json_encode($input,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        if ($images) {
+            $content = [['type'=>'text','text'=>$content]];
+            foreach ($images as $jpeg) {
+                $content[] = ['type'=>'image_url','image_url'=>['url'=>'data:image/jpeg;base64,'.base64_encode($jpeg)]];
+            }
+        }
         $request = ['model'=>$this->config['model'],'messages'=>[
             ['role'=>'system','content'=>$instructions],
-            ['role'=>'user','content'=>json_encode($input,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)],
+            ['role'=>'user','content'=>$content],
         ],'response_format'=>['type'=>'json_schema','json_schema'=>['name'=>$name,'strict'=>true,'schema'=>$schema]],
-            'max_completion_tokens'=>700,'store'=>false];
+            'max_completion_tokens'=>$tokens,'store'=>false];
         if ($request['model']===self::LUNA && rtrim($this->config['base'],'/')===self::DEFAULTS['base']) {
             $request['reasoning_effort'] = 'none';
         }

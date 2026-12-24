@@ -90,6 +90,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await checkThemes(page)
   assert.ok(!await page.getByLabel('Использовать для Telegram').isChecked())
   assert.ok(!await page.getByLabel('Использовать для распознавания чеков').isChecked())
+  assert.ok(!await page.getByLabel('Использовать для разбора содержимого чеков').isChecked())
   await page.locator('input[name=base]').fill('https://drengi.example.com/v1')
   await key.fill(randomUUID())
   const savedBudget=page.waitForResponse(origin+'/api/saveBudgetAi')

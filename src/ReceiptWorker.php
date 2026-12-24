@@ -7,7 +7,8 @@ use Doctrine\DBAL\Connection;
 
 final readonly class ReceiptWorker
 {
-    public function __construct(private Connection $db, private ?\Closure $fetch=null) {}
+    public function __construct(private Connection $db, private ?\Closure $fetch=null,
+        private ?AiSettings $ai=null, private ?\Closure $provider=null) {}
 
     public function run(): int
     {
@@ -60,6 +61,14 @@ final readonly class ReceiptWorker
             $qr = ReceiptScan::fiscal($task['data']['qr']??$task['source'],$pages);
             if ($qr && !$this->identify($job,$task,$qr)) return true;
             [$data,$evidence,$issue] = $this->read($task,$qr);
+            if ($this->ai) {
+                try {
+                    $this->assist($job,$task,$pages,$data,$issue);
+                } catch (Problem|\TypeError|\JsonException) {
+                    $issue = $issue ?: 'ИИ не смог помочь. Продолжи вручную или повтори распознавание.';
+                }
+            }
+            unset($pages);
             $this->inside($job,function () use ($id,$job,$task,$data,$evidence,$issue) {
                 $row = $this->db->fetchAssociative('SELECT op,op_version FROM receipts WHERE id=? AND lease=?',[$id,$task['lease']]);
                 if (!$row) return; // A user edited, retried or deleted the receipt, or another worker took over.
@@ -89,7 +98,7 @@ final readonly class ReceiptWorker
                     data=?,evidence=coalesce(?,evidence),issue=?,op=?,op_version=? WHERE id=?',[
                     json_encode($data,JSON_THROW_ON_ERROR),$evidence ? json_encode($evidence,JSON_THROW_ON_ERROR) : null,
                     $issue,$row['op'],$row['op_version'],$id]);
-                if ($evidence && self::complete($data)) {
+                if ($evidence && empty($data['ai']) && self::complete($data)) {
                     $media = new ReceiptFiles($this->db);
                     if (!in_array('application/pdf',array_column($media->listing($id),'mime'),true)) $media->remove($id);
                 }
@@ -105,6 +114,56 @@ final readonly class ReceiptWorker
             });
         }
         return true;
+    }
+
+    private function connection(array $job, array $task): ?array
+    {
+        return $this->inside($job,function () use ($task) {
+            if (($this->member()['access_id']??null)!==$task['member']['access_id']) return null;
+            return $this->ai->receipt($task['lease'],$this->provider);
+        });
+    }
+
+    private function assist(array $job, array $task, array $pages, array &$data, string &$issue): void
+    {
+        if (!$data['items']) {
+            $config = $this->connection($job,$task);
+            $images = ($config['images']??false) ? array_column($pages,'image') : [];
+            $text = ($config['details']??false) && empty($data['qr']) ? $task['source'] : '';
+            if (!$images && $text==='') return;
+            $parsed = ReceiptAi::read($config['client'],$text,$images);
+            $current = $this->connection($job,$task);
+            if (!$current || $current['version']!==$config['version'] || !$current[$images ? 'images' : 'details']) return;
+            if (!empty($parsed['when']) && !$task['op'] && empty($data['qr'])) {
+                Clock::at($parsed['when'],$data['zone']);
+                $data['when'] = $parsed['when'];
+            }
+            unset($parsed['when']);
+            foreach (['currency','total','seller','payments'] as $field) {
+                if (($parsed[$field]??'')==='' || (!empty($data['qr']) && !empty($data[$field]))) unset($parsed[$field]);
+            }
+            if (empty($parsed['total']) && empty($parsed['items']) && empty($data['total'])) return;
+            $data = $parsed+$data;
+            $issue = !empty($data['overlap']) ? 'Проверь повторяющиеся строки на стыке страниц.' : '';
+        }
+        if (!$data['items']) return;
+        $config = $this->connection($job,$task);
+        if (!($config['details']??false)) return;
+        $context = $this->inside($job,function () use ($job,&$data) {
+            $ledger = new ReceiptLedger($this->db,$data['zone'],$job['buyer'],'');
+            $ledger->suggest($data);
+            return ReceiptAi::context($this->db,$data);
+        });
+        if (!$context) return;
+        foreach (array_chunk($context['unknown'],60) as $items) {
+            $current = $this->connection($job,$task);
+            if (!($current['details']??false) || $current['version']!==$config['version']) return;
+            $proposed = $data;
+            ReceiptAi::suggest($config['client'],['unknown'=>$items]+$context,$proposed);
+            $current = $this->connection($job,$task);
+            if (!($current['details']??false) || $current['version']!==$config['version']) return;
+            $data = $proposed;
+        }
     }
 
     private function identify(array $job, array &$task, array $qr): bool

@@ -23,7 +23,8 @@ $app = new Application('Drengi', trim(file_get_contents(dirname(__DIR__).'/VERSI
 $app->addCommand(new MigrateCommand($factory));
 $app->addCommand(new Drengi\RateCommand($db));
 $app->addCommand((new Command('receipts'))->setDescription('Обрабатывать очередь чеков.')
-    ->setCode(static fn():int=>(new Drengi\ReceiptWorker($db))->run()));
+    ->setCode(static fn():int=>(new Drengi\ReceiptWorker($db,ai:
+        new Drengi\AiSettings($db,Drengi\Installation::secretKey('ai'))))->run()));
 $app->addCommand((new Command('telegram'))->setDescription('Принимать обновления подключённого бота.')
     ->setCode(static fn():int=>(new Drengi\TelegramWorker($db,
         new Drengi\TelegramSettings($db,Drengi\Installation::secretKey('telegram')),

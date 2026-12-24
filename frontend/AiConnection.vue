@@ -19,6 +19,7 @@ function changeKey(){
   const f=form.value,initial=config.value
   f.telegram=f.own===initial.own && initial.telegram
   f.receipts=f.own===initial.own && initial.receipts
+  f.receiptItems=f.own===initial.own && initial.receiptItems
 }
 async function save(){
   if(busy.value)return
@@ -80,10 +81,16 @@ async function save(){
       <small v-if="!form.own && config.shared && !config.shared.telegram">Владелец отключил Telegram для общего ключа.</small>
       <label class="inline" :for="id+'receipts'">
         <input :id="id+'receipts'" v-model="form.receipts" name="receipts" type="checkbox" :disabled="busy">
-        Использовать для распознавания чеков
+        Использовать для распознавания чеков по изображениям
       </label>
       <small v-if="!form.own && config.shared && !config.shared.receipts">Владелец отключил распознавание чеков для общего ключа.</small>
-      <small>Для передачи текста и голоса из Telegram нужно также согласие участника в «Предпочтениях». Разрешение для чеков пока только сохраняется.</small>
+      <small>Если QR не дал состав покупки, сервис получит снимки или страницы PDF. Для этого нужна модель с поддержкой изображений.</small>
+      <label class="inline" :for="id+'receipt-items'">
+        <input :id="id+'receipt-items'" v-model="form.receiptItems" name="receiptItems" type="checkbox" :disabled="busy">
+        Использовать для разбора содержимого чеков
+      </label>
+      <small v-if="!form.own && config.shared && !config.shared.receiptItems">Владелец отключил разбор содержимого для общего ключа.</small>
+      <small>Сервис сможет читать текст чека, получать названия товаров, категории и похожие примеры из этого бюджета. Для текста и голоса из Telegram нужно также согласие участника в «Предпочтениях».</small>
     </template>
     <label v-if="installation && config.own" class="inline" :for="id+'remove'">
       <input :id="id+'remove'" v-model="form.own" :true-value="false" :false-value="true" name="remove" type="checkbox" :disabled="busy" @change="changeKey">
