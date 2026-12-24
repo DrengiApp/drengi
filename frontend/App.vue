@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {nextTick,ref,watch} from 'vue'
+import {computed,nextTick,provide,ref,watch} from 'vue'
 import {account,api,asof,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
   local,oauthTicket,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
@@ -123,6 +123,8 @@ const go:Go=(to,preset)=>{
   if(to==='home' && !matchMedia('(pointer: coarse)').matches)
     nextTick(()=>document.querySelector<HTMLInputElement>('.composer .amount-input')?.focus({preventScroll:true}))
 }
+// Keep an open receipt review (and its unsaved choices) on screen.
+provide('tagReport',computed(()=>saving.value||review.value?undefined:go))
 window.addEventListener('popstate',e=>{
   revision.value=e.state?.visit||0
   op.value='';menu.value=false

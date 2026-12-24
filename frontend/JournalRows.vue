@@ -1,47 +1,48 @@
 <script setup lang="ts">
-import {computed} from 'vue'
+import {computed,useId} from 'vue'
 import {formatDay,label,pairedLines,same,singular, type Line} from './model'
 import {sums} from './money'
 import Icon from './Icon.vue'
 import AccountName from './AccountName.vue'
 import Money from './Money.vue'
-const p=defineProps<{rows:Line[][];dated?:boolean;target?:string}>()
+import LineNotes from './LineNotes.vue'
+const p=defineProps<{rows:Line[][];dated?:boolean;target?:string;tag?:string}>()
+const prefix=useId()
 const emit=defineEmits<{open:[id:string]}>()
 const display=computed(()=>p.rows.map((rows,i)=>{
   const pair=pairedLines(rows), paired=!!pair
-  const a=pair?.from||rows[0], b=pair?.to, fee=pair?.fee, k=a.kind
   const hits=rows.filter(same)
+  const shown=p.tag?hits:rows
+  const a=pair?.from||shown[0], b=pair?.to, fee=pair?.fee, k=a.kind
   const when=hits.map(r=>r.when).sort().at(-1)!
   const value=!p.target||hits.every(r=>r.asset===p.target)?undefined:hits.some(r=>r.converted==null)?null:
     hits.reduce((n,r)=>n+BigInt(r.converted!),0n)
   if(fee && same(fee) && !same(a) && b && !same(b)){
     const notes=k==='exchange'?'Обмен валют · '+label(a.account):'Комиссия · '+label(a.account)+' → '+label(b.account)
-    return {a:fee,k:'expense' as const,main:label(fee.ref),accounts:[fee.account],notes,tags:fee.tags,
+    return {a:fee,k:'expense' as const,main:label(fee.ref),accounts:[fee.account],notes:[fee],group:notes,
       paired:false,split:false,when,newDate:p.dated && (!i||p.rows[i-1][0].when.slice(0,10)!==when.slice(0,10)),sums:sums([fee]),value}
   }
-  const split=!paired && rows.length>1
-  const main=paired?'':split?(k==='expense'?'Покупка':'Доход')+' · '+rows.length+' поз.':label(a.ref)||singular[k]
-  const accounts=k==='transfer'?[a.account,b!.account]:split?[...new Set(rows.map(r=>r.account))]:[a.account]
-  const notes=[...new Set(rows.filter(r=>!paired||r.kind===k).map(r=>r.note).filter(Boolean))].join(', ')
-  const group=split?[...new Set(rows.map(o=>label(o.ref)))].join(' · '):''
+  const split=!paired && shown.length>1
+  const main=paired?'':split?(k==='expense'?'Покупка':'Доход')+' · '+shown.length+' поз.':label(a.ref)||singular[k]
+  const accounts=k==='transfer'?[a.account,b!.account]:split?[...new Set(shown.map(r=>r.account))]:[a.account]
+  const group=split?[...new Set(shown.map(o=>label(o.ref)))].join(' · '):''
   const newDate=p.dated && (!i || p.rows[i-1].filter(same).map(r=>r.when).sort().at(-1)?.slice(0,10)!==when.slice(0,10))
-  const tags=[...new Set(hits.flatMap(r=>r.tags))]
-  return {a,b,k,fee,split,paired,main,accounts,notes,tags,group,when,newDate,partial:split&&rows.some(r=>!same(r)),sums:sums(hits),value}
+  return {a,b,k,fee:p.tag&&fee&&!same(fee)?undefined:fee,split,paired,main,accounts,notes:hits,group,when,newDate,
+    partial:!paired&&hits.length<rows.length,sums:sums(hits),value}
 }))
 </script>
 <template>
   <div class="journal-rows">
     <template v-for="o in display" :key="o.a.op">
       <h3 v-if="o.newDate" class="divider-title">{{formatDay(o.when,true)}}</h3>
-      <button class="entry" @click="emit('open',o.a.op)">
+      <div class="entry" :id="prefix+'-'+o.a.id" @click="emit('open',o.a.op)">
         <span class="type-marker" :class="o.k"><Icon :name="o.split?'split':o.k"/></span>
         <span class="row-info">
-          <strong class="op-title">
+          <button type="button" class="op-title" :aria-labelledby="prefix+'-'+o.a.id">
             <span v-if="o.main">{{o.main}}</span>
             <AccountName v-for="(id,i) in o.accounts" :key="id" :account="id" :arrow="o.paired&&i>0?'→':undefined" :class="{subtle:!o.paired}"/>
-          </strong>
-          <span class="note" v-if="o.notes||o.group">{{o.notes||o.group}}</span>
-          <span class="metatags" v-if="o.tags.length">{{o.tags.map(label).join(' · ')}}</span>
+          </button>
+          <LineNotes :rows="o.notes" separator=", " :fallback="o.group"/>
         </span>
         <span class="entry-value">
           <template v-if="o.paired">
@@ -60,7 +61,7 @@ const display=computed(()=>p.rows.map((rows,i)=>{
           </template>
         </span>
         <time>{{o.when.slice(11,16)}}</time>
-      </button>
+      </div>
     </template>
   </div>
 </template>

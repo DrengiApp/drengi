@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,ref,watch} from 'vue'
+import {computed,nextTick,ref,useId,watch} from 'vue'
 import {accounts,afterCut,cutLabel,defaultAccount,displayAsset,prefs,iso,items,path,period,singular,unitOptions,units,zone,type Filters,type Go,type Line} from './model'
 import {useData} from './useData'
 import {useFilters} from './useFilters'
@@ -14,9 +14,11 @@ import Icon from './Icon.vue'
 import Pager from './Pager.vue'
 import Period from './Period.vue'
 import Notice from './Notice.vue'
+import LineNotes from './LineNotes.vue'
 
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{open:[id:string];receipt:[id:string]}>()
+const prefix=useId()
 const f=ref<Filters>({...period(),account:defaultAccount(),...p.initial})
 const offset=ref(0),settings=ref(false),top=ref<HTMLElement>()
 const openings=ref(false)
@@ -95,11 +97,11 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
         <button class="link" @click="go('journal',{...f,target,mode:prefs.statementCurrent?'current':'historical'})">В журнал<Icon name="next" :size="15"/></button>
       </div>
       <div v-if="data.total" class="stmt-row headings"><span>Дата и время</span><span>Операция</span><span>Движение</span><span>Остаток</span></div>
-      <button class="stmt-row" v-for="r of data.rows" :key="r.id" @click="emit('open',r.op)">
+      <div class="stmt-row" v-for="r of data.rows" :key="r.id" :id="prefix+'-'+r.id" @click="emit('open',r.op)">
         <time>{{iso(r.when)}} <small>{{r.when.slice(11,16)}}</small></time>
         <span class="row-info">
-          <strong class="op-title">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/></strong>
-          <span v-if="r.note" class="note">{{r.note}}</span>
+          <button type="button" class="op-title" :aria-labelledby="prefix+'-'+r.id">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/></button>
+          <LineNotes :rows="[r]"/>
         </span>
         <span class="statement-amount">
           <template v-if="valuation && r.asset!==valuation.asset">
@@ -110,7 +112,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
           <Money v-else :asset="r.asset" :n="r.minor" :class="BigInt(r.minor)>0n?'positive':'negative'" signed/>
         </span>
         <Money class="remaining" :asset="r.asset" :n="r.running!"/>
-      </button>
+      </div>
       <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
     </template>
     <Notice v-if="!filters.error&&!error" error="" :loading="loading" :empty="!data?.total"/>

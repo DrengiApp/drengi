@@ -102,7 +102,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
           </span>
           <button v-if="totals.length>4" class="link" @click="prefs.journalTotals=!prefs.journalTotals">{{prefs.journalTotals?'Свернуть':'Ещё '+(totals.length-4)}}</button>
         </div>
-        <JournalRows :rows="data.ops" :target="filter.target" :dated="!daily" @open="emit('open',$event)"/>
+        <JournalRows :rows="data.ops" :target="filter.target" :tag="filter.tag" :dated="!daily" @open="emit('open',$event)"/>
         <div class="between" v-if="daily&&!data.total">
           <button v-if="data.earlier" class="link" @click="day=data.earlier">← {{formatDay(data.earlier)}}</button>
           <button v-if="data.later" class="link" @click="day=data.later">{{formatDay(data.later)}} →</button>

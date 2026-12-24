@@ -471,13 +471,16 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .type-marker.exchange {color:var(--lilac)}
 .row-info,.entry-value {display:flex;flex-direction:column;gap:4px}
 .row-info {font-weight:400;overflow:hidden}
-.row-info>strong {font-weight:550;line-height:1.38;overflow-wrap:anywhere}
+.row-info>.op-title {font-weight:550;line-height:1.38;overflow-wrap:anywhere}
+.entry,.stmt-row:not(.headings) {cursor:pointer}
+:is(.entry,.stmt-row):has(.op-title:focus-visible) {outline:2px solid var(--ring)}
+.op-title:focus-visible {outline:none}
 .row-info .note {font-size:.91rem;line-height:1.35;color:var(--muted)}
 .op-title {display:flex;flex-wrap:wrap;gap:0 8px}
 .op-account {display:flex;align-items:start;gap:5px}
 .op-account :is(img,.icon) {width:1.1em;height:1lh}
 .sep {flex:none;color:var(--dim)}
-.entry .row-info>.note,.stmt-row .note {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+:is(.entry,.stmt-row) .row-info>.note:not(:has(a)) {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .entry .metatags,.metatags {font-size:.8rem;color:var(--sky)}
 .entry-value {align-items:end;gap:2px}
 .entry-value small,.entry time,.stmt-row time {color:var(--muted);font-weight:450}

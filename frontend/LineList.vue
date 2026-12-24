@@ -5,18 +5,17 @@ import {exchangeRate,sums} from './money'
 import AccountName from './AccountName.vue'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
+import LineNotes from './LineNotes.vue'
 const p=defineProps<{lines:Line[];detail?:boolean;historical?:boolean}>()
 const author=(id:string)=>p.historical?id:items.value[id]?.assigned_to||id
 function display(r:Line,to?:Line,fee?:Line){
   const parts=to?[r,to]:[r]
-  const note=[...new Set(parts.map(o=>o.note).filter(Boolean))].join('\n')
-  const tags=[...new Set(parts.flatMap(o=>o.tags))]
   const authors=[...new Set(parts.map(o=>o.author).filter(Boolean).map(author))]
   const feeAuthor=fee?.author&&author(fee.author)
   const feeCategory=fee&&path(fee.ref)
   const rate=to&&to.asset!==r.asset&&p.detail&&!hidden.value&&units.value[r.asset]&&units.value[to.asset]
     ?exchangeRate(-BigInt(r.minor),units.value[r.asset],BigInt(to.minor),units.value[to.asset]):''
-  return {...r,to,fee,note,tags,authors,rate,sourceTime:p.detail&&r.kind!=='opening'?originalTime(r):'',
+  return {...r,to,fee,parts,authors,rate,sourceTime:p.detail&&r.kind!=='opening'?originalTime(r):'',
     feeAuthor:feeAuthor&&!authors.includes(feeAuthor)?label(feeAuthor):'',
     feeCategory:feeCategory==='Комиссия'?'':feeCategory}
 }
@@ -57,12 +56,10 @@ const grouped=computed(()=>{
               <Money :n="r.fee.minor" :asset="r.fee.asset"/>
             </div>
             <small class="inline wrap"><AccountName :account="r.fee.account"/>{{r.feeAuthor}}</small>
-            <span v-if="r.fee.note" class="note">{{r.fee.note}}</span>
-            <small v-if="r.fee.tags.length" class="metatags">{{r.fee.tags.map(label).join(' · ')}}</small>
+            <LineNotes :rows="[r.fee]" :historical="historical"/>
           </div>
         </template>
-        <span v-if="r.note" class="note">{{r.note}}</span>
-        <small v-if="r.tags.length" class="metatags">{{r.tags.map(label).join(' · ')}}</small>
+        <LineNotes :rows="r.parts" :historical="historical"/>
         <small class="inline wrap">{{r.kind==='opening'?'':operationTime(r.when)}}
           <span v-for="id in r.authors" :key="id" class="inline">
             <img v-if="items[id]?.icon" class="avatar" :src="icon(items[id].icon)" alt="">{{label(id)}}
