@@ -2,7 +2,7 @@
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} from 'vue'
 import {accounts,api,changes,Failure,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,zone,
   type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
-import {localDate} from './dateTime'
+import {instants,localDate} from './dateTime'
 import {description,missing,numberPattern,numberText,price} from './receipt'
 import {useData} from './useData'
 import Modal from './Modal.vue'
@@ -23,8 +23,13 @@ const file=shallowRef<File>(), picture=ref('')
 const foreign=computed(()=>!!data.value?.asset && units.value[data.value.asset]?.code!==data.value.currency)
 const when=computed({
   get:()=>data.value?.when.replace(' ','T')||'',
-  set:(v:string)=>{data.value!.when=v.replace('T',' ')+(v.length===16?':00':'')}
+  set:(v:string)=>{
+    data.value!.when=v.replace('T',' ')+(v.length===16?':00':'')
+    delete data.value!.fold
+    delete data.value!.estimated
+  }
 })
+const repeated=computed(()=>!!data.value&&!row.value?.op&&instants(data.value.when,data.value.zone).length===2)
 const currency=computed({
   get:()=>data.value?.currency||'',
   set:(code:string)=>{
@@ -48,13 +53,13 @@ const singlePayment=computed(()=>{
   return p&&d?.payments?.length===1&&numberText(p.amount)===numberText(d.total)?method(p.method):''
 })
 const issue=computed(()=>!row.value?.completed&&data.value&&(!data.value.asset||!data.value.currency||!data.value.total
-  ||!data.value.when||(!data.value.account&&!free.value)||(foreign.value&&!data.value.debit)))
+  ||!data.value.when||(repeated.value&&data.value.fold===undefined)||(!data.value.account&&!free.value)||(foreign.value&&!data.value.debit)))
 const {data:preview,error:calculation,loading:calculating}=useData('previewReceipt',()=>{
   const d=data.value
   if(!d||row.value?.completed||row.value?.pending||!d.total||!d.asset||!d.currency||foreign.value&&!d.debit
     ||!d.items.length||d.items.some(i=>!i.amount))return null
-  const {zone,when,currency,asset,total,discount,debit}=d
-  return {data:{zone,when,currency,asset,total,discount,debit,items:d.items.map(({amount,exclude})=>({amount,exclude}))}}
+  const {zone,when,fold,currency,asset,total,discount,debit}=d
+  return {data:{zone,when,fold,currency,asset,total,discount,debit,items:d.items.map(({amount,exclude})=>({amount,exclude}))}}
 },350)
 const matches=computed(()=>row.value?.op?[]:preview.value?.matches??review.value?.matches??[])
 const sameDebit=computed(()=>original.value&&preview.value&&original.value.asset===data.value?.asset
@@ -192,6 +197,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
         <div class="field">
           <h3>{{data.seller||'Без названия'}}</h3>
           <small>{{label(row.buyer)}} · {{iso(data.when)}} {{data.when.slice(11,16)}}<template v-if="zone!==data.zone"> · {{data.zone}}</template></small>
+          <small v-if="data.estimated&&!row.completed">Взято время отправки чека</small>
         </div>
         <strong v-if="data.total">{{price(data.total,data.currency)}}</strong>
       </div>
@@ -252,6 +258,14 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
               <div class="field">
                 <label :for="id+'-date'">Дата и время · {{data.zone}}</label>
                 <input type="datetime-local" step="1" :id="id+'-date'" name="when" v-model="when" :readonly="!!row.op">
+                <template v-if="repeated">
+                  <label :for="id+'-fold'">Часы перевели назад</label>
+                  <select :id="id+'-fold'" name="fold" v-model="data.fold">
+                    <option :value="undefined" disabled>Уточни время</option>
+                    <option :value="0">До перевода часов</option>
+                    <option :value="1">После перевода часов</option>
+                  </select>
+                </template>
               </div>
               <div class="field">
                 <label :for="id+'-total'">Итого по чеку</label>

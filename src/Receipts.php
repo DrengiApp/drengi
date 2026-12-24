@@ -31,7 +31,7 @@ final readonly class Receipts
     {
         if (!$through) return false;
         try {
-            [,$moment] = Clock::at($data['when']??'',$data['zone']);
+            [,$moment] = Clock::at($data['when']??'',$data['zone'],null,$data['fold']??null);
             return strtotime($moment)<=strtotime($through);
         } catch (Problem) {
             return false; // An unfinished draft may have no date yet.
@@ -50,7 +50,7 @@ final readonly class Receipts
             ) THEN 'Период закрыт сверкой счёта.' ELSE issue END AS issue,
             CASE WHEN NOT completed AND op IS NULL THEN
                 (SELECT through FROM objects WHERE id=r.data->>'account') END AS through,
-            data->>'zone' AS zone,
+            data->>'zone' AS zone,(data->>'fold')::integer AS fold,
             due IS NOT NULL AS pending, data->>'seller' AS seller, data->>'when' AS \"when\",
             data->>'currency' AS currency, data->>'total' AS total,data->>'account' AS account,
             jsonb_array_length(data->'items') AS items, data->>'ai'='true' AS ai,
@@ -58,7 +58,7 @@ final readonly class Receipts
             FROM receipts r WHERE $filter ORDER BY created DESC,id LIMIT 51 OFFSET ?",[$offset]);
         foreach ($rows as &$row) {
             if (self::closed($row,$row['through'])) $row['issue'] = 'Период закрыт сверкой счёта.';
-            unset($row['through'],$row['zone']);
+            unset($row['through'],$row['zone'],$row['fold']);
         }
         return ['rows'=>array_slice($rows,0,50),'more'=>count($rows)>50,'count'=>$this->count()];
     }
@@ -110,6 +110,7 @@ final readonly class Receipts
         $old = $this->ledger($data['zone'])->original($op);
         Problem::check($version===$old['version'],'Расход изменился. Открой его заново.',409);
         foreach (['account','asset','when','debit'] as $key) $data[$key] = $old[$key];
+        unset($data['fold'],$data['estimated']);
         if (empty($data['currency'])) $data['currency'] = $old['currency'];
         if (($data['total']??'')==='' && $data['currency']===$old['currency']) $data['total'] = $old['debit'];
         return $old;
@@ -144,9 +145,9 @@ final readonly class Receipts
             return $this->show($known['id'])+['duplicate'=>true];
         }
 
-        $when = (new \DateTimeImmutable($qr['instant']??'now'))->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT);
-        $data = ['upload'=>$upload,'zone'=>$this->zone,'when'=>$when,'account'=>$p['account']??'','asset'=>$p['asset']??'',
-            'fallback'=>$fallback,'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??''];
+        $data = ['upload'=>$upload,'zone'=>$this->zone,'account'=>$p['account']??'','asset'=>$p['asset']??'',
+            'fallback'=>$fallback,'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??'']
+            + ReceiptDocument::time($qr['instant']??'now',$this->zone);
         $buyer = $this->member;
         $version = null;
         if ($purchase) {

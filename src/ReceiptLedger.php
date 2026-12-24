@@ -91,7 +91,7 @@ final class ReceiptLedger
     {
         try {
             [$minor] = $this->amounts($data);
-            [,$moment] = Clock::at($data['when']??'',$this->zone);
+            [,$moment] = Clock::at($data['when']??'',$this->zone,null,$data['fold']??null);
         } catch (Problem) {
             return [];
         }
@@ -120,7 +120,7 @@ final class ReceiptLedger
         Problem::check(!$this->assets[$data['asset']]['hidden'],'Валюта в архиве. Выбери валюту списания.');
         Problem::check(!$this->matches($data),'Есть похожая покупка. Проверь, не внесена ли она уже.');
         return $this->save($this->member,[],[[
-            'when'=>$data['when'],'account'=>$data['account'],'asset'=>$data['asset'],'kind'=>'expense',
+            'when'=>$data['when'],'fold'=>$data['fold']??null,'account'=>$data['account'],'asset'=>$data['asset'],'kind'=>'expense',
             'minor'=>'-'.$minor,'note'=>$data['seller']??'',
         ]],'Чек · автоматическая запись');
     }
@@ -159,7 +159,7 @@ final class ReceiptLedger
         } else {
             Problem::check($debit==='0' || ($this->visible[$account]??null)==='account','Выбери счёт списания.');
             Problem::check($different || !$this->matches($data),'Есть похожая покупка. Проверь её перед записью.',409);
-            Clock::at($when,$this->zone);
+            Clock::at($when,$this->zone,null,$data['fold']??null);
         }
         $shop = self::shop($data);
         $rules = $lines = [];
@@ -173,7 +173,7 @@ final class ReceiptLedger
             $item['minor'] = $amounts[$i];
             if ($amounts[$i]!=='0') {
                 $line = compact('when','account','asset','ref','note')+[
-                    'kind'=>'expense','minor'=>'-'.$amounts[$i],'tags'=>$old['tags']??[],
+                    'kind'=>'expense','minor'=>'-'.$amounts[$i],'tags'=>$old['tags']??[],'fold'=>$old ? null : ($data['fold']??null),
                 ];
                 if (!$lines && $old) {
                     $line['id'] = $old['id'];

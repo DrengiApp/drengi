@@ -9,6 +9,14 @@ final class ReceiptDocument
         'asset'=>160,'account'=>160,'debit'=>40];
     private const ITEM = ['name'=>500,'unit'=>50,'quantity'=>40,'amount'=>40,'template'=>1500,'ref'=>160];
 
+    public static function time(string $instant, string $zone): array
+    {
+        $date = (new \DateTimeImmutable($instant))->setTimezone(Clock::zone($zone));
+        $when = $date->format(Clock::FORMAT);
+        [, $first] = Clock::at($when,$zone,null,0);
+        return ['when'=>$when,'fold'=>(int)(strtotime($first)!==$date->getTimestamp()),'estimated'=>$instant==='now'];
+    }
+
     private static function strings(array $row, array $fields): void
     {
         foreach ($fields as $key=>$limit) {
@@ -22,7 +30,8 @@ final class ReceiptDocument
     {
         self::strings($data,self::FIELDS+['zone'=>100,'issuer'=>500,'fallback'=>160,'qr'=>32000,'duplicate'=>36]);
         Clock::zone($data['zone']??'');
-        foreach (['ai','draft','conflict','overlap','calculated','unpaid'] as $flag) {
+        Problem::check(in_array($data['fold']??0,[0,1],true),'Проверь время покупки.');
+        foreach (['ai','draft','conflict','overlap','calculated','unpaid','estimated'] as $flag) {
             Problem::check(!array_key_exists($flag,$data) || is_bool($data[$flag]),'Проверь признаки чека.');
         }
         Problem::check(!isset($data['duplicate']) || preg_match(Editor::REQUEST_ID,$data['duplicate']),
@@ -62,6 +71,10 @@ final class ReceiptDocument
             Problem::check(count($items)===$data['fiscalItems'],'Внеси все позиции чека.');
         }
         $out = array_intersect_key($input,self::FIELDS)+$data;
+        if (($data['when']??'')!==($out['when']??'')) {
+            unset($out['fold'],$out['estimated']);
+        }
+        if (isset($input['fold'])) $out['fold'] = $input['fold'];
         $out['items'] = [];
         $sources = [];
         foreach ($data['items'] as $stored) {

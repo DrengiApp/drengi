@@ -234,6 +234,20 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame([],$this->inbox->atCutoff('bank',$cutoff));
     }
 
+    public function testQrOffsetDisambiguatesTwoPurchasesInTheRepeatedHour(): void
+    {
+        foreach (['+02:00','+01:00'] as $i=>$offset) {
+            $time = '2026-10-25T02:30:00'.$offset;
+            $source = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic='.str_repeat((string)$i,32).'&crtd='.$time.'&prc=5';
+            $id = $this->inbox->add(['source'=>$source,'request'=>$this->id(),'account'=>'bank'])['receipt']['id'];
+            $row = $this->process($id)['receipt'];
+            self::assertSame($i,$row['data']['fold']);
+            self::assertNotNull($row['op'],$row['issue']);
+            $this->inbox->change($this->confirm($row));
+            foreach ($this->read->lines($row['op']) as $line) self::assertSame(strtotime($time),strtotime($line['moment']));
+        }
+    }
+
     public function testTemporaryOutageKeepsQrDetailsAndPostsOnceEvenAfterRecovery(): void
     {
         $id = $this->add()['receipt']['id'];

@@ -138,7 +138,8 @@ final readonly class ReceiptWorker
             $current = $this->connection($job,$task);
             if (!$current || $current['version']!==$config['version'] || !$current[$images ? 'images' : 'details']) return;
             if (!empty($parsed['when']) && !$task['op'] && empty($data['qr'])) {
-                Clock::at($parsed['when'],$data['zone']);
+                Clock::at($parsed['when'],$data['zone'],null,0);
+                unset($data['estimated'],$data['fold']);
                 $data['when'] = $parsed['when'];
             }
             unset($parsed['when']);
@@ -185,11 +186,13 @@ final readonly class ReceiptWorker
             unset($data['duplicate']);
             $data['qr'] = $qr['link'];
             $data['issuer'] = $qr['issuer'];
-            if (!$task['op']) {
-                $data['when'] = (new \DateTimeImmutable($qr['instant']))->setTimezone(Clock::zone($data['zone']))->format(Clock::FORMAT);
+            if (!$task['op']) $data = ReceiptDocument::time($qr['instant'],$data['zone'])+$data;
+            // A linked expense supplies the debit. Its amount may be in a different currency from the printed total.
+            if ($qr['currency']!=='') {
+                if ($qr['currency']!==($data['currency']??'')) $data['total'] = '';
+                $data['currency'] = $qr['currency'];
             }
-            if (empty($data['currency'])) $data['currency'] = $qr['currency'];
-            if (($data['total']??'')==='') $data['total'] = $qr['total'];
+            if ($qr['total']!=='') $data['total'] = $qr['total'];
             return (bool)$this->db->executeStatement('UPDATE receipts SET data=?,fiscal=? WHERE id=? AND lease=?',
                 [json_encode($data,JSON_THROW_ON_ERROR),$qr['fiscal'],$id,$task['lease']]);
         });

@@ -32,7 +32,7 @@ export type Operation = {op:string;version:number;lines:Line[];receipt?:string|n
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
   exclude?:boolean;ai?:boolean;page?:number;origin?:number;overlap?:boolean;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
-  issuer?:string;discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
+  issuer?:string;estimated?:boolean;fold?:number;discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
   draft?:boolean;ai?:boolean;calculated?:boolean;overlap?:boolean;conflict?:boolean;unpaid?:boolean;duplicate?:string}
 type Receipt = {id:string;created:string;buyer:string;op:string|null;revision:number;completed:boolean;issue:string;pending:boolean}
 export type ReceiptRow = Receipt & {seller:string|null;when:string;currency:string;total:string;account:string;items:number;ai:boolean;posted:boolean|null}
