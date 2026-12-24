@@ -155,6 +155,7 @@ final class ReceiptLedgerTest extends TestCase
         $row = $this->process($this->add()['receipt']['id'])['receipt'];
         self::assertNull($row['op']);
         self::assertStringContainsString('Период закрыт',$row['issue']);
+        self::assertStringContainsString('Период закрыт',$this->inbox->listing([])['rows'][0]['issue']);
         try {
             $this->inbox->change($this->confirm($row));
             self::fail('Сверка должна защищать счёт');
@@ -163,6 +164,7 @@ final class ReceiptLedgerTest extends TestCase
         }
         self::assertSame(0,$this->read->version());
         $this->db->executeStatement("UPDATE objects SET through=NULL WHERE id='bank'");
+        self::assertSame('',$this->inbox->show($row['id'])['receipt']['issue']);
         self::assertTrue($this->inbox->change($this->confirm($row))['receipt']['completed']);
         $mixed = $this->process($this->add(2)['receipt']['id'],['paymentMethod'=>[
             ['typeCode'=>'BANKNOTE','amount'=>2],['typeCode'=>'CARD','amount'=>3]]])['receipt'];
@@ -170,6 +172,20 @@ final class ReceiptLedgerTest extends TestCase
         self::assertStringContainsString('Несколько способов',$mixed['issue']);
         (new Budgets($this->db))->preferences(['values'=>['receiptAuto'=>false]]);
         self::assertNull($this->process($this->add(3)['receipt']['id'])['receipt']['op']);
+    }
+
+    public function testReconciliationShowsOnlyPendingReceiptsAlreadyInTheBalance(): void
+    {
+        $row = $this->process($this->add()['receipt']['id'])['receipt'];
+        $cutoff = '2026-03-01T09:20:30Z';
+        self::assertSame([],$this->inbox->atCutoff('cash',$cutoff));
+        self::assertSame([],$this->inbox->atCutoff('bank','2026-03-01T09:20:29Z'));
+        self::assertSame([$row['id']],array_column($this->inbox->atCutoff('bank',$cutoff),'id'));
+        $this->db->executeStatement("UPDATE objects SET through=? WHERE id='bank'",[$cutoff]);
+        self::assertStringContainsString('Период закрыт',$this->inbox->listing([])['rows'][0]['issue']);
+        $this->db->executeStatement("UPDATE objects SET through=NULL WHERE id='bank'");
+        $this->inbox->change($this->confirm($row));
+        self::assertSame([],$this->inbox->atCutoff('bank',$cutoff));
     }
 
     public function testTemporaryOutageKeepsQrDetailsAndPostsOnceEvenAfterRecovery(): void

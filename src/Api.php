@@ -420,7 +420,8 @@ final class Api
                 'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title'],
                 'bookId'=>$viewer['bookId']],
             'journal' => $r->journal($p),
-            'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through'])] :
+            'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through']),
+                'receipts'=>isset($p['account']) ? $receipts->atCutoff($p['account'],$p['through']) : []] :
                 ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone),
                     'snapshot'=>$r->priceSnapshot()],
             'balanceValue' => $r->balanceValue($p),

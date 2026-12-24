@@ -19,18 +19,47 @@ final readonly class Receipts
         return (int)$this->db->fetchOne('SELECT count(*) FROM receipts WHERE NOT completed');
     }
 
+    public function atCutoff(string $account, string $through): array
+    {
+        return $this->db->fetchAllAssociative("SELECT r.id, r.data->>'seller' AS seller, max(e.moment) AS moment,
+            count(*) OVER () AS total FROM receipts r JOIN entries e ON e.op=r.op
+            WHERE NOT r.completed AND e.account=? AND e.moment<=?
+            GROUP BY r.book,r.id ORDER BY moment DESC,r.id LIMIT 5",[$account,$through]);
+    }
+
+    private static function closed(array $data, ?string $through): bool
+    {
+        if (!$through) return false;
+        try {
+            [,$moment] = Clock::at($data['when']??'',$data['zone']);
+            return strtotime($moment)<=strtotime($through);
+        } catch (Problem) {
+            return false; // An unfinished draft may have no date yet.
+        }
+    }
+
     public function listing(array $p): array
     {
         $filter = !empty($p['completed']) ? 'completed' : 'NOT completed';
         if (!empty($p['mine'])) $filter .= " AND buyer=current_setting('drengi.member')";
         $offset = $p['offset']??0;
         Problem::check(is_int($offset) && $offset>=0);
-        $rows = $this->db->fetchAllAssociative("SELECT id,created,buyer,op,completed,issue,revision,
+        $rows = $this->db->fetchAllAssociative("SELECT id,created,buyer,op,completed,revision,
+            CASE WHEN NOT completed AND op IS NOT NULL AND EXISTS(
+                SELECT FROM entries e JOIN objects a ON a.id=e.account WHERE e.op=r.op AND e.moment<=a.through
+            ) THEN 'Период закрыт сверкой счёта.' ELSE issue END AS issue,
+            CASE WHEN NOT completed AND op IS NULL THEN
+                (SELECT through FROM objects WHERE id=r.data->>'account') END AS through,
+            data->>'zone' AS zone,
             due IS NOT NULL AS pending, data->>'seller' AS seller, data->>'when' AS \"when\",
             data->>'currency' AS currency, data->>'total' AS total,data->>'account' AS account,
             jsonb_array_length(data->'items') AS items, data->>'ai'='true' AS ai,
             CASE WHEN op IS NOT NULL THEN EXISTS(SELECT FROM entries e WHERE e.op=r.op) END AS posted
             FROM receipts r WHERE $filter ORDER BY created DESC,id LIMIT 51 OFFSET ?",[$offset]);
+        foreach ($rows as &$row) {
+            if (self::closed($row,$row['through'])) $row['issue'] = 'Период закрыт сверкой счёта.';
+            unset($row['through'],$row['zone']);
+        }
         return ['rows'=>array_slice($rows,0,50),'more'=>count($rows)>50,'count'=>$this->count()];
     }
 
@@ -64,6 +93,10 @@ final readonly class Receipts
                 }
             } else {
                 $matches = $ledger->matches($data);
+                $through = $this->db->fetchOne('SELECT through FROM objects WHERE id=?',[$data['account']??'']);
+                if (self::closed($data,$through?:null)) {
+                    $row['issue'] = 'Период закрыт. Сними сверку счёта, внеси чек и верни сверку либо удали чек.';
+                }
             }
         }
         return ['receipt'=>$row,'matches'=>$matches,'original'=>$original,'count'=>$this->count()];

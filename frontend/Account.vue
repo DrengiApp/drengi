@@ -12,7 +12,7 @@ import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import Openings from './Openings.vue'
 const p=defineProps<{account:string;date?:string}>()
-const emit=defineEmits<{close:[];saved:[id:string]}>()
+const emit=defineEmits<{close:[];saved:[id:string];receipt:[id:string]}>()
 const a=items.value[p.account]
 const initialParent=a.parent||(a.excluded?excludedFolder.id:'')
 const parent=ref(initialParent), picture=ref(a.icon||''), hidden=ref(!!a.hidden)
@@ -64,9 +64,12 @@ function setZone(id:string){
 const reopening=computed(()=>!!a.through&&through.value<a.through)
 const changed=computed(()=>parent.value!==initialParent || picture.value!==(a.icon||'') || hidden.value!==!!a.hidden ||
   through.value!==(a.through||'') || preferred.value!==(a.preferred||'') || String(allowed.value)!==String(a.allowed))
-const read=useData('balances',()=>issue.value?null:through.value?{through:through.value}:
+const read=useData('balances',()=>issue.value?null:through.value?{through:through.value,account:p.account}:
   suggested.value?{day:suggested.value,zone:cutZone.value}:{through:new Date().toISOString().slice(0,19)+'Z'},100)
 const totals=computed(()=>read.data.value?.balances.filter(r=>r.account===p.account && BigInt(r.minor)))
+const receipts=computed(()=>read.data.value?.receipts||[])
+const receiptTime=(moment:string)=>new Date(moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
+  .toLocaleString('ru',{timeZone:cutZone.value,dateStyle:'short',timeStyle:'short'})
 const request=requestKey()
 const revision=ref<number>()
 watch(read.data,value=>{if(value && revision.value===undefined)revision.value=value.revision})
@@ -126,6 +129,14 @@ async function submit(){
         <div class="flex wrap" v-if="totals?.length"><Money v-for="t in totals" :key="t.asset" :n="t.minor" :asset="t.asset"/></div>
         <span v-else-if="read.data.value">Нулевой остаток</span>
         <Notice :error="read.error.value"/>
+      </div>
+      <div v-if="receipts.length" class="warn stack" role="status">
+        <strong>В остатке есть неразобранные чеки ({{receipts[0].total}})</strong>
+        <span>После сверки для разбора придётся открыть период заново.</span>
+        <button type="button" class="link" v-for="r in receipts" :key="r.id" @click="emit('receipt',r.id)">
+          <Icon name="sheet" :size="16"/>{{receiptTime(r.moment)}} · {{r.seller||'Открыть чек'}}
+        </button>
+        <small v-if="receipts[0].total>receipts.length">Показаны последние {{receipts.length}}. Весь список доступен в «Чеках».</small>
       </div>
       <input v-if="reopening" v-model="reason" aria-label="Причина открытия" placeholder="Почему открываем период?" maxlength="500" required>
       <h3 class="inline"><Icon name="exchange" :size="17"/>Валюты</h3>

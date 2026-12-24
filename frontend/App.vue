@@ -185,10 +185,10 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
         </div>
         <KeepAlive :max="5">
           <Journal v-if="page==='journal'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
-          <Statement v-else-if="page==='statement'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
+          <Statement v-else-if="page==='statement'" :initial="initial" :go="go" @open="op=$event" @receipt="openReceipt" :key="page+revision"/>
           <Receipts ref="queue" v-else-if="page==='receipts'" :key="page+revision" @review="openReceipt"/>
           <Report v-else-if="page==='report'" :initial="initial" :go="go" :key="page+revision"/>
-          <Catalog v-else-if="page==='catalog'" :initial="initial" :go="go" :key="page+revision"/>
+          <Catalog v-else-if="page==='catalog'" :initial="initial" :go="go" @receipt="openReceipt" :key="page+revision"/>
           <History v-else-if="page==='history'" :key="page+revision"/>
         </KeepAlive>
       </main>

@@ -12,6 +12,7 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 const props=defineProps<{go:Go;initial?:Partial<Filters>}>()
+const emit=defineEmits<{receipt:[id:string]}>()
 const labels={account:'Счета',category:'Категории',source:'Источники',tag:'Теги',asset:'Валюты'}
 const names={account:'Новый счёт',folder:'Новая папка',category:'Новая категория',source:'Новый источник',tag:'Новый тег',asset:'Новая валюта'}
 const tab=ref<keyof typeof labels>(props.initial?.tab||'account'),search=ref(''),settings=ref(''),archive=ref(false)
@@ -164,7 +165,7 @@ async function save(){
       <button class="primary" :disabled="order.busy" @click="order.move(order.parent||null,order.before||null)">Переместить</button>
     </Modal>
     <Currency v-if="asset&&units[asset]" :asset="asset" :day="initial?.from||today" @close="asset=''"/>
-    <Account v-if="settings&&items[settings]" :account="settings" @saved="reveal" @close="settings=''"/>
+    <Account v-if="settings&&items[settings]" :account="settings" @saved="reveal" @close="settings=''" @receipt="emit('receipt',$event)"/>
     <Modal v-if="add" :title="editing?.name||names[kind]" :busy="busy" @close="add=false">
       <template #leading v-if="tab==='account'"><IconGallery v-model="picture" :folder="folder" :disabled="busy"/></template>
       <form autocomplete="off" class="stack" @submit.prevent="save">

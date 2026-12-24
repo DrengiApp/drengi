@@ -92,7 +92,8 @@ final readonly class ReceiptWorker
                         $row['op_version'] = $result['version']??null;
                     }
                 } catch (Problem $problem) {
-                    $issue = $problem->getMessage();
+                    // Reconciliation can be lifted without changing this receipt. Recheck it on every read.
+                    if (($problem->fields['code']??'')!=='account_reconciled') $issue = $problem->getMessage();
                 }
                 $this->db->executeStatement('UPDATE receipts SET due=NULL,lease=NULL,revision=revision+1,
                     data=?,evidence=coalesce(?,evidence),issue=?,op=?,op_version=? WHERE id=?',[

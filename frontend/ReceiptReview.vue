@@ -153,7 +153,11 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
   }catch(e){
     fail((e as Error).message)
     if(e instanceof Failure&&e.status===409){
-      try{newer.value=await api('receipt',{id:p.id})}catch{/* Keep the draft and the original error. */}
+      try{
+        const fresh=await api('receipt',{id:p.id})
+        if(fresh.receipt.revision!==row.value.revision)newer.value=fresh
+        else review.value=fresh
+      }catch{/* Keep the draft and the original error. */}
     }
   }finally{busy.value=false}
 }

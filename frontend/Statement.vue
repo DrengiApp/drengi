@@ -16,7 +16,7 @@ import Period from './Period.vue'
 import Notice from './Notice.vue'
 
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
-const emit=defineEmits<{open:[id:string]}>()
+const emit=defineEmits<{open:[id:string];receipt:[id:string]}>()
 const f=ref<Filters>({...period(),account:defaultAccount(),...p.initial})
 const offset=ref(0),settings=ref(false),top=ref<HTMLElement>()
 const openings=ref(false)
@@ -114,7 +114,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
     </template>
     <Notice v-if="!filters.error&&!error" error="" :loading="loading" :empty="!data?.total"/>
-    <Account v-if="settings" :account="f.account!" :date="f.to" @close="settings=false"/>
+    <Account v-if="settings" :account="f.account!" :date="f.to" @close="settings=false" @receipt="emit('receipt',$event)"/>
     <Openings v-if="openings" :account="f.account!" @close="openings=false" @saved="openings=false"/>
   </section>
 </template>
