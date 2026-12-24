@@ -21,7 +21,7 @@ const close=pg=>pg.keyboard.press('Escape')
 const bookPage=(pg,name)=>button(pg,'Мои бюджеты · '+name).waitFor()
 const select=async(pg,label,text)=>{
   await pg.locator('dialog [aria-label^="'+label+' ·"]').last().click()
-  await pg.getByRole('combobox').fill(text)
+  await pg.getByRole('combobox',{name:'Найти · '+label,exact:true}).fill(text)
   await pg.keyboard.press('Enter')
 }
 async function layout(pg){
