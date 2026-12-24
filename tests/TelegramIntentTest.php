@@ -9,7 +9,7 @@ final class TelegramIntentTest extends TestCase
     private const CHOICES = ['account'=>['private-id'=>'Наличные'],'asset'=>['eur'=>'EUR'],
         'category'=>['food'=>'Продукты'],'source'=>['pay'=>'Зарплата']];
 
-    private function parse(array $patch, string $finish='stop'): array
+    private function parse(array $patch, string $finish='stop', string $text='Посмотри'): array
     {
         $client = new AiClient(['token'=>'fixture']+AiClient::DEFAULTS,
             static function ($url,$token,$body) use ($patch,$finish) {
@@ -24,14 +24,15 @@ final class TelegramIntentTest extends TestCase
                 $values = $patch+array_fill_keys($schema['schema']['required'],null);
                 return ['choices'=>[['finish_reason'=>$finish,'message'=>['content'=>json_encode($values)]]]];
             });
-        return TelegramIntent::suggest($client,'Посмотри',self::CHOICES,['kind'=>'expense'],'2026-03-05 10:00:00');
+        return TelegramIntent::suggest($client,$text,self::CHOICES,
+            ['kind'=>'expense','when'=>'2026-03-04 18:20:35'],'2026-03-05 10:00:00');
     }
 
     public function testAcceptOnlyFieldsOfOneForm(): void
     {
         self::assertSame(['kind'=>'income','account'=>'private-id','ref'=>'pay','amount'=>'35.2'],
             $this->parse(['kind'=>'income','account'=>1,'ref'=>1,'amount'=>'35.2']));
-        self::assertSame(['asset'=>'eur'],$this->parse(['kind'=>'keep','asset'=>1]));
+        self::assertSame(['asset'=>'eur'],$this->parse(['kind'=>'keep','asset'=>1,'assetText'=>'евро'],text:'Евро с карты'));
         self::assertSame(['account'=>''],$this->parse(['kind'=>'keep','account'=>0]));
         foreach ([['apply'=>true],['account'=>-1],['asset'=>'1'],['ref'=>2],['amount'=>2.3],
             ['note'=>"\u{202e}"],['kind'=>'multiple'],['kind'=>'unclear'],['kind'=>'confirm'],['kind'=>'keep']] as $bad) {
@@ -42,6 +43,24 @@ final class TelegramIntentTest extends TestCase
         }
         $this->expectException(Problem::class);
         $this->parse(['kind'=>'expense','amount'=>'12'],'length');
+    }
+
+    public function testKeepUnmentionedFieldsOfTheDraft(): void
+    {
+        self::assertSame(['when'=>'2026-03-04 09:40:00'],$this->parse(['kind'=>'keep','time'=>'09:40:00']));
+        self::assertSame(['when'=>'2026-03-01 18:20:35'],$this->parse(['kind'=>'keep','date'=>'2026-03-01']));
+        foreach ([null,'евро','1,70'] as $quote) {
+            self::assertSame(['amount'=>'1.70'],$this->parse(
+                ['kind'=>'keep','amount'=>'1.70','asset'=>1,'assetText'=>$quote],text:'1,70 с Revolut'));
+        }
+        self::assertSame(['toAsset'=>'eur'],$this->parse(['kind'=>'keep','toAsset'=>1,'toAssetText'=>'€'],text:'Получил 5 €'));
+        self::assertSame(['asset'=>''],$this->parse(['kind'=>'keep','asset'=>0],text:'Другая валюта'));
+    }
+
+    public function testIncomeHasOneReceivingAccount(): void
+    {
+        self::assertSame(['kind'=>'income','account'=>'private-id'],$this->parse(['kind'=>'income','toAccount'=>1]));
+        self::assertSame(['kind'=>'income','account'=>''],$this->parse(['kind'=>'income','account'=>0,'toAccount'=>1]));
     }
 
     public function testGeneratedNoteStartsWithACapitalAndPreservesNames(): void

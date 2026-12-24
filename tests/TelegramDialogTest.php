@@ -68,7 +68,8 @@ final class TelegramDialogTest extends TestCase
         $patch = match ($input['text']) {
             '20 замороженное'=>['kind'=>'expense','amount'=>'20','note'=>'мороженое','ref'=>$index('category','Кафе')],
             'На карту пришла зарплата 1200'=>['kind'=>'income','amount'=>'1200','ref'=>$index('source','Зарплата')],
-            'не, это евро с карты'=>['kind'=>'keep','account'=>$index('account','Основная карта'),'asset'=>$index('asset','EUR')],
+            'не, это евро с карты'=>['kind'=>'keep','account'=>$index('account','Основная карта'),
+                'asset'=>$index('asset','EUR'),'assetText'=>'евро'],
             'всё-таки наличными'=>['kind'=>'keep','account'=>$index('account','Наличные')],
             default=>['kind'=>'unclear'],
         };
