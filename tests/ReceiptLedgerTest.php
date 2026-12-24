@@ -234,6 +234,45 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame([],$this->inbox->atCutoff('bank',$cutoff));
     }
 
+    public function testActualBankDebitAndFreeReceipts(): void
+    {
+        $line = ['kind'=>'expense','when'=>'2025-03-01 10:20:30','minor'=>'-3071','account'=>'bank','asset'=>'eur'];
+        $old = (new Editor($this->db,'Europe/Berlin'))->run('save',['request'=>$this->id(),'lines'=>[$line]]);
+        $row = $this->inbox->add(['source'=>'Счёт в левах','request'=>$this->id()]+$old)['receipt'];
+        $items = array_map(fn($amount)=>['name'=>'Товар '.$amount,'amount'=>$amount,'ref'=>'food'],['10','20','30']);
+        $data = ['currency'=>'BGN','total'=>'60','items'=>$items]+$row['data'];
+        $preview = $this->inbox->preview($data);
+        self::assertSame(['512','1024','1535'],$preview['amounts']);
+        self::assertSame($old['op'],$preview['matches'][0]['op']);
+        $done = $this->inbox->change(['id'=>$row['id'],'version'=>$row['revision'],'action'=>'confirm','data'=>$data])['receipt'];
+        self::assertSame($old['op'],$done['op']);
+        self::assertSame(['-512','-1024','-1535'],array_column($this->read->lines($old['op']),'minor'));
+        self::assertSame(['10','20','30'],array_column($done['data']['items'],'amount'));
+        self::assertSame('BGN',$done['data']['currency']);
+
+        $count = $this->db->fetchOne('SELECT count(*) FROM entries');
+        $row = $this->inbox->add(['source'=>'Подарок','request'=>$this->id()])['receipt'];
+        $data = ['currency'=>'EUR','asset'=>'eur','total'=>'0','items'=>[
+            ['name'=>'Пробник','amount'=>'0','ref'=>'hobby'],
+        ]]+$row['data'];
+        $free = $this->inbox->change(['id'=>$row['id'],'version'=>$row['revision'],'action'=>'confirm','data'=>$data])['receipt'];
+        self::assertTrue($free['completed']);
+        self::assertNull($free['op']);
+        self::assertSame('0',$free['data']['items'][0]['minor']);
+        self::assertSame($count,$this->db->fetchOne('SELECT count(*) FROM entries'));
+    }
+
+    public function testLargeReceiptBecomesOneOperationWithoutCombiningEqualLines(): void
+    {
+        $row = $this->inbox->add(['source'=>'Большая покупка','request'=>$this->id()])['receipt'];
+        $data = ['seller'=>'Рынок','currency'=>'EUR','asset'=>'eur','account'=>'cash','total'=>'10',
+            'items'=>array_fill(0,1000,['name'=>'Товар','amount'=>'0.01','ref'=>'food'])]+$row['data'];
+        $done = $this->inbox->change(['id'=>$row['id'],'version'=>$row['revision'],'action'=>'confirm','data'=>$data])['receipt'];
+        self::assertCount(1000,$this->read->operation($done['op'])['lines']);
+        self::assertSame('-1000',$this->db->fetchOne('SELECT sum(minor)::text FROM entries WHERE op=?',[$done['op']]));
+        self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM receipt_rules'));
+    }
+
     public function testQrOffsetDisambiguatesTwoPurchasesInTheRepeatedHour(): void
     {
         foreach (['+02:00','+01:00'] as $i=>$offset) {
