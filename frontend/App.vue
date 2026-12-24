@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {nextTick,ref,watch} from 'vue'
-import {account,api,asof,books,bootstrap,changes,dark,day,hidden,inviteToken,iso,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
+import {account,api,asof,books,bootstrap,changes,dark,day,hidden,inviteToken,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
   local,oauthTicket,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
@@ -164,9 +164,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
           </button>
         </nav>
         <Month v-if="prefs.month" :go="go"/>
-        <div class="local-info"><span class="inline"><Icon name="lock" :size="13"/>{{installation}} · {{version.trim()}}</span>
-          <span v-if="state.book.imported_through">Архив по {{iso(state.book.imported_through)}}</span>
-        </div>
+        <div class="local-info inline"><Icon name="lock" :size="13"/>{{installation}} · {{version.trim()}}</div>
       </aside>
       <main ref="content" id="main" tabindex="-1">
         <p v-if="networkError" class="warn" role="alert">{{networkError}} <button class="link" @click="bootstrap();changes++">Повторить</button></p>

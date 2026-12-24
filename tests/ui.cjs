@@ -277,6 +277,7 @@ async function test(browser) {
   assert.equal(await pg.evaluate(()=>document.cookie),'')
   const sections=['Отчёты','Журнал операций','Выписка']
   assert.deepEqual((await pg.locator('.rail nav button').allTextContents()).slice(1,4),sections)
+  assert.doesNotMatch(await pg.locator('.rail').innerText(),/Архив по/)
   const day=await field('Дата операции').inputValue()
   const firstBalance=async()=>ui('.balance-row').first().locator('.money').first().innerText()
   const before=await firstBalance()

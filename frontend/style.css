@@ -115,7 +115,7 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .rail nav,.all-pages {display:grid;gap:4px}
 .rail nav button,.all-pages button {display:flex;gap:12px;align-items:center;border-radius:11px;padding:13px 14px;color:var(--muted);font-size:.97rem}
 .rail nav button[aria-current],.dock button[aria-current],.all-pages button[aria-current] {background:var(--soft);color:var(--mint-text);font-weight:600}
-.local-info {display:grid;gap:4px;padding:0 14px;font-size:.79rem;line-height:1.45;color:var(--dim)}
+.local-info {overflow-wrap:anywhere;padding:0 14px;font-size:.79rem;line-height:1.45;color:var(--dim)}
 .month-teaser {display:grid;gap:4px;border-radius:15px;border:1px solid var(--rule);background:var(--surface);padding:17px 16px;color:var(--muted);font-size:.86rem;overflow:hidden}
 .month-name,.month-teaser .featured {color:var(--ink)}
 .month-name {text-transform:capitalize;font-size:1rem;font-weight:600}
@@ -146,7 +146,6 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .setup-heading~form .field>:is(label,span) {color:var(--ink)}
 .gate .field summary {color:var(--mint-text);padding:5px 0}
 .gate .field code {margin-top:6px;color:var(--ink);user-select:all}
-.local-info .inline {overflow-wrap:anywhere}
 .gate,.book-menu,.identity,.modal-inner>h3,.modal-inner>p,.modal-inner .mint {overflow-wrap:anywhere}
 .password-field {display:flex;align-items:center;gap:4px}
 .password-field .iconbtn {width:42px;height:42px}
