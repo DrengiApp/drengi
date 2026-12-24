@@ -164,6 +164,27 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
     }
 
+    public function testCancelCanBeUndoneAndRetiresEarlierButtons(): void
+    {
+        $id = $this->send('20 замороженное');
+        $draft = $this->chat->dialog()['draft'];
+        $apply = $this->key($id,'Применить');
+        $this->tap($id,'Отменить');
+        self::assertStringContainsString('Уверен?',$this->messages[$id]['text']);
+        self::assertSame($draft,$this->chat->dialog()['draft']);
+        self::assertSame(0,$this->send($apply));
+        $discard = $this->key($id,'Да, отменить');
+        $this->tap($id,'Вернуться');
+        self::assertSame(0,$this->send($discard));
+        self::assertSame($draft,$this->chat->dialog()['draft']);
+        $this->key($id,'Применить');
+        $this->tap($id,'Отменить');
+        $this->tap($id,'Да, отменить');
+        self::assertArrayNotHasKey('draft',$this->chat->dialog());
+        self::assertNull($this->chat->receipt($id));
+        $this->key($id,'Расход');
+    }
+
     public function testManualEntryReloadAndConflict(): void
     {
         $this->consent('personal',true,false);
@@ -194,6 +215,8 @@ final class TelegramDialogTest extends TestCase
         self::assertStringContainsString('Изменено на сайте',$this->messages[$check]['text']);
         self::assertSame('-1000',$read->lines($record['op'])[0]['minor']);
         $this->tap($check,'Отменить');
+        self::assertStringContainsString('Сама операция останется',$this->messages[$check]['text']);
+        $this->tap($check,'Да, отменить');
         $draft = $this->tap($id,'Редактировать');
         self::assertStringContainsString('Изменено на сайте',$this->messages[$draft]['text']);
         $this->tap($draft,'Сумма:');

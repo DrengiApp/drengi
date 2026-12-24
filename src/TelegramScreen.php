@@ -209,6 +209,14 @@ final class TelegramScreen
         return [$text,$rows];
     }
 
+    public static function confirmCancel(TelegramForm $form, array $d): array
+    {
+        $warning = isset($d['op']) ? 'Правки пропадут. Сама операция останется.' : 'Черновик будет удалён.';
+        return ["Уверен?\n\n".$warning."\n\n".self::summary($form,$d),[
+            [['← Вернуться','form'],['Да, отменить','discard']],
+        ]];
+    }
+
     public static function picker(TelegramForm $form, ?array $d, string $field, int $page): array
     {
         $default = str_starts_with($field,'default');

@@ -175,8 +175,10 @@ final class TelegramDialog
         $form = $this->form;
         $arg = $action[1]??null;
         switch ($action[0]) {
-            case 'home':
             case 'cancel':
+                return $this->show(TelegramScreen::confirmCancel($form,$d));
+            case 'home':
+            case 'discard':
                 $this->resetForm();
                 $available = (bool)$this->db->fetchOne('SELECT 1 FROM telegram_ai');
                 return $this->show(TelegramScreen::home($form,$available),$new);
