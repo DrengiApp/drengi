@@ -8,7 +8,7 @@ final class ReceiptME extends ReceiptFormat
 {
     public static function read(string $text): ?array
     {
-        if (strlen($text)>4096 || !preg_match('~^https://mapr\.tax\.gov\.me(?::443)?/ic/?\#/verify\?([^#\s]+)$~iD',trim($text),$m)) {
+        if (strlen($text)>4096 || !preg_match('~^https://mapr\.tax\.gov\.me(?::443)?/ic/?\#/verify/?\?([^#\s]+)$~iD',trim($text),$m)) {
             return null;
         }
         $fields = [];
@@ -21,7 +21,8 @@ final class ReceiptME extends ReceiptFormat
         }
         $tin = $fields['tin']??'';
         $iic = $fields['iic']??'';
-        $dateTimeCreated = $fields['crtd']??'';
+        // Some readers re-encode the plus sign before the UTC offset as %20.
+        $dateTimeCreated = preg_replace('/ (?=\d\d:?\d\d$)/D','+',$fields['crtd']??'');
         if (!preg_match('/^\d{8,13}$/D',$tin) || !preg_match('/^[a-f0-9]{32}$/iD',$iic)
             || !preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-4]):?[0-5]\d)$/D',$dateTimeCreated)) {
             return null;

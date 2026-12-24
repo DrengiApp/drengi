@@ -13,6 +13,10 @@ final class ReceiptTest extends TestCase
     {
         $qr = ReceiptME::read(self::LINK);
         self::assertSame($qr,ReceiptME::read(str_replace('+','%2B',self::LINK)));
+        self::assertSame($qr,ReceiptME::read(str_replace('+','%20',self::LINK)));
+        self::assertSame($qr,ReceiptME::read(str_replace('verify?','verify/?',self::LINK)));
+        self::assertNull(ReceiptME::read(str_replace('+','%20%20',self::LINK)));
+        self::assertNull(ReceiptME::read(str_replace('verify?','verify/other?',self::LINK)));
         self::assertSame('ME:00000000:ABCDEF0123456789ABCDEF0123456789',$qr['fiscal']);
         self::assertSame('72',$qr['total']);
         self::assertSame('2026-03-01T13:10:25+01:00',$qr['query']['dateTimeCreated']);

@@ -605,6 +605,25 @@ final class TelegramDialogTest extends TestCase
         self::assertSame([],$this->chat->dialog());
     }
 
+    public function testReceiptLinkWithoutPhotoIsRecognizedBeforeTextAndCanReplyToAnExpense(): void
+    {
+        $id = $this->send('20 замороженное');
+        $this->tap($id,'Применить');
+        $saved = $this->chat->receipt($id);
+        $calls = $this->calls;
+        $link = 'https://mapr.tax.gov.me/ic/#/verify/?tin=00000000&iic='.str_repeat('A',32)
+            .'&crtd=2026-03-01T13:10:25%2001:00&prc=20';
+        $sent = $this->send($link,$id);
+        self::assertStringContainsString('Чек прикреплён к расходу',$this->messages[$sent]['text']);
+        $copy = $this->send(str_replace(['verify/?','%20'],['verify?','%2B'],$link));
+        self::assertStringContainsString('Чек уже есть',$this->messages[$copy]['text']);
+        self::assertSame($calls,$this->calls);
+        Database::inBook($this->db,'personal',static function ($db) use ($saved) {
+            self::assertSame([$saved['op']],$db->fetchFirstColumn('SELECT op FROM receipts'));
+            self::assertSame(0,$db->fetchOne('SELECT count(*) FROM receipt_files'));
+        },true);
+    }
+
     public function testReceiptAlbumKeepsPurchaseAcrossUpdatesAndBudgetSwitch(): void
     {
         $id = $this->send('20 замороженное');
