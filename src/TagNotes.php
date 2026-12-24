@@ -9,6 +9,26 @@ final class TagNotes
 {
     private const PATTERN='/\[([^\[\]\r\n]+)\]/u';
     private array $index=[];
+    public array $mentioned=[];
+
+    public static function mode(mixed $value): string
+    {
+        Problem::check(in_array($value,['link','wide','plain'],true),'Выбери обработку тегов в комментариях.');
+        return $value;
+    }
+
+    public function imported(string $note, array $manual, string $mode, callable $create): array
+    {
+        if (!str_contains($note,'[')) return self::compose([$note],$manual,[]);
+        $parts=self::parts($note,function($name) use($mode,$create) {
+            $this->mentioned[self::key($name)]??=$name;
+            Problem::check(count($this->mentioned)<=20000,'Слишком много разных тегов в комментариях.');
+            return $mode==='link' ? $this->resolve($name,$create) : $name;
+        });
+        if ($mode==='link') return self::compose($parts,$manual,$this->names);
+        if (count($parts)>1) $note=strtr($note,$mode==='wide' ? ['['=>'［',']'=>'］'] : ['['=>'',']'=>'']);
+        return self::compose([$note],$manual,[]);
+    }
 
     public function __construct(public array $names)
     {
@@ -47,19 +67,22 @@ final class TagNotes
         return $parts;
     }
 
+    private function resolve(string $name, callable $create): string
+    {
+        $key=self::key($name);
+        $found=$this->index[$key]??[];
+        Problem::check(count($found)<2,'У нескольких тегов имя «'.$name.'». Сначала переименуй один из них.');
+        if ($found) return $found[0];
+        Problem::check(self::valid($name),'В названии тега может быть до 64 знаков.');
+        $id=$create($name);
+        $this->names[$id]=$name;
+        $this->index[$key]=[$id];
+        return $id;
+    }
+
     public function link(string $note, array $manual, callable $create): array
     {
-        $parts=self::parts($note,function(string $name) use ($create) {
-            $key=self::key($name);
-            $found=$this->index[$key]??[];
-            Problem::check(count($found)<2,'У нескольких тегов имя «'.$name.'». Сначала переименуй один из них.');
-            if ($found) return $found[0];
-            Problem::check(self::valid($name),'В названии тега может быть до 64 знаков.');
-            $id=$create($name);
-            $this->names[$id]=$name;
-            $this->index[$key]=[$id];
-            return $id;
-        });
+        $parts=self::parts($note,fn($name)=>$this->resolve($name,$create));
         return self::compose($parts,$manual,$this->names);
     }
 

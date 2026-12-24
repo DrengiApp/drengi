@@ -413,17 +413,19 @@ export type ImportField = 'asset'|'account'|'source'|'category'|'tag'
 export type ImportChoice = {target:string;name:string;code?:string;scale?:number;crypto?:boolean}
 export type ImportItem = {id:string;kind:ImportField;name:string;path:string;uses:number;is_default?:boolean;code?:string;scale?:number;
   target:string;into:string;draft:Omit<ImportChoice,'target'>;error:string|null;default:string}
-export type ImportLine = Pick<Line,'account'|'asset'|'ref'|'minor'|'when'|'wall'|'tags'|'note'>&{kind:Kind;scale:number}
+export type TagMode='link'|'wide'|'plain'
+export type ImportTags={mentioned:string[];newTags:string[]}
+export type ImportLine = Pick<Line,'account'|'asset'|'ref'|'minor'|'when'|'wall'|'tags'|'note'>&{kind:Kind;scale:number;mentions?:{parts:string[]}|null}
 export type ImportRow = {number:string;lines:ImportLine[];error:string|null;ignored:boolean;duplicate:string|null;sample:string}
 type ImportZone = {zone:string;offsets:number[]}
-export type ImportPreview = {applied:false;confirm:string;format:string;warnings:string[];openings:number;author:string;
+export type ImportPreview = ImportTags & {applied:false;confirm:string;format:string;warnings:string[];openings:number;author:string;
   zoneHint:{suggestion:ImportZone&{matches:number;current:number}|null;
     groups:(ImportZone&{accounts:{id:string;matches:number}[];matches?:number})[]}|null;
   columns:{header:boolean;roles:string[];sample:string[]}|null;sheets:string[];items:ImportItem[];rows:ImportRow[]}
 export type ImportResult = {applied:true;added:number;created:number;replayed:boolean}
 type Counts = {name:string;operations:number;entries:number;openings:number;accounts:number;assets:number;
   users:number;icons:number;linkedIcons:number;history:number;from:string|null;to:string|null}
-export type ArchivePreview = {format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
+export type ArchivePreview = ImportTags & {tagMode:TagMode;format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
   authors:{id:string;name:string;total:number;canReplace:boolean;grouped:boolean}[];
   replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createdBook:string|null}
 export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:boolean;confirm:string}

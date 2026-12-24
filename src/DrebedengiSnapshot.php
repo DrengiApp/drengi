@@ -214,7 +214,7 @@ final class DrebedengiSnapshot
                 'main'=>self::flag($r['is_default']??null),'position'=>$r['web_order']??100000]);
             $data->source('currencies',$id,self::fields('currencies',$r));
         }
-        $counts = [];
+        $counts = $tagNames = [];
         foreach (['objects','tags'] as $table) {
             $prefix = $table==='tags' ? 't' : '';
             foreach ($this->rows($table) as $r) {
@@ -223,6 +223,7 @@ final class DrebedengiSnapshot
                 if ($table==='tags') {
                     Problem::check(is_int($r['web_count']??null) && $r['web_count']>=0, 'Не указан счётчик тега в снимке.');
                     $counts[$id] = $r['web_count'];
+                    $tagNames[$id]=$r['name'];
                 } else {
                     Problem::check($id!=='me' && in_array($r['kind']??null,['source','category','account','folder'],true),
                         'Неизвестный объект в снимке.');
@@ -236,6 +237,7 @@ final class DrebedengiSnapshot
                 $data->source($table,$id,self::fields($table,$r));
             }
         }
+        $data->notes=new TagNotes($tagNames);
         $warnings = $this->extras($data,$objects);
         if ($operations) $warnings = [];
         $tags = [];
@@ -289,7 +291,7 @@ final class DrebedengiSnapshot
                 $key = $opening ? $op : 'p'.$id;
                 Problem::check(!isset($seen[$key]), 'Повторный идентификатор строки снимка.');
                 $seen[$key] = true;
-                $data->add('entries', compact('op','wall','kind','account','asset','minor','ref') + [
+                $data->externalEntry(compact('op','wall','kind','account','asset','minor','ref') + [
                     'original'=>$id,'zone'=>$floating ? $timezone : 'archive','moment'=>$moment,'tags'=>$labels,'note'=>$r['comment']??'',
                     'author'=>isset($r['author_id']) ? 'srcu'.self::id($r['author_id']) : null,
                 ]);

@@ -26,7 +26,7 @@ final readonly class TransactionImport
         Problem::check(strlen($p['options']??'')<=6*1024*1024 && strlen($p['selected']??'')<=1200000,
             'Слишком много параметров импорта. Раздели файл на части.');
         $options = json_decode($p['options']??'{}',true,8,JSON_THROW_ON_ERROR);
-        Problem::check(is_array($options) && !array_diff(array_keys($options),['choices','columns','sheet'])
+        Problem::check(is_array($options) && !array_diff(array_keys($options),['choices','columns','sheet','tagMode'])
             && is_int($options['sheet']??0) && is_array($options['choices']??[]),'Проверь параметры импорта.');
         $book = $this->db->fetchAssociative('SELECT book,generation FROM books');
         $context = [$book,$this->viewer['member'],$this->viewer['access_id'],$this->viewer['admin'],$author,$person,
@@ -49,7 +49,7 @@ final readonly class TransactionImport
             Problem::check(is_string($p['confirm']) && hash_equals($token,$p['confirm']),
                 'Файл, настройки или бюджет изменились. Обнови предпросмотр.',409);
         }
-        $file = new TransactionFile();
+        $file = new TransactionFile(TagNotes::mode($options['tagMode']??'link'));
         $file->read($this->db,$upload,$sourceZone,$options['columns']??null,$options['sheet']??0);
         $map = new TransactionMap($this->db,$this->zone,$file->items,$options['choices']??[]);
         if ($apply) return $this->save($file,$map,$selected,$author,$request,$fingerprint);
@@ -81,6 +81,8 @@ final readonly class TransactionImport
             Problem::check(memory_get_usage(true)<345*1024*1024,'Предпросмотр слишком большой. Раздели файл на части.');
         }
         return ['applied'=>false,'confirm'=>$token,'items'=>array_values($map->items),'rows'=>$rows,'author'=>$author,
+            'mentioned'=>array_values($file->notes->mentioned),
+            'newTags'=>array_column(array_filter($map->proposed,static fn($item)=>$item['kind']==='tag'),'name'),
             'columns'=>$file->columns,'sheets'=>$file->sheets,'format'=>$file->format,'openings'=>$file->openings,
             'zoneHint'=>$duplicates->zoneHint(),'warnings'=>array_values(array_unique($file->warnings))];
     }

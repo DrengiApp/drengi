@@ -82,7 +82,8 @@ final class DrebedengiBackupTest extends TestCase
         self::assertSame(['opening','opening','expense','expense','income'], array_column($rows, 'kind'));
         self::assertNotSame($rows[0]['op'], $rows[1]['op']);
         self::assertSame($rows[2]['op'], $rows[3]['op']);
-        self::assertSame('Хлеб; [Дом] [дом]', $rows[2]['note']);
+        self::assertSame('Хлеб; [Дом] [Дом]', $rows[2]['note']);
+        self::assertSame(['Хлеб; ',$rows[2]['tags'][0],' ',$rows[2]['tags'][0],''],$rows[2]['mentions']['parts']);
         self::assertCount(1, $rows[2]['tags']);
         self::assertSame($rows[2]['tags'], $rows[3]['tags']);
         self::assertSame('Дом', $objects[$rows[2]['tags'][0]]['name']);

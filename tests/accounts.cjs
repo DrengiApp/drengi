@@ -323,7 +323,7 @@ async function archive(pg,c,confirm,expected=200,extra={}){
 async function appendOperations(pg,member){
   const data={name:'Банковская выписка.csv',mimeType:'text/csv',buffer:Buffer.from([
     'Дата;Сумма;Валюта;Счёт;Категория;Комментарий;Куда;Теги',
-    '2025-01-12 10:15;-12,50;EUR;Кошелёк;Продукты;Рынок;;Дом',
+    '2025-01-12 10:15;-12,50;EUR;Кошелёк;Продукты;Рынок [Обед] [Обед];;Дом',
     '2025-01-12 10:17;-12.50;EUR;Кошелёк;Кафе;Возможный дубль;;',
     '2025-01-13 18:30;1200;EUR;Карта;Зарплата;Аванс;;',
     '2025-01-13 19:00;-50;EUR;Карта;;Банкомат;Кошелёк;',
@@ -346,6 +346,14 @@ async function appendOperations(pg,member){
   await select(pg,'В бюджете · Кошелёк','Наличные')
   await click(pg,'Обновить предпросмотр')
   await wait(pg,'Выбрано 4 из 5')
+  const policy=field(pg,'Теги в комментариях')
+  assert.equal(await policy.inputValue(),'link')
+  assert.match(await pg.locator('.import-tags').innerText(),/К созданию · 2/)
+  for(const [mode,text] of [['wide','Рынок ［Обед］ ［Обед］'],['plain','Рынок Обед Обед'],['link','Рынок [Обед] [Обед]']]){
+    await policy.selectOption(mode)
+    await wait(pg,text)
+    await layout(pg)
+  }
   await select(pg,'Счёт в файле','Кошелёк')
   await click(pg,'Выбрать только найденные')
   await wait(pg,'Выбрано 3 из 5')
@@ -363,6 +371,8 @@ async function appendOperations(pg,member){
   assert.equal(journal.total,2)
   assert.deepEqual(journal.ops.flat().map(l=>[l.account,l.minor]),[['card','-5000'],['cash','5000'],['cash','-1250']])
   assert.ok(journal.ops.flat().every(l=>l.author===member.member))
+  assert.equal(journal.ops[1][0].tags.length,2)
+  assert.equal(journal.ops[1][0].mentions.manual.length,1)
   assert.ok(!(await catalog(pg,member.book)).objects.some(o=>o.name==='Кошелёк'))
   await click(pg,'Настройки')
   await click(pg,'Добавить операции')

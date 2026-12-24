@@ -6,6 +6,8 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import TransactionImport from './TransactionImport.vue'
+import ImportMentions from './ImportMentions.vue'
+import type {TagMode} from './model'
 import ReceiptStorage from './ReceiptStorage.vue'
 import BookId from './BookId.vue'
 
@@ -80,7 +82,7 @@ async function download(file?:File,transactions=false){
   pending.value=file?'Преобразую выгрузку…':'Готовлю файл…';error.value=''
   try{
     const body=new FormData()
-    if(file){body.set('file',file);body.set('sourceZone',sourceZone.value)}
+    if(file){body.set('file',file);body.set('sourceZone',sourceZone.value);body.set('tagMode',preview.value!.tagMode)}
     const result=file?await api('convert',body):await api('export',{transactions,originals:originals.value})
     if(locked.value||replaced.value)return
     saveDownload(result)
@@ -106,7 +108,7 @@ function check(){
     append.value=true
   }else transfer(file)
 }
-async function transfer(file:File|null,review?:ArchivePreview){
+async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=review?.tagMode||'link'){
   const create=!!file && destination.value==='new' && !!review
   const confirm=create?review?.createConfirm:review?.confirm
   if(pending.value || (review && (!confirm || (!create && (!confirmed.value || review.replaceError)))))return
@@ -115,7 +117,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
   error.value=idError.value=''
   try{
     const body=new FormData()
-    if(file){body.set('file',file);body.set('sourceZone',sourceZone.value)}
+    if(file){body.set('file',file);body.set('sourceZone',sourceZone.value);body.set('tagMode',tagMode)}
     else body.set('undo','1')
     if(create){
       body.set('destination','new')
@@ -128,6 +130,11 @@ async function transfer(file:File|null,review?:ArchivePreview){
     const result=await api('import',body)
     if(result.applied)return
     if(confirm||!result.confirm)throw new Failure('Проверь данные заново.')
+    if(preview.value&&preview.value.file===file){
+      converted.value=false
+      preview.value={...result,file}
+      return
+    }
     destination.value=file && result.createConfirm?'new':'replace'
     bookId.value=''
     selfAuthor.value=''
@@ -157,7 +164,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
 </script>
 
 <template>
-  <TransactionImport v-if="append||!state?.viewer.admin" :initial="preview?.file||operationsFile" :initial-zone="sourceZone"
+  <TransactionImport v-if="append||!state?.viewer.admin" :initial="preview?.file||operationsFile" :initial-zone="sourceZone" :initial-tag-mode="preview?.tagMode"
     @close="$emit('close')" @back="append=false;operationsFile=undefined" :to-settings="toSettings"/>
   <Modal v-else title="Импорт и экспорт" :back="!preview?toSettings:undefined" :wide="!!preview" :busy="!!pending" @close="$emit('close')">
     <div class="archive stack">
@@ -236,6 +243,8 @@ async function transfer(file:File|null,review?:ArchivePreview){
       <form v-if="preview" class="stack" action="/api/import" method="post" :aria-labelledby="id+'-review'"
         @submit.prevent="transfer(preview.file,preview)">
         <h3 ref="title" :id="id+'-review'" tabindex="-1">Предпросмотр</h3>
+        <ImportMentions v-if="preview.canConvert" :plan="preview" :pending="!!pending" :model-value="preview.tagMode"
+          @update:model-value="transfer(preview!.file,undefined,$event)"/>
         <button type="button" v-if="preview.file" class="soft" :disabled="!!pending" @click="append=true">
           <Icon name="add"/>Взять только операции
         </button>

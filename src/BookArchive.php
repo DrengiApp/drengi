@@ -276,10 +276,12 @@ final readonly class BookArchive
     }
 
     /** Validate in transaction-local tables, without modifying the selected budget. */
-    public function stage(ZipArchive $zip, string $sourceZone, bool $convert=false, bool $undo=false, bool $operations=false): array
+    public function stage(ZipArchive $zip, string $sourceZone, bool $convert=false, bool $undo=false,
+                          bool $operations=false, string $tagMode='link'): array
     {
         [$names,$prefix] = self::inspect($zip);
         $data = new BookData($this->db);
+        $data->tagMode=$tagMode;
         $settings = [];
         $warnings = [];
         $replacementWarnings = [];
@@ -294,6 +296,7 @@ final readonly class BookArchive
             }
             if ($partial || in_array($meta['format']??null,[self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
                 Problem::check(!$convert,'Этот файл уже в формате Drengi.');
+                Problem::check($tagMode==='link','В архиве Drengi связи тегов уже сохранены.');
                 $legacy = $meta['format']==='drengi-book/1';
                 $format = $partial ? 'Операции Drengi' : ($undo ? 'Предыдущая копия' : 'Архив Drengi');
                 $settings = self::native($zip,$prefix,$meta,$data,$names,$partial);
@@ -361,21 +364,22 @@ final readonly class BookArchive
                 (SELECT json_agg(u ORDER BY id) FROM public.archive_users u) AS people FROM books');
             $version = (new Reports($this->db,$this->zone))->version();
             $sourceZone = Clock::zone($p['sourceZone']??$this->zone)->getName();
+            $tagMode=TagNotes::mode($p['tagMode']??'link');
             $digest = hash_file('sha256',$path);
-            $confirm = hash_hmac('sha256',json_encode([$current,$version,$undo,$this->zone,$sourceZone,$digest],JSON_THROW_ON_ERROR),$session);
+            $confirm = hash_hmac('sha256',json_encode([$current,$version,$undo,$this->zone,$sourceZone,$tagMode,$digest],JSON_THROW_ON_ERROR),$session);
             // This new book ID can be used once. Its token cannot authorize replacement.
             $id = $new && is_string($p['confirm']) ? substr($p['confirm'],0,25) : 'b'.bin2hex(random_bytes(12));
             $canCreate = !$undo && InstallationRights::canCreateBook($this->db);
             Problem::check(!$new || $canCreate,InstallationRights::DENIED,403);
             $createConfirm = !$canCreate ? null : $id.hash_hmac('sha256',json_encode(['new',$id,$current['book'],
-                $current['generation'],$current['viewer_timezone'],$this->zone,$sourceZone,$digest],JSON_THROW_ON_ERROR),$session);
+                $current['generation'],$current['viewer_timezone'],$this->zone,$sourceZone,$tagMode,$digest],JSON_THROW_ON_ERROR),$session);
             Problem::check(!$applied || (is_string($p['confirm']) && preg_match('/^b[a-f0-9]{24}$/D',$id)
                 && hash_equals($new ? $createConfirm : $confirm,$p['confirm'])),
                 'Изменился файл или бюджет. Проверь архив заново.',409);
             $before = $this->counts($current['name']);
             $replaceError = $createdBook = null;
             [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$origin] =
-                $this->stage($zip,$sourceZone,$convert,$undo);
+                $this->stage($zip,$sourceZone,$convert,$undo,tagMode:$tagMode);
             $zip->close();
             $after = $this->counts($legacy ? $current['name'] : ($settings['name']??'Импортированный бюджет'));
             if ($controls) $warnings[] = "Сверены контрольные остатки · $controls.";
@@ -431,7 +435,8 @@ final readonly class BookArchive
                 $this->export(originals:false);
             }
             return compact('format','before','after','warnings','replacementWarnings','replaceError','authors',
-                'confirm','createConfirm','createdBook','applied','canConvert');
+                'confirm','createConfirm','createdBook','applied','canConvert','tagMode')
+                +['mentioned'=>array_values($data->notes->mentioned??[]),'newTags'=>$data->newTags];
         } catch (\Doctrine\DBAL\Exception\DriverException $e) {
             if (in_array(substr($e->getSQLState()??'',0,2), ['22','23'],true)) {
                 throw new Problem('В архиве есть дубликаты, неверные значения или нарушенные связи.');

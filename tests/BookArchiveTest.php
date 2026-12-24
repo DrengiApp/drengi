@@ -31,9 +31,11 @@ final class BookArchiveTest extends TestCase
         if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
     }
 
-    private function load(?string $confirm=null, bool $undo=false, bool $convert=false, ?string $sourceZone=null): array|string
+    private function load(?string $confirm=null, bool $undo=false, bool $convert=false, ?string $sourceZone=null,
+                          string $tagMode='link'): array|string
     {
         $p = $undo?['undo'=>'1']:[];
+        $p['tagMode']=$tagMode;
         if ($sourceZone!==null) $p['sourceZone']=$sourceZone;
         if ($confirm!==null) $p['confirm']=$confirm;
         $file = $undo?null:new UploadedFile($this->path,'books.zip',test:true);
@@ -576,6 +578,24 @@ final class BookArchiveTest extends TestCase
         self::assertSame('14',$db->fetchOne("SELECT parent FROM objects WHERE id='15'"));
     }
 
+    public function testCommentPolicyIsBoundToPreviewAndAppliesToConversion(): void
+    {
+        SnapshotFixture::create($this->path);
+        $review=$this->load();
+        self::assertSame(['Обед'],$review['mentioned']);
+        self::assertSame([],$review['newTags']);
+        try {
+            $this->load($review['confirm'],tagMode:'plain');
+            self::fail('Смена режима не сбросила подтверждение');
+        } catch (Problem $e) {
+            self::assertSame(409,$e->getCode());
+        }
+        $full=$this->load(convert:true,tagMode:'wide');
+        file_put_contents($this->path,$full);
+        $this->load($this->load()['confirm']);
+        self::assertSame(['Кофе ［Обед］','{t8}',null],$this->db->fetchNumeric("SELECT note,tags,mentions FROM entries WHERE op='p102'"));
+    }
+
     public function testOrdinaryZipRepeatedImportPreservesMultiplicity(): void
     {
         $zip = new ZipArchive();
@@ -595,6 +615,8 @@ final class BookArchiveTest extends TestCase
             -25;1;13;11;2024-01-02 12:00:00;Чай [День];7;
             CSV);
         $zip->close();
+        self::assertSame(['День'],$this->load()['newTags']);
+        self::assertSame([],$this->load(tagMode:'plain')['newTags']);
         $converted = $this->load(convert:true);
         for ($i=0;$i<2;$i++) {
             if ($i===1) file_put_contents($this->path,$converted);
@@ -603,6 +625,7 @@ final class BookArchiveTest extends TestCase
             self::assertSame(3,$preview['after']['operations']);
             $this->load($preview['confirm']);
             self::assertSame(5,$this->db->fetchOne('SELECT count(*) FROM entries'));
+            self::assertSame(2,$this->db->fetchOne("SELECT count(*) FROM entries WHERE mentions->'parts'->>1=tags[1]"));
             self::assertSame(250,(int)$this->db->fetchOne("SELECT sum(minor) FROM entries WHERE account='11'"));
         }
     }

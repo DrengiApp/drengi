@@ -385,14 +385,13 @@ final class TransactionTable
         $money = $this->money($amount,$r['asset']??'',$r['assetId']??null);
         $account = $this->account($r['account']??'',$r['accountId']??null);
         $note = $r['note']??'';
-        preg_match_all('/\[([^\[\]]+)\]/u',$note,$matches);
         $tags = [];
-        foreach ([...$matches[1],...preg_split('/[,;|]/u',$r['tags']??'')] as $tag) {
+        foreach (preg_split('/[,;|]/u',$r['tags']??'') as $tag) {
             $tag = trim($tag,"[] \t");
             if ($tag!=='') $tags[]=$this->file->item('tag',$tag);
         }
-        $tags = array_values(array_unique($tags));
-        $line = $when+$money+compact('account','note','tags');
+        $line = $when+$money+compact('account')+$this->file->notes->imported($note,$tags,$this->file->tagMode,
+            fn($name)=>$this->file->item('tag',$name));
         $to = $r['to']??'';
         $ref = $r['ref']??'';
         if (isset($r['source'])) {

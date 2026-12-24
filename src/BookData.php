@@ -25,6 +25,21 @@ class BookData
     private int $bytes = 0;
     private array $controls = [];
     private ?array $defaults = null;
+    public string $tagMode='link';
+    public ?TagNotes $notes=null;
+    public array $newTags=[];
+
+    public function externalEntry(array $row): void
+    {
+        $this->notes??=new TagNotes([]);
+        $linked=$this->notes->imported($row['note'],$row['tags']??[],$this->tagMode,function($name) {
+            $id='nt'.(count($this->newTags)+1);
+            $this->newTags[]=$name;
+            $this->add('objects',compact('id','name')+['kind'=>'tag']);
+            return $id;
+        });
+        $this->add('entries',$linked+$row);
+    }
 
     public function __construct(private readonly Connection $db)
     {
@@ -183,7 +198,7 @@ class BookData
             $tags=json_decode($row['tags'],true,8,JSON_THROW_ON_ERROR);
             $error='Упоминания тегов не совпадают с комментарием или тегами позиции.';
             Problem::check(is_array($links) && count($links)===2 && is_array($links['manual']??null)
-                && array_is_list($links['manual']) && array_all($links['manual'],'is_string'),$error);
+                && array_is_list($links['manual']) && array_all($links['manual'],static fn($s)=>is_string($s)),$error);
             $parsed=$notes->link($row['note'],$links['manual'],static fn()=>throw new Problem($error));
             Problem::check($parsed['note']===$row['note'] && isset($parsed['mentions'])
                 && ($links['parts']??null)===$parsed['mentions']['parts'] && $links['manual']===$parsed['mentions']['manual']

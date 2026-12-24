@@ -184,7 +184,7 @@ function close(){
               <template v-for="(l,j) in row.lines" :key="j">
                 <span v-if="l.note&&l.note!==row.lines[j-1]?.note">{{l.note}}</span>
                 <small v-if="l.tags.length&&l.tags.join()!==row.lines[j-1]?.tags.join()">
-                  {{l.tags.filter(t=>items.get(t)?.target!=='@skip').map(t=>'#'+names[t]).join(' ')}}
+                  {{l.tags.filter(t=>items.get(t)?.target!=='@skip'&&!l.mentions?.parts.some((s,i)=>i%2&&s===t)).map(t=>'#'+names[t]).join(' ')}}
                 </small>
               </template>
             </td>

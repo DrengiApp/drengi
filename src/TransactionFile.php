@@ -21,10 +21,14 @@ final class TransactionFile
     public int $last = PHP_INT_MIN;
     public array $walls = [];
     private array $keys = [];
+    private int $tagCount=0;
     private \SplTempFileObject $rows;
 
-    public function __construct()
+    public TagNotes $notes;
+
+    public function __construct(public readonly string $tagMode='link')
     {
+        $this->notes=new TagNotes([]);
         $this->rows = new \SplTempFileObject(4194304);
     }
 
@@ -45,7 +49,8 @@ final class TransactionFile
         };
         if (!isset($this->keys[$key])) {
             Problem::check(count($this->items)<20000,'В файле слишком много элементов справочников.');
-            $index = $this->keys[$key] = 'i'.count($this->items);
+            // Changing the comment policy must not shift existing account, currency or article choices.
+            $index = $this->keys[$key] = $kind==='tag' ? 't'.$this->tagCount++ : 'i'.(count($this->items)-$this->tagCount);
             $this->items[$index] = compact('kind','name')+$extra+['path'=>$name,'uses'=>0];
         }
         $index = $this->keys[$key];
@@ -95,7 +100,8 @@ final class TransactionFile
                 if (isset($names['xl/workbook.xml'])) {
                     (new TransactionTable($this,$zone,$columns))->spreadsheet(new TransactionSpreadsheet($zip,$sheet));
                 } elseif ($prefix!==null || (count($names)===1 && self::backup($zip->getFromName(array_key_first($names),32)))) {
-                    [,,$this->format,$native,,$this->warnings] = (new BookArchive($db))->stage($zip,$zone,operations:true);
+                    [$source,,$this->format,$native,,$this->warnings] = (new BookArchive($db))->stage($zip,$zone,operations:true,tagMode:$this->tagMode);
+                    $this->notes=$source->notes??$this->notes;
                     $this->archive($db,$native);
                 } else {
                     $this->format = 'Таблицы Дребеденег';
@@ -107,10 +113,12 @@ final class TransactionFile
             } elseif (self::backup($signature)) {
                 $this->format = 'Расширенный формат Дребеденег';
                 $source = new BookData($db);
+                $source->tagMode=$this->tagMode;
                 $stream = fopen($path,'rb');
                 try { $this->warnings = DrebedengiBackup::read($stream,$source,$zone,operations:true); }
                 finally { fclose($stream); }
                 $source->check(false,null);
+                $this->notes=$source->notes??$this->notes;
                 $this->archive($db,false);
             } else {
                 (new TransactionTable($this,$zone,$columns))->table($file->getClientOriginalName(),file_get_contents($path));

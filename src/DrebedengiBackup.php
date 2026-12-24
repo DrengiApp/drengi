@@ -14,7 +14,7 @@ final class DrebedengiBackup
     {
         $section = null;
         $line = 0;
-        $seen = $assets = $objects = $authors = $labels = $pending = $pairs = $inferred = [];
+        $seen = $assets = $objects = $authors = $pending = $pairs = $inferred = [];
         $base = false;
         $dst = 0;
         $memory = ini_parse_quantity(ini_get('memory_limit'));
@@ -124,13 +124,12 @@ final class DrebedengiBackup
                 }
                 Problem::check(strlen($note) <= 65536, 'Слишком длинный комментарий.');
                 $note = str_replace('\\n', "\n", $note);
-                $tags = self::tags($note, $labels, $data);
                 $ref = in_array($kind, ['expense','income'], true) ? $target : null;
-                $entry = compact('wall','moment','kind','account','ref','asset','minor','note','tags','author')
+                $entry = compact('wall','moment','kind','account','ref','asset','minor','note','author')
                     + ['zone'=>$floating ? $timezone : 'archive'];
                 if ($ref !== null || $kind === 'opening') {
                     $op = $kind === 'opening' ? 'o'.$line : ($group === '' ? 'p'.$line : 'g'.$group);
-                    $data->add('entries', compact('op') + $entry);
+                    $data->externalEntry(compact('op') + $entry);
                     continue;
                 }
                 // No posting or peer IDs in this format. Opposite legs may be far apart.
@@ -157,8 +156,8 @@ final class DrebedengiBackup
                         $line = $pending[$key]['line'];
                         throw new Problem('Несколько вариантов связи перевода или обмена.');
                     }
-                    $data->add('entries', ['op'=>'p'.$line] + $out);
-                    $data->add('entries', ['op'=>'p'.$line] + $in);
+                    $data->externalEntry(['op'=>'p'.$line] + $out);
+                    $data->externalEntry(['op'=>'p'.$line] + $in);
                     if (--$pending[$key]['count'] === 0) unset($pending[$key]);
                 }
             }
@@ -191,22 +190,5 @@ final class DrebedengiBackup
             'f','0','false','' => false,
             default => throw new Problem('Неизвестное значение флага.'),
         };
-    }
-
-    private static function tags(string $note, array &$labels, BookData $data): array
-    {
-        preg_match_all('/\[([^\[\]]+)\]/u', $note, $matches);
-        $tags = [];
-        foreach ($matches[1] as $text) {
-            $name = trim($text);
-            if ($name === '') continue;
-            $key = TagNotes::key($name);
-            if (!isset($labels[$key])) {
-                $id = $labels[$key] = 't'.(count($labels) + 1);
-                $data->add('objects', compact('id','name') + ['kind'=>'tag']);
-            }
-            $tags[$labels[$key]] = true;
-        }
-        return array_keys($tags);
     }
 }

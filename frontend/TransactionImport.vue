@@ -6,9 +6,11 @@ import Picker from './Picker.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import ImportMapping from './ImportMapping.vue'
+import ImportMentions from './ImportMentions.vue'
+import type {TagMode} from './model'
 import TransactionReview from './TransactionReview.vue'
 
-const props=defineProps<{initial?:File;initialZone:string;toSettings:()=>void}>()
+const props=defineProps<{initial?:File;initialZone:string;initialTagMode?:TagMode;toSettings:()=>void}>()
 defineEmits<{close:[];back:[]}>()
 const id=useId(),request=requestKey()
 const viewer=computed(()=>state.value!.viewer)
@@ -28,7 +30,8 @@ type Columns={roles:string[];header:boolean}
 const columns=ref<Columns>()
 const sheet=ref(0),loadedSheet=ref(0)
 const editedColumns=ref(false)
-const options=computed(()=>JSON.stringify({choices:editedColumns.value?{}:choices.value,columns:columns.value,sheet:sheet.value}))
+const tagMode=ref<TagMode>(props.initialTagMode||'link')
+const options=computed(()=>JSON.stringify({choices:editedColumns.value?{}:choices.value,columns:columns.value,sheet:sheet.value,tagMode:tagMode.value}))
 const signature=computed(()=>JSON.stringify([author.value,sourceZone.value,zone.value,options.value]))
 const dirty=computed(()=>!!plan.value&&(editedColumns.value||reviewed.value!==signature.value))
 const invalid=computed(()=>plan.value?.rows.every(row=>row.error&&!row.ignored))
@@ -46,6 +49,11 @@ function checkZone(zone:string){
   sourceZone.value=zone
   review()
 }
+function checkTags(mode:TagMode){
+  tagMode.value=mode
+  for(const item of plan.value!.items)if(item.kind==='tag')delete choices.value[item.id]
+  review()
+}
 function select(next?:File){
   error.value=''
   file.value=next
@@ -54,6 +62,7 @@ function select(next?:File){
 function startOver(){
   plan.value=undefined
   sourceZone.value=props.initialZone
+  tagMode.value='link'
   columns.value=undefined
   sheet.value=loadedSheet.value=0
   editedColumns.value=false
@@ -226,6 +235,8 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
           <ImportMapping v-else-if="plan.items.length" :key="revision" v-model="choices" :items="plan.items" :dirty="dirty"/>
         </template>
         </div>
+        <ImportMentions v-if="plan&&!editedColumns" :plan="plan" :pending="!!pending" :dirty="dirty"
+          :model-value="tagMode" @update:model-value="checkTags"/>
         <div v-if="hint" class="zone-hint between wrap" role="status">
           <div class="field" v-if="hint.suggestion">
             <strong>Больше совпадений при {{offsets(hint.suggestion.offsets)}}</strong>

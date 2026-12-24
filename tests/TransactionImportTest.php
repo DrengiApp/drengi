@@ -103,6 +103,46 @@ final class TransactionImportTest extends TestCase
         self::assertGreaterThan(2,count($this->load()['rows']));
     }
 
+    public function testCommentChoicesPreserveExplicitTagsAndRemapEveryMention(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            Дата;Сумма;Валюта;Счёт;Категория;Комментарий;Теги
+            2025-03-01 11:00;-5;EUR;Наличные;Продукты;Для [Отдых] и [отдых];Поездка
+            2025-03-02 12:00;-3;EUR;Основная карта;Продукты;[Поездка];
+            CSV);
+        $plan=$this->load();
+        self::assertSame(['Отдых','Поездка'],$plan['mentioned']);
+        self::assertSame(['Отдых'],$plan['newTags']);
+        $this->rejected(['options'=>'{"tagMode":"wide"}']+$this->apply($plan,[1]),409);
+        $this->rejected(['options'=>'{"tagMode":"unknown"}']);
+        foreach (['wide'=>'Для ［Отдых］ и ［отдых］','plain'=>'Для Отдых и отдых'] as $tagMode=>$text) {
+            $preview=$this->load(['options'=>json_encode(compact('tagMode'))]);
+            self::assertSame([],$preview['newTags']);
+            self::assertSame($text,$preview['rows'][0]['lines'][0]['note']);
+            self::assertCount(1,$preview['rows'][0]['lines'][0]['tags']);
+            self::assertSame([],$preview['rows'][1]['lines'][0]['tags']);
+            self::assertSame($plan['rows'][1]['lines'][0]['account'],$preview['rows'][1]['lines'][0]['account']);
+        }
+        $skip=$this->load($this->map($plan,['Отдых'=>'@skip']));
+        self::assertSame('Для ［Отдых］ и ［Отдых］',$skip['rows'][0]['lines'][0]['note']);
+        $p=$this->map($plan,['Отдых'=>'t2']);
+        $mapped=$this->load($p);
+        $note='Для [Зимняя поездка] и [Зимняя поездка]';
+        self::assertSame($note,$mapped['rows'][0]['lines'][0]['note']);
+        self::assertSame(0,$this->load($p+$this->apply($mapped,[1]))['created']);
+        $row=$this->db->fetchAssociative('SELECT tags,mentions FROM entries WHERE note=?',[$note]);
+        self::assertSame('{t1,t2}',$row['tags']);
+        $mentions=json_decode($row['mentions'],true);
+        self::assertSame(['t1'],$mentions['manual']);
+        self::assertSame(['Для ','t2',' и ','t2',''],$mentions['parts']);
+        self::assertSame('Поездка',$this->db->fetchOne("SELECT result->0->'tagNames'->>'t1' FROM history WHERE action='create'"));
+        file_put_contents($this->path,(new BookArchive($this->db))->export(true));
+        $again=$this->load();
+        $into=$this->map($again,['Зимняя поездка'=>'t1']);
+        $changed=$this->load($into);
+        self::assertContains('Для [Поездка] и [Поездка]',array_column(array_merge(...array_column($changed['rows'],'lines')),'note'));
+    }
+
     public function testRulesAndPermissions(): void
     {
         $db=$this->db;
