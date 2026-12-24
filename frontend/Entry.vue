@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  manualTags,now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
+  manualTags,now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
 import Picker from './Picker.vue'
@@ -339,7 +339,7 @@ async function submit(once=false,fold?:number){
       ...(remember?{previousFee}:{})}
     saving.value=true;emit('busy',true)
     await api('save',request(payload))
-    if(remember||lines.some(r=>r.note.includes('[')))await bootstrap()
+    if(updatesCatalog(payload))await bootstrap()
     if(!origin)clearDraft()
     changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
     emit('saved',date)

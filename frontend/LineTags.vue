@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {label,list,prefs,tagKey,tagsByName} from './model'
+import {label,list,prefs,tagKey,tagPattern,tagsByName} from './model'
 import Icon from './Icon.vue'
 import Picker from './Picker.vue'
 
@@ -9,11 +9,10 @@ const note=defineModel<string>('note',{required:true})
 const manual=defineModel<string[]>('manual',{required:true})
 const picker=ref<InstanceType<typeof Picker>>()
 defineExpose({start:()=>picker.value?.start()})
-const pattern=/\[([^\[\]\r\n]+)\]/gu
 const chips=computed(()=>{
   const all=new Map<string,{name:string;id?:string}>()
   for(const id of manual.value)all.set(tagKey(label(id)),{name:label(id),id})
-  for(const [,raw] of note.value.matchAll(pattern)){
+  for(const [,raw] of note.value.matchAll(tagPattern)){
     const key=tagKey(raw)
     if(!key||all.has(key))continue
     const tag=tagsByName.value.get(key)
@@ -25,7 +24,7 @@ const targets=computed(()=>chips.value.flatMap(t=>t.id?[t.id]:[]))
 function remove(name:string){
   const key=tagKey(name)
   manual.value=manual.value.filter(id=>tagKey(label(id))!==key)
-  const updated=note.value.replace(pattern,(token,raw)=>tagKey(raw)===key?'':token)
+  const updated=note.value.replace(tagPattern,(token,raw)=>tagKey(raw)===key?'':token)
   if(updated!==note.value)note.value=updated.trim()
 }
 function select(next:string[]=[]){

@@ -291,6 +291,11 @@ export const same = (r:Line) => r.matched!==false
 export const manualTags=(r:Line)=>r.mentions?.manual??r.tags
 export const tagKey=(s:string)=>s.toLowerCase().trim().replace(/\s+/gu,' ')
 export const tagsByName=computed(()=>new Map(list('tag').map(o=>[tagKey(o.name),o])))
+export const tagPattern=/\[([^\[\]\r\n]+)\]/gu
+export function updatesCatalog(data:object){
+  return 'previousFee' in data||('lines' in data&&Array.isArray(data.lines)&&data.lines.some((row:{note:string})=>
+    [...row.note.matchAll(tagPattern)].some(([,name])=>!tagsByName.value.has(tagKey(name)))))
+}
 export const clean = (s:string) => s.toLocaleLowerCase('ru').replaceAll('ё','е').trim()
 export function path(id?:string|null): string {
   const chain = []
@@ -517,7 +522,7 @@ sync.onmessage=({data})=>{
 type Answer<K extends keyof Answers> = K extends 'import'|'export'|'exportTable'|'convert'|'append'|'receiptFile'|'exportReceiptFiles' ? Answers[K] : Answers[K]&Reply
 export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
   if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
-  const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
+  const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&updatesCatalog(data))
   const write=catalog||action==='save'||action==='void'||action==='addReceipt'||action==='uploadReceipt'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
