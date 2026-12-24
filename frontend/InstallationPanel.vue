@@ -11,14 +11,30 @@ import Notice from './Notice.vue'
 import Reauthenticate from './Reauthenticate.vue'
 import TelegramSettings from './TelegramSettings.vue'
 
-const props=defineProps<{title:string;screen:'installation'|'registration'|'telegram'|'rights'|'invites'|'installationAi';back:()=>void}>()
+const props=defineProps<{title:string;screen:'installation'|'users'|'telegram'|'installationAi';back:()=>void}>()
 const emit=defineEmits<{close:[]}>()
 const stats=ref<InstallationStats>(),config=ref<TelegramConfig>()
 const rights=ref<InstallationRights>(),ai=ref<AiConfig>()
 const invites=ref<InstallationInvites>()
+function closeInvite(){invites.value=undefined}
+async function invite(){
+  if(busy.value)return
+  busy.value=true;error.value=''
+  const start=Date.now()
+  try{
+    const data=await api('installationInvites',{},controller.signal)
+    if(controller.signal.aborted||reauth.value)return
+    invites.value=data
+    until=Math.min(until,start+data.remainingMs)
+    tick()
+  }catch(e){
+    if(e instanceof Failure && e.status===403)expire()
+    else error.value=(e as Error).message
+  }finally{busy.value=false}
+}
 const mode=ref<TelegramConfig['registration']>('invite'),saved=ref(false)
 async function save(){
-  if(busy.value || !config.value)return
+  if(busy.value || !config.value || mode.value===config.value.registration)return
   busy.value=true;saved.value=false;error.value=''
   try{
     config.value=await api('registrationSave',{registration:mode.value,version:config.value.version})
@@ -52,24 +68,25 @@ async function load(){
   error.value=''
   const start=Date.now()
   try{
-    const actions={installation:'installationStats',rights:'installationRights',invites:'installationInvites',
-      installationAi:'installationAi',registration:'telegramSettings',telegram:'telegramSettings'} as const
-    const data=await api(actions[props.screen],{},controller.signal)
+    const actions={installation:'installationStats',installationAi:'installationAi',users:'telegramSettings',telegram:'telegramSettings'} as const
+    const [data,policy]=await Promise.all([
+      api(actions[props.screen],{},controller.signal),
+      props.screen==='users'?api('installationRights',{},controller.signal):undefined
+    ])
     if(controller.signal.aborted)return
-    if('bot' in data){config.value=data;mode.value=data.registration;saved.value=false}
-    else if('createBooks' in data)rights.value=data
-    else if('invitations' in data)invites.value=data
+    rights.value=policy
+    if('bot' in data){config.value=data;registration.value=mode.value=data.registration;saved.value=false}
     else if('model' in data)ai.value=data
     else stats.value=data
     // Measure the server's remaining time from request start. Opening a screen never restarts it.
-    until=start+data.remainingMs
+    until=start+Math.min(data.remainingMs,policy?.remainingMs??Infinity)
     tick()
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth')expire()
     else error.value=(e as Error).message
   }
 }
-function resume(){if(!document.hidden && (stats.value||config.value||rights.value||invites.value||ai.value))tick()}
+function resume(){if(!document.hidden && (stats.value||config.value||ai.value))tick()}
 document.addEventListener('visibilitychange',resume)
 onUnmounted(()=>{
   controller.abort()
@@ -82,31 +99,40 @@ void load()
   <Reauthenticate v-if="reauth" app-only @verified="load" @cancel="back">
     Для управления установкой введи пароль и свежий код из приложения.
   </Reauthenticate>
-  <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='rights'" :busy="busy" @close="emit('close')">
+  <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='users'" :busy="busy" @close="emit('close')">
     <template v-if="error && !config">
       <Notice :error="error"/>
       <button class="soft" @click="load">Повторить</button>
     </template>
-    <template v-else-if="stats||config||rights||invites||ai">
+    <template v-else-if="stats||config||ai">
       <InstallationStatsView v-if="stats" :stats="stats"/>
-      <InstallationInvitesView v-else-if="invites" :initial="invites" v-model:busy="busy" @expired="expire"/>
       <AiConnection v-else-if="ai" installation :initial="ai" v-model:busy="busy" @expired="expire"/>
-      <UserRights v-else-if="rights" :initial="rights" v-model:busy="busy" @expired="expire" @reload="rights=undefined;load()"/>
-      <form v-else-if="config && screen==='registration'" class="stack" method="post" @submit.prevent="save">
-        <fieldset class="radio-options" aria-label="Режим регистрации" :disabled="busy">
-          <label><input v-model="mode" type="radio" name="registration" value="invite">Только по приглашениям</label>
-          <label>
-            <input v-model="mode" type="radio" name="registration" value="telegram" :disabled="!config.enabled">
-            <span>Свободная через Telegram<small v-if="!config.enabled">Сначала настрой вход в разделе «Telegram-бот».</small></span>
-          </label>
-          <label><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
-        </fieldset>
-        <small>Кто может создавать бюджеты и приглашать новых пользователей, выбираешь отдельно в «Правах пользователей». Для доступа к чужому бюджету нужно приглашение.</small>
-        <small v-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
-        <Notice :error="error"/>
-        <small v-if="saved && mode===config.registration" role="status" class="mint">Режим регистрации сохранён</small>
-        <button class="primary" :disabled="busy||mode===config.registration">Сохранить</button>
-      </form>
+      <template v-else-if="config && rights">
+        <div class="between wrap">
+          <h3>Регистрация</h3>
+          <button class="link" :aria-disabled="busy" @click="invite"><Icon name="add"/>Пригласить пользователя</button>
+        </div>
+        <form class="stack" method="post" @submit.prevent="save" @change="saved=false">
+          <fieldset class="radio-options" aria-label="Режим регистрации" :disabled="busy">
+            <label><input v-model="mode" type="radio" name="registration" value="invite">Только по приглашениям</label>
+            <label>
+              <input v-model="mode" type="radio" name="registration" value="telegram" :disabled="!config.enabled">
+              <span>Свободная через Telegram<small v-if="!config.enabled">Сначала настрой вход в разделе «Telegram-бот».</small></span>
+            </label>
+            <label><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
+          </fieldset>
+          <small v-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
+          <Notice :error="error"/>
+          <small v-if="saved && mode===config.registration" role="status" class="mint">Режим регистрации сохранён</small>
+          <button v-if="mode!==config.registration" class="primary" :disabled="busy">Сохранить регистрацию</button>
+        </form>
+        <h3>Права пользователей</h3>
+        <UserRights :initial="rights" v-model:busy="busy" @expired="expire"/>
+        <Modal v-if="invites" title="Пригласить пользователя" :back="closeInvite" back-label="Назад к пользователям" :busy="busy" @close="closeInvite">
+          <InstallationInvitesView :initial="invites" v-model:busy="busy" @expired="expire"/>
+          <small :class="{soon:seconds<=60}">До повторного подтверждения {{remaining}}</small>
+        </Modal>
+      </template>
       <TelegramSettings v-else-if="config" :config="config" v-model:busy="busy" @expired="expire"/>
       <small class="deadline inline" :class="{soon:seconds<=60}">
         <Icon name="shield" :size="16"/>До повторного подтверждения <span role="timer">{{remaining}}</span>

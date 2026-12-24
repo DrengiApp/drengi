@@ -24,8 +24,8 @@ const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'|'preferences'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
-  installationAi:'Нейросеть установки',invites:'Пригласить пользователя',
-  linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',rights:'Права пользователей',telegram:'Telegram-бот'}
+  installationAi:'Нейросеть установки',users:'Пользователи',
+  linking:'Вход через Telegram',installation:'Сведения об установке',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
@@ -46,7 +46,7 @@ watch(admin,ok=>{if(!ok && screen.value==='properties'){closeAi();back()}})
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
 const installationScreen=computed(()=>{
   const s=screen.value
-  if(s==='installation'||s==='telegram'||s==='registration'||s==='rights'||s==='invites'||s==='installationAi')return s
+  if(s==='installation'||s==='telegram'||s==='users'||s==='installationAi')return s
 })
 watch(management,ok=>{if(!ok && installationScreen.value)back()})
 function properties(){
@@ -140,14 +140,8 @@ async function save(){
           <button :autofocus="last==='installation'" @click="screen='installation'">
             <Icon name="server"/><span>{{titles.installation}}</span><Icon name="next" :size="16"/>
           </button>
-          <button :autofocus="last==='registration'" @click="screen='registration'">
-            <Icon name="people"/><span>{{titles.registration}}</span><Icon name="next" :size="16"/>
-          </button>
-          <button :autofocus="last==='invites'" @click="screen='invites'">
-            <Icon name="add"/><span>{{titles.invites}}</span><Icon name="next" :size="16"/>
-          </button>
-          <button :autofocus="last==='rights'" @click="screen='rights'">
-            <Icon name="shield"/><span>{{titles.rights}}</span><Icon name="next" :size="16"/>
+          <button :aria-label="titles.users" aria-describedby="users-hint" :autofocus="last==='users'" @click="screen='users'">
+            <Icon name="people"/><span>{{titles.users}}<small id="users-hint">Регистрация, права и приглашения</small></span><Icon name="next" :size="16"/>
           </button>
           <button :autofocus="last==='telegram'" @click="screen='telegram'">
             <Icon name="send"/><span>{{titles.telegram}}</span><Icon name="next" :size="16"/>

@@ -5,7 +5,7 @@ import Notice from './Notice.vue'
 import UserList from './UserList.vue'
 
 const props=defineProps<{initial:InstallationRights}>()
-const emit=defineEmits<{expired:[];reload:[]}>()
+const emit=defineEmits<{expired:[]}>()
 const busy=defineModel<boolean>('busy',{required:true})
 const current=ref(props.initial)
 const saved=ref(false),stale=ref(false),error=ref('')
@@ -25,19 +25,20 @@ const changed=computed(()=>groups.value.some(g=>{
   const rule=current.value[g.key],list=g.lists[g.mode]
   return g.mode!==rule.mode || list.length!==rule.exceptions.length || rule.exceptions.some(id=>!list.includes(id))
 }))
-async function save(){
-  if(busy.value||!changed.value||stale.value)return
+async function save(reload=false){
+  if(busy.value||(!reload && (!changed.value||stale.value)))return
   busy.value=true;saved.value=false;error.value=''
   const rules:Record<string,InstallationRule>={}
   for(const g of groups.value)rules[g.key]={mode:g.mode,exceptions:g.lists[g.mode]}
   try{
-    current.value=await api('saveInstallationRights',{version:current.value.version,...rules})
+    current.value=reload?await api('installationRights'):await api('saveInstallationRights',{version:current.value.version,...rules})
     groups.value=drafts(current.value)
-    saved.value=true
+    stale.value=false
+    saved.value=!reload
   }catch(e){
     if(e instanceof Failure && e.status===403)emit('expired')
     else{
-      stale.value=e instanceof Failure && e.status===409
+      if(e instanceof Failure && e.status===409)stale.value=true
       error.value=(e as Error).message
     }
   }finally{busy.value=false}
@@ -45,7 +46,7 @@ async function save(){
 </script>
 
 <template>
-  <form class="stack rights" method="post" @submit.prevent="save" @change="saved=false">
+  <form class="stack rights" method="post" @submit.prevent="save()" @change="saved=false">
     <small>Эти права действуют во всех бюджетах установки. У тебя как владельца они есть всегда.</small>
     <details v-if="current.users.length && groups.every(g=>g.mode==='owner')">
       <summary>Другие пользователи · {{current.users.length}}</summary>
@@ -72,8 +73,8 @@ async function save(){
     <small v-if="registration!=='invite'" class="warn">Включена свободная регистрация. Создать аккаунт можно и без приглашения.</small>
     <Notice :error="error"/>
     <small v-if="saved" role="status" class="mint">Права сохранены</small>
-    <button v-if="stale" type="button" class="soft" @click="emit('reload')">Загрузить актуальные права</button>
-    <button v-else type="submit" class="primary" :disabled="busy||!changed">{{busy?'Сохраняю…':'Сохранить'}}</button>
+    <button v-if="stale" type="button" class="soft" :disabled="busy" @click="save(true)">Загрузить актуальные права</button>
+    <button v-else type="submit" class="primary" :disabled="busy||!changed">Сохранить права</button>
   </form>
 </template>
 
