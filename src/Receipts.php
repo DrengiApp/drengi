@@ -134,12 +134,22 @@ final readonly class Receipts
         return $this->show($id)+['duplicate'=>false];
     }
 
+    public function preview(array $data): array
+    {
+        ReceiptDocument::check($data);
+        $ledger = $this->ledger($data['zone']);
+        return $ledger->allocation($data)+['matches'=>$ledger->matches($data)];
+    }
+
     public function change(array $p): array
     {
         $id = $p['id']??'';
         $row = $this->row($id);
         $action = $p['action']??'';
-        if ($action==='confirm' && $row['completed']) return $this->show($id);
+        if ($action==='confirm') {
+            $confirmation = hash('sha256',json_encode([$this->member,$p['version']??null,$p['data']??null],JSON_THROW_ON_ERROR));
+            if ($row['completed'] && ($row['data']['confirmation']??null)===$confirmation) return $this->show($id);
+        }
         Problem::check($row['revision']===($p['version']??null),'Чек уже изменился. Обнови данные перед сохранением.',409);
         if ($action==='delete') {
             (new ReceiptFiles($this->db))->remove($id);
@@ -167,6 +177,7 @@ final readonly class Receipts
             $data['draft'] = $action==='draft';
             if ($action==='confirm') {
                 $result = $this->ledger($data['zone'])->confirm($row,$data,($p['different']??false)===true);
+                $data['confirmation'] = $confirmation;
                 $row['op'] = $result['op']??null;
                 $row['op_version'] = $result['version']??null;
                 $done = true;

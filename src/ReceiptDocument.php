@@ -45,14 +45,19 @@ final class ReceiptDocument
         }
         $out = array_intersect_key($input,self::FIELDS)+$data;
         $out['items'] = [];
+        $sources = [];
+        foreach ($data['items'] as $stored) {
+            if (isset($stored['origin'])) $sources[$stored['origin']] = $stored;
+        }
         foreach ($items as $i=>$row) {
-            Problem::check(is_array($row) && is_bool($row['skip']??false) && is_bool($row['exclude']??false));
-            $item = array_intersect_key($row,self::ITEM+['skip'=>true,'exclude'=>true]);
+            Problem::check(is_array($row) && is_bool($row['skip']??false) && is_bool($row['exclude']??false)
+                && is_bool($row['checked']??false) && is_int($row['origin']??0));
+            $item = array_intersect_key($row,self::ITEM+['skip'=>true,'exclude'=>true,'checked'=>true]);
             if (!empty($data['fiscalItems'])) {
                 $item['name'] = $data['items'][$i]['name'];
             }
-            if (!empty($data['items'][$i]['ai'])) $item['ai'] = true;
-            if (isset($data['items'][$i]['page'])) $item['page'] = $data['items'][$i]['page'];
+            $source = !empty($data['fiscalItems']) ? $data['items'][$i] : ($sources[$row['origin']??-1]??[]);
+            $item += array_intersect_key($source,['origin'=>1,'ai'=>1,'page'=>1]);
             $out['items'][] = $item;
         }
         self::check($out);

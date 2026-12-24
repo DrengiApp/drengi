@@ -90,12 +90,20 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame('uncategorized',$before[0]['ref']);
         self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
         $p = $this->confirm($row);
+        self::assertSame(['300','200','0'],$this->inbox->preview($p['data'])['amounts']);
         $draft = $this->inbox->change(['action'=>'draft']+$p)['receipt'];
         self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
         $p['version'] = $draft['revision'];
         $done = $this->inbox->change($p)['receipt'];
         self::assertSame('0',$done['data']['items'][2]['minor']);
         self::assertSame($op,$this->inbox->change($p)['receipt']['op']);
+        $p['data']['items'][0]['ref'] = 'hobby';
+        try {
+            $this->inbox->change($p);
+            self::fail('Другая версия не может быть повтором подтверждения.');
+        } catch (Problem $failure) {
+            self::assertSame(409,$failure->getCode());
+        }
         self::assertSame(0,$this->inbox->count());
         self::assertSame(2,$this->db->fetchOne('SELECT count(*) FROM history WHERE op=?',[$op]));
         $lines = $this->read->lines($op);

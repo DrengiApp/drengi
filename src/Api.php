@@ -384,6 +384,7 @@ final class Api
                 'receiptCount'=>$receipts->count()],
             'receipts' => $receipts->listing($p),
             'receipt' => $receipts->show($p['id']??''),
+            'previewReceipt' => $receipts->preview($p['data']),
             'addReceipt' => $receipts->add($p),
             'uploadReceipt' => $receipts->add($p,$request->files->all('pages')),
             'receiptBatches' => ['batches'=>array_values($media->batches()),'fits'=>$media->fits(),

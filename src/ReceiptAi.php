@@ -42,6 +42,7 @@ final class ReceiptAi
         $known = (bool)$data['items'];
         foreach ($data['items'] as $i=>&$item) {
             $item = array_intersect_key($item,$schema['properties']['items']['items']['properties']);
+            $item['origin'] = $i;
             Problem::check(is_bool($item['exclude']??false) && is_int($item['page']??1)
                 && ($item['page']??1)>=1 && ($item['page']??1)<=max(1,count($images)),'Проверь номер страницы чека.');
             if (($item['amount']??'')==='') $known = false;

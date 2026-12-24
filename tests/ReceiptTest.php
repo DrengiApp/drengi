@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Drengi\{Problem,ReceiptAmounts,ReceiptME};
+use Drengi\{Problem,ReceiptAmounts,ReceiptDocument,ReceiptME};
 use PHPUnit\Framework\TestCase;
 
 final class ReceiptTest extends TestCase
@@ -32,6 +32,18 @@ final class ReceiptTest extends TestCase
         self::assertSame('1,7',ReceiptAmounts::note('___','01,700'));
         $this->expectException(Problem::class);
         ReceiptME::document($qr,['issuerTaxNumber'=>'11111111']+$response);
+    }
+
+    public function testRemovingOverlappingLineKeepsPageAndSuggestionOnItsProduct(): void
+    {
+        $data = ['zone'=>'UTC','items'=>[
+            ['origin'=>0,'page'=>1,'name'=>'A'],['origin'=>1,'page'=>2,'name'=>'A'],
+            ['origin'=>2,'page'=>2,'name'=>'B','ai'=>true],
+        ]];
+        $edited = ReceiptDocument::edit($data,['items'=>[$data['items'][0],['origin'=>2,'name'=>'B','page'=>1,'checked'=>true]]]);
+        self::assertSame(2,$edited['items'][1]['page']);
+        self::assertTrue($edited['items'][1]['ai']);
+        self::assertTrue($edited['items'][1]['checked']);
     }
 
     public function testExactAmountsInBothCurrencies(): void

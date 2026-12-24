@@ -130,10 +130,18 @@ final class ReceiptLedger
             ->run('save',compact('lines','request','reason')+$link);
     }
 
+    public function allocation(array $data): array
+    {
+        [$debit,$total,$scale] = $this->amounts($data);
+        Problem::check((bool)$data['items'],'Добавь позиции чека или внеси итог одной строкой.');
+        $amounts = ReceiptAmounts::split($data['items'],$total,$scale,($data['discount']??'') ?: '0',$debit);
+        return compact('debit','amounts');
+    }
+
     public function confirm(array $row, array &$data, bool $different): ?array
     {
         Problem::check(count($data['payments']??[])<=1,'Разбор оплаты с нескольких счетов пока недоступен.');
-        [$debit,$total,$scale] = $this->amounts($data);
+        ['debit'=>$debit,'amounts'=>$amounts] = $this->allocation($data);
         $account = $data['account']??'';
         $asset = $data['asset'];
         $when = $data['when']??'';
@@ -151,8 +159,6 @@ final class ReceiptLedger
             Problem::check($different || !$this->matches($data),'Есть похожая покупка. Проверь её перед записью.',409);
             Clock::at($when,$this->zone);
         }
-        Problem::check((bool)$data['items'],'Добавь позиции чека или внеси итог одной строкой.');
-        $amounts = ReceiptAmounts::split($data['items'],$total,$scale,($data['discount']??'') ?: '0',$debit);
         $shop = self::shop($data);
         $rules = $lines = [];
         foreach ($data['items'] as $i=>&$item) {
