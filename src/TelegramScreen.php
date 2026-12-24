@@ -7,7 +7,7 @@ namespace Drengi;
 final class TelegramScreen
 {
     private const PAGE = 8;
-    private const ICONS = ['expense'=>'💸','income'=>'💰','transfer'=>'🔁','exchange'=>'💱'];
+    private const ICONS = ['expense'=>'💸','income'=>'💰','transfer'=>'🔁','exchange'=>'🔄'];
     private const MONTHS = [1=>'января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
     private const CITIES = [
         'Europe/Belgrade'=>'Белград','Europe/Berlin'=>'Берлин','Asia/Jerusalem'=>'Иерусалим','Europe/London'=>'Лондон',
@@ -266,7 +266,7 @@ final class TelegramScreen
             }
             if (($e->fields['code']??null)==='version_conflict') $rows[] = [['🔄 Загрузить с сайта','reload']];
         }
-        $rows[] = [['❌ Отменить','cancel','style'=>'danger']];
+        $rows[] = [['✖️ Отменить','cancel','style'=>'danger']];
         return [$text,$rows,$entities];
     }
 

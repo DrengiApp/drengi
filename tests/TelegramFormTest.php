@@ -103,7 +103,7 @@ final class TelegramFormTest extends TestCase
         $styles = static fn($screen)=>array_column($buttons($screen),'style','text');
         $home = TelegramScreen::render($state,...TelegramScreen::home($form,true));
         self::assertStringStartsWith("Бюджет: Семья, Автор\n\n💳 Счёт: Мои счета / Основная карта\n🪙 Валюта: €\n",$home['text']);
-        self::assertSame(['💸 Расход','💰 Доход','🔁 Перевод','💱 Обмен','💼 Сменить бюджет','⚙️ Настройки'],
+        self::assertSame(['💸 Расход','💰 Доход','🔁 Перевод','🔄 Обмен','💼 Сменить бюджет','⚙️ Настройки'],
             array_column($buttons($home),'text'));
         self::assertSame(['💸 Расход'=>'success'],$styles($home));
         self::assertContains(['create','expense'],$state['keys']);
@@ -116,11 +116,11 @@ final class TelegramFormTest extends TestCase
         $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$draft));
         self::assertStringStartsWith("💼 Семья, Автор\n💸 Расход: — €\n💳 Счёт: Мои счета / Основная карта\n📂 Категория: —\n🕒 Время: сейчас",$screen['text']);
         self::assertContains('🕒 Дата: сейчас',array_column($buttons($screen),'text'));
-        self::assertSame(['❌ Отменить'=>'danger'],$styles($screen));
+        self::assertSame(['✖️ Отменить'=>'danger'],$styles($screen));
         $note = 'Торт 🍰 <i> & чай';
         $draft = $form->revise($draft,['ref'=>'milk','amount'=>'3','tags'=>['t1'],'note'=>$note]);
         $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$draft,"Проверь\n🎙 Распознано: «🍰»"));
-        self::assertSame(['✅ Применить'=>'success','❌ Отменить'=>'danger'],$styles($screen));
+        self::assertSame(['✅ Применить'=>'success','✖️ Отменить'=>'danger'],$styles($screen));
         $saved = $form->open($form->save($draft)['op']);
         foreach ([$screen,TelegramScreen::posted($form,$saved)] as $message) {
             self::assertStringContainsString("📂 Категория: Продукты / Молоко\n🏷️ Теги: Поездка\n🕒 Время:",$message['text']);
