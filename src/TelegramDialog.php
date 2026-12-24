@@ -5,7 +5,7 @@ namespace Drengi;
 
 use Doctrine\DBAL\Connection;
 
-/** Process one update under the worker's transaction. External inference runs between two short transactions. */
+/** Process one update in short transactions, rechecking access between external requests. */
 final class TelegramDialog
 {
     private const EXPIRED = 'Эта форма уже не действует. Отправь /start или используй последние кнопки.';
@@ -294,23 +294,30 @@ final class TelegramDialog
         $event = $this->event;
         $stamp = hash('sha256',serialize([$this->access,$this->form->budget['permission'],$this->form->budget['zone'],
             $version,$d,$field,$choices,$this->state['message']??null]));
-        if ($result===null) {
-            return static function (\Closure $download) use ($client,$now,$event,$choices,$draft,$field,$stamp) {
+        if ($result!==null) {
+            Problem::check($result['stamp']===$stamp,'Пока я разбирал сообщение, данные изменились. Проверь форму и повтори.');
+            if (isset($result['error'])) throw new Problem($result['error']);
+            if ($field==='note') return $this->input($result['heard']);
+        }
+        if (!isset($result['patch'])) {
+            $heard = $result['heard']??null;
+            return static function (\Closure $download) use ($client,$now,$event,$choices,$draft,$field,$stamp,$heard) {
                 try {
-                    $text = $event['text']??TelegramIntent::transcribe($client,$download($event['voice']),$choices);
-                    if ($field==='note') return compact('stamp','text');
+                    if ($heard===null && isset($event['voice'])) {
+                        $heard = TelegramIntent::transcribe($client,$download($event['voice']),$choices);
+                        return compact('stamp','heard');
+                    }
+                    $text = $event['text']??$heard;
                     if ($field) $text = 'Измени только поле '.$field.' на следующее значение. '.$text;
                     $patch = TelegramIntent::suggest($client,$text,$choices,$draft,$now);
-                    return compact('stamp','patch')+['heard'=>isset($event['voice']) ? $text : null];
+                    return compact('stamp','patch','heard');
                 } catch (Problem $e) {
                     return ['stamp'=>$stamp,'error'=>$e->getMessage()];
                 }
             };
         }
-        Problem::check($result['stamp']===$stamp,'Пока я разбирал сообщение, данные изменились. Проверь форму и повтори.');
-        if (isset($result['error'])) throw new Problem($result['error']);
         if ($field) {
-            $value = $result['text']??$result['patch'][$field]??null;
+            $value = $result['patch'][$field]??null;
             Problem::check(is_string($value),'Не удалось разобрать значение. Введи его текстом.');
             return $this->input($value);
         }

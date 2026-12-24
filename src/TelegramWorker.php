@@ -84,7 +84,7 @@ final readonly class TelegramWorker
                 });
             };
             $result = $process();
-            if ($result instanceof \Closure) $result = $process($result($api->voice(...)));
+            while ($result instanceof \Closure) $result = $process($result($api->voice(...)));
             if (!$result) break;
             $this->deliver($bot,$version,$api);
         }

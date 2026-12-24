@@ -83,9 +83,10 @@ final class TelegramDialogTest extends TestCase
         $event += ['id'=>++$this->id,'date'=>time()];
         $dialog = fn()=>new TelegramDialog($this->db,$this->chat,$this->ai,$event,$this->model(...));
         $out = $dialog()->respond();
-        if ($out instanceof Closure) {
+        while ($out instanceof Closure) {
             $parsed = $out(static fn()=>'OggS');
             if ($during) $during();
+            $during = null;
             $out = $dialog()->respond($parsed);
         }
         $id = 0;
@@ -241,6 +242,14 @@ final class TelegramDialogTest extends TestCase
             $this->tap($id,$label);
         }
         $this->send('20 замороженное',null,fn()=>$this->consent('personal',false));
+        self::assertSame(1,$this->calls);
+        self::assertArrayNotHasKey('draft',$this->chat->dialog());
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
+    }
+
+    public function testNoTextRequestIfConsentIsRevokedDuringTranscription(): void
+    {
+        $this->send(['voice'=>['file_id'=>'demo']],null,fn()=>$this->consent('personal',true,false));
         self::assertSame(1,$this->calls);
         self::assertArrayNotHasKey('draft',$this->chat->dialog());
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
