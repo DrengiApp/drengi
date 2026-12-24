@@ -176,7 +176,10 @@ final class TelegramDialog
         $arg = $action[1]??null;
         switch ($action[0]) {
             case 'cancel':
-                return $this->show(TelegramScreen::confirmCancel($form,$d));
+                if (in_array(['apply'],$this->state['keys'],true)) {
+                    return $this->show(TelegramScreen::confirmCancel($form,$d));
+                }
+                // Fall through when the displayed form isn't ready to apply.
             case 'home':
             case 'discard':
                 $this->resetForm();

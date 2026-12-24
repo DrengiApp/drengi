@@ -166,6 +166,18 @@ final class TelegramDialogTest extends TestCase
 
     public function testCancelCanBeUndoneAndRetiresEarlierButtons(): void
     {
+        $menu = $this->send('/start');
+        $this->tap($menu,'Расход');
+        $this->tap($menu,'Отменить');
+        self::assertArrayNotHasKey('draft',$this->chat->dialog());
+        $this->tap($menu,'Перевод');
+        $this->tap($menu,'Сумма:');
+        $this->send('5');
+        self::assertNotContains(['apply'],$this->chat->dialog()['keys']);
+        $this->tap($menu,'Отменить');
+        self::assertArrayNotHasKey('draft',$this->chat->dialog());
+        $this->key($menu,'Расход');
+
         $id = $this->send('20 замороженное');
         foreach (['Теги:','Поездка','Готово →','Дата:'] as $label) $this->tap($id,$label);
         $this->send('10:00');
