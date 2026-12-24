@@ -65,11 +65,12 @@ final class TransactionImportTest extends TestCase
         $plan=$this->load();
         self::assertStringContainsString('длиннее 64',implode(' ',$plan['warnings']));
         self::assertSame([],$plan['newTags']);
-        self::assertSame("[] [Поездка] ［$long］ [",$plan['rows'][0]['lines'][0]['note']);
+        $readable="[] [Поездка] ［{$long}］ [";
+        self::assertSame($readable,$plan['rows'][0]['lines'][0]['note']);
         $plain=$this->load(['options'=>'{"tagMode":"plain"}']);
         self::assertSame("[] Поездка $long [",$plain['rows'][0]['lines'][0]['note']);
         $this->load($this->apply($plan,[1]));
-        self::assertSame('{t1}',$this->db->fetchOne('SELECT tags FROM entries WHERE note=?',["[] [Поездка] ［$long］ ["]));
+        self::assertSame('{t1}',$this->db->fetchOne('SELECT tags FROM entries WHERE note=?',[$readable]));
     }
 
     public function testSelectiveAppendAndRetry(): void
