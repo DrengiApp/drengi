@@ -269,6 +269,33 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
     }
 
+    public function testOnlyVerifiedPrivateSenderGetsGuidanceBeforeBudgetConsent(): void
+    {
+        $this->consent('personal',false);
+        $message = static fn($chat,$id,$date,$type='private')=>['update_id'=>$id,'message'=>[
+            'chat'=>['id'=>$chat,'type'=>$type],'from'=>['id'=>$chat,'first_name'=>" Ира\n",'is_bot'=>false],
+            'date'=>$date,'message_id'=>$id,'text'=>'/start']];
+        $now = time();
+        $batch = [$message(777,1,$now),$message(1234,2,1),$message(1234,3,$now,'group'),$message(1234,4,$now)];
+        $replies = [];
+        $http = static function ($url,$fields) use ($batch,&$replies) {
+            if (basename($url)==='getUpdates') return [200,json_encode(['ok'=>true,'result'=>$batch])];
+            self::assertSame('sendMessage',basename($url));
+            $replies[] = $fields;
+            return [200,'{"ok":true,"result":{"message_id":5}}'];
+        };
+        (new TelegramWorker($this->db,$this->settings,$this->ai,$http,$this->model(...)))->poll();
+        self::assertCount(1,$replies);
+        self::assertSame(4,$replies[0]['reply_parameters']['message_id']);
+        self::assertStringStartsWith('Привет, Ира!',$replies[0]['text']);
+        self::assertStringContainsString('Я в бюджете → Предпочтения',$replies[0]['text']);
+        self::assertStringContainsString('Разрешить доступ',$replies[0]['text']);
+        self::assertStringNotContainsString('Личный бюджет',$replies[0]['text']);
+        self::assertArrayNotHasKey('reply_markup',$replies[0]);
+        self::assertSame(0,$this->calls);
+        self::assertSame([],$this->chat->dialog());
+    }
+
     public function testPollingIgnoresStrangersAndRetriesDeliveryWithoutReposting(): void
     {
         $message = static fn($chat,$id,$body)=>['update_id'=>$id,'message'=>['chat'=>['id'=>$chat,'type'=>'private'],

@@ -42,7 +42,7 @@ final readonly class TelegramLogin
     {
         $state = $p['state']??null;
         Problem::check(is_string($state) && preg_match('/^[a-f0-9]{64}$/D',$state) && strlen($verifier)===64,self::EXPIRED,410);
-        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id FROM telegram_attempts a
+        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id,o.chat_name FROM telegram_attempts a
             JOIN login_options o USING(version) WHERE a.digest=? AND a.version=? AND a.expires>clock_timestamp()
             AND (a.session_digest IS NULL OR a.session_digest=current_setting('drengi.session'))".
             ($lock?' FOR UPDATE OF a':''),[hash('sha256',$state.$verifier),$this->version]);
@@ -138,14 +138,15 @@ final readonly class TelegramLogin
             $profile = ['name'=>$row['display_name']??'','username'=>$row['username']??'','id'=>$row['chat_id']];
             $this->db->executeStatement('UPDATE app_users SET telegram_profile=? WHERE telegram_sub=?',
                 [json_encode($profile,JSON_THROW_ON_ERROR),$subject]);
-            // A link from an existing session, a recovery or an unfinished second factor is not a login.
-            if ($row['intent']==='login' && $row['bot_id'] && $row['chat_id']) {
+            // A completed sign-in or verified link identifies the sender. Budget consent is separate.
+            if (in_array($row['intent'],['login','link'],true) && $row['bot_id'] && $row['chat_id']) {
                 $id = $this->accounts->current([])['id'];
                 $this->db->executeStatement('DELETE FROM telegram_links WHERE user_id=? AND (bot_id<>? OR chat_id<>?)',
                     [$id,$row['bot_id'],$row['chat_id']]);
-                $this->db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id)
+                $linked = $this->db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id)
                     SELECT ?,bot_id,? FROM login_options WHERE version=? AND bot_id=? ON CONFLICT DO NOTHING',
                     [$id,$row['chat_id'],$this->version,$row['bot_id']]);
+                if ($linked && $row['chat_name'] && in_array($choice,['link','connect'],true)) $out['chat'] = $row['chat_name'];
             }
             $this->db->executeStatement('DELETE FROM telegram_attempts WHERE digest=?',[$row['digest']]);
             return $out+['ok'=>true];

@@ -133,6 +133,8 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
     <template v-else-if="linking || choice==='recover'">
       <h1 role="status">{{linking?'Telegram подключён':'Пароль изменён'}}</h1>
       <p>Остальные сеансы завершены.</p>
+      <p v-if="done.chat">Бот @{{done.chat}} уже узнает тебя в личном чате.
+        Чтобы разрешить ему доступ, выбери бюджет и открой «Настройки → Я в бюджете → Предпочтения».</p>
     </template>
     <button class="primary" @click="leave">Готово</button>
   </template>

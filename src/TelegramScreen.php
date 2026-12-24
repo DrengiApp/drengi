@@ -26,6 +26,15 @@ final class TelegramScreen
         return 'Распознано · «'.self::clean($text,300).'»';
     }
 
+    public static function welcome(string $name): string
+    {
+        $name = self::clean($name,64);
+        $hello = $name!=='' ? "Привет, $name!" : 'Привет!';
+        return $hello."\n\nВыбери бюджет в Дреньгах и открой «Настройки → Я в бюджете → Предпочтения».\n\n".
+            "В разделе «Личный чат» отметь «Разрешить управление бюджетом» и нажми «Разрешить доступ».\n\n".
+            'Затем отправь мне /start.';
+    }
+
     public static function render(array &$state, string $text, array $rows): array
     {
         $state['keys'] = $keyboard = [];

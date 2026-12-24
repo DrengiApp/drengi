@@ -151,14 +151,17 @@ final class TelegramLoginTest extends TestCase
         self::assertSame('link',$flow->exchange($p,$this->verifier)['step']);
         $link = $p+['choice'=>'link','identity'=>$identity];
         $this->refused(403,fn()=>$flow->complete($link,$this->verifier));
-        $flow->complete($link+['currentPassword'=>$password],$this->verifier);
+        self::assertFalse($this->db->fetchOne('SELECT chat_id FROM telegram_links'));
+        $result = $flow->complete($link+['currentPassword'=>$password],$this->verifier);
+        self::assertArrayNotHasKey('chat',$result);
         self::assertTrue($this->accounts->current([])['telegram']);
         self::assertSame('Ира',$this->accounts->overview()['user']['telegramProfile']['name']);
-        self::assertFalse($this->db->fetchOne('SELECT chat_id FROM telegram_links'));
+        self::assertSame(9876543210,$this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertFalse($this->db->fetchOne("SELECT 1 FROM sessions WHERE digest IN ('first','second')"));
         $this->refused(403,fn()=>$this->accounts->setTelegram(null,['identity'=>$identity]));
         $this->accounts->setTelegram(null,['identity'=>$identity,'currentPassword'=>$password]);
         self::assertFalse($this->accounts->current([])['telegram']);
+        self::assertFalse($this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         self::assertNull($this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$identity]));
 
         $flow = $this->flow();

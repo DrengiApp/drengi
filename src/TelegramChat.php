@@ -32,7 +32,7 @@ final readonly class TelegramChat
                 || !is_string($callback['data']??null) || strlen($callback['data'])>64) return null;
             return compact('chat','id')+['callback'=>$callback['id'],'data'=>$callback['data']];
         }
-        $event = compact('chat','id')+['date'=>$message['date']??0];
+        $event = compact('chat','id')+['date'=>$message['date']??0,'firstName'=>$sender['first_name']??''];
         if (isset($message['forward_origin']) || isset($message['via_bot'])) return $event;
         if (isset($message['reply_to_message'])) {
             $reply = $message['reply_to_message'];

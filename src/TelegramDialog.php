@@ -43,7 +43,7 @@ final class TelegramDialog
     private function route(?array $inference): array|\Closure
     {
         if (!$this->books) {
-            return [$this->reply(['text'=>'Открой на сайте нужный бюджет и разреши управление через Telegram в «Настройки → Я в бюджете → Предпочтения».'])];
+            return [$this->reply(['text'=>TelegramScreen::welcome($this->event['firstName']??'')])];
         }
         $e = $this->event;
         $first = array_find_key($this->books,static fn($b)=>!$b['excluded']);
