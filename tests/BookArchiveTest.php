@@ -380,6 +380,38 @@ final class BookArchiveTest extends TestCase
         self::assertSame($before,$this->snapshot());
     }
 
+    public function testDefaultArticlesInBackupAndAfterNativeRestore(): void
+    {
+        $zip=new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('backup.txt',<<<'CSV'
+            [currency]
+            1;Евро;1;EUR;t;f;t;f;1
+            [objects]
+            11;-1;4;Карта;;f;f;f;1;;f
+            13;-1;3;Без категории;;f;f;f;3;;f
+            14;-1;3;Еда;;f;f;f;2;;f
+            15;14;3;Без категории;;f;f;f;1;;f
+            16;-1;2;Без источника;;f;f;f;1;;f
+            [records]
+            -100;1;13;11;2024-01-01 11:00:00;;;
+            -200;1;;11;2024-01-01 12:00:00;;;
+            300;1;;11;2024-01-01 13:00:00;;;
+            CSV);
+        $zip->close();
+        $this->load($this->load()['confirm']);
+        $db=$this->db;
+        $defaults=$db->fetchAllKeyValue('SELECT kind,id FROM objects WHERE is_default');
+        self::assertSame('13',$defaults['category']);
+        self::assertNotSame('16',$defaults['source']);
+        self::assertSame(['13','13',$defaults['source']],$db->fetchFirstColumn('SELECT ref FROM entries ORDER BY moment'));
+        $db->executeStatement("UPDATE objects SET name='Разобрать' WHERE is_default");
+        file_put_contents($this->path,$this->archive->export());
+        $this->load($this->load()['confirm']);
+        self::assertEquals($defaults,$db->fetchAllKeyValue("SELECT kind,id FROM objects WHERE is_default AND name='Разобрать'"));
+        self::assertSame('14',$db->fetchOne("SELECT parent FROM objects WHERE id='15'"));
+    }
+
     public function testOrdinaryZipRepeatedImportPreservesMultiplicity(): void
     {
         $zip = new ZipArchive();

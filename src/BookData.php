@@ -11,7 +11,7 @@ class BookData
     public const COLUMNS = [
         'assets'=>'id,name,code,scale,crypto,hidden,main,position,auto_rate,instrument',
         'icons'=>'id,png',
-        'objects'=>'id,kind,name,parent,position,hidden,debt,excluded,icon,preferred,allowed,through,assigned_to',
+        'objects'=>'id,kind,name,parent,position,hidden,debt,excluded,icon,preferred,allowed,through,assigned_to,is_default',
         'manual_rates'=>'asset,day,eur',
         'rate_rules'=>'asset,day,method,anchor,factor',
         'entries'=>'op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author',
@@ -21,6 +21,7 @@ class BookData
     private array $batch = [];
     private int $bytes = 0;
     private array $controls = [];
+    private ?array $defaults = null;
 
     public function __construct(private readonly Connection $db)
     {
@@ -56,7 +57,8 @@ class BookData
                 Problem::check(is_string($row['through']) && $row['kind']==='account','Сверка доступна только для счетов.');
                 Clock::cutoff($row['through']);
             }
-            $row += ['position'=>0,'hidden'=>false,'debt'=>false,'excluded'=>false,'allowed'=>[]];
+            $row += ['position'=>0,'hidden'=>false,'debt'=>false,'excluded'=>false,'allowed'=>[],'is_default'=>false];
+            Problem::check(is_bool($row['is_default']),'Неверный признак служебной статьи.');
             Problem::check(!isset($row['assigned_to']) || is_string($row['assigned_to']),'Проверь привязку профиля.');
             Problem::check(is_array($row['allowed']) && array_is_list($row['allowed'])
                 && array_all($row['allowed'],static fn($s)=>is_string($s)), 'Проверь ограничения валют.');
@@ -67,6 +69,14 @@ class BookData
             $size = $png && strlen($png)<=524288 ? @getimagesizefromstring($png) : false;
             Problem::check($size && $size[2]===IMAGETYPE_PNG && max($size[0],$size[1])<=2048, 'Неверная иконка PNG.');
         } elseif ($table==='entries') {
+            if (in_array($row['kind']??null,['expense','income'],true) && ($row['ref']??'')==='') {
+                // Older files may omit the article. Never replace an explicit, unknown ID.
+                if (!$this->defaults) {
+                    $this->flush();
+                    $this->defaults = DefaultArticles::install($this->db,true);
+                }
+                $row['ref']=$this->defaults[$row['kind']==='expense'?'category':'source'];
+            }
             $minor = $row['minor']??null;
             Problem::check(is_string($minor) && preg_match('/^(0|-?[1-9]\d{0,18})$/D',$minor)
                 && bccomp(ltrim($minor,'-'),(string)PHP_INT_MAX,0)<=0, 'Некорректная сумма проводки.');
@@ -168,7 +178,7 @@ class BookData
               LEFT JOIN objects u ON u.id=o.assigned_to
               LEFT JOIN icons i ON i.id=o.icon
               LEFT JOIN assets a ON a.id=o.preferred
-            WHERE tree.id IS NULL OR (o.parent IS NOT NULL AND p.kind<>CASE WHEN o.kind='account' THEN 'folder' ELSE o.kind END)
+            WHERE tree.id IS NULL OR p.is_default OR (o.parent IS NOT NULL AND p.kind<>CASE WHEN o.kind='account' THEN 'folder' ELSE o.kind END)
                OR (o.assigned_to IS NOT NULL AND (u.kind IS DISTINCT FROM 'author' OR u.assigned_to IS NOT NULL))
                OR (o.icon IS NOT NULL AND i.id IS NULL)
                OR (o.preferred IS NOT NULL AND a.id IS NULL)
@@ -185,6 +195,7 @@ class BookData
                OR (e.kind='income' AND r.kind IS DISTINCT FROM 'source')
                OR EXISTS (SELECT FROM unnest(e.tags) t WHERE t NOT IN (SELECT id FROM objects WHERE kind='tag'))
             SQL), 'У проводки неверная дата или ссылка на счёт, валюту, автора, статью или тег.');
+        $this->defaults ??= DefaultArticles::install($db,true);
         Problem::check(!$db->fetchOne(<<<'SQL'
             WITH groups AS (
                 SELECT op, count(*) n, count(*) FILTER (WHERE kind IN ('transfer','exchange')) legs,

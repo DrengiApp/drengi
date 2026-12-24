@@ -9,7 +9,7 @@ export type Page = keyof typeof pages
 export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'sheet',report:'graph',catalog:'catalog',history:'history'}
 export type ObjKind = 'category'|'account'|'folder'|'source'|'tag'|'author'
 export type Choice = {id:string;name:string;hint?:string;keywords?:string;icon?:string;hidden?:boolean;disabled?:boolean}
-export type Item = Choice & {position:number;kind:ObjKind;parent:string|null;debt:boolean;excluded:boolean;preferred:string|null;allowed:string[];through:string|null;assigned_to?:string|null}
+export type Item = Choice & {position:number;kind:ObjKind;is_default:boolean;parent:string|null;debt:boolean;excluded:boolean;preferred:string|null;allowed:string[];through:string|null;assigned_to?:string|null}
 export type Instrument = Choice & {code:string;kind:'fiat'|'native'|'token'|'metal'|'unit';scale:number;series:string|null;archived:boolean;bank:string|null}
 export const methods={market:'Автоматически',bank:'Центральный банк',manual:'Вручную',peg:'Привязка к валюте',none:'Без оценки'}
 export type Rule={day:string;method:keyof typeof methods;anchor:string|null;factor:string|null}
@@ -74,7 +74,7 @@ export type Catalog = {revision:number;ratesVersion:string;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
-  merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;frequent:{account:string;asset:string;ref:string;kind:Kind;n:number}[]}
+  merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>}
 
 export const state = shallowRef<Catalog>()
 export const exceptionTags=computed(()=>state.value?.book.exception_tags||[])
@@ -217,7 +217,6 @@ export const knownUnit=(id:string)=>units.value[id]||retired.value.get('a'+id)
 const knownItem=(id:string)=>items.value[id]||retired.value.get('o'+id)
 export const label = (id?:string|null) => id ? knownItem(id)?.name || 'Из архива' : ''
 export const icon = (id?:string) => id && state.value?.icons[id] ? 'data:image/png;base64,' + state.value.icons[id] : ''
-export const common = (kind:Kind) => (state.value?.frequent||[]).filter(x=>x.kind===kind)
 export const kindOf = (rows:Line[]) => rows.find(r=>r.kind==='transfer'||r.kind==='exchange')?.kind || rows[0].kind
 export function pairedLines(rows:Line[]){
   const from=rows.find(r=>(r.kind==='transfer'||r.kind==='exchange')&&BigInt(r.minor)<0n)
@@ -243,7 +242,7 @@ export function canNest(id:string, item?:Item) {
   if(id===item?.parent)return true
   const seen=new Set([item?.id])
   for(let folder:Item|undefined=items.value[id];folder;folder=folder.parent?items.value[folder.parent]:undefined){
-    if(seen.has(folder.id) || (folder.hidden&&!item?.hidden))return false
+    if(folder.is_default || seen.has(folder.id) || (folder.hidden&&!item?.hidden))return false
     seen.add(folder.id)
   }
   return true
@@ -350,7 +349,7 @@ export const closePeriod=(d:string)=>d.length===10?d:d.length===4?d+'-12-31':
 export type Reply = {revision:number}
 export type ImportField = 'asset'|'account'|'source'|'category'|'tag'
 export type ImportChoice = {target:string;name:string;code?:string;scale?:number;crypto?:boolean}
-export type ImportItem = {id:string;kind:ImportField;name:string;path:string;uses:number;code?:string;scale?:number;
+export type ImportItem = {id:string;kind:ImportField;name:string;path:string;uses:number;is_default?:boolean;code?:string;scale?:number;
   target:string;into:string;draft:Omit<ImportChoice,'target'>;error:string|null;default:string}
 export type ImportLine = Pick<Line,'account'|'asset'|'ref'|'minor'|'when'|'wall'|'tags'|'note'>&{kind:Kind;scale:number}
 export type ImportRow = {number:string;lines:ImportLine[];error:string|null;ignored:boolean;duplicate:string|null;sample:string}

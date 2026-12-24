@@ -76,11 +76,12 @@ final readonly class Budgets
         $db->executeStatement(<<<'SQL'
             INSERT INTO objects (book,id,name,kind,position)
             SELECT current_setting('drengi.book'),x.* FROM (VALUES
-                ('cash',?,'account',1),('card','Карта','account',2),('other','Прочее','category',1),
-                ('food','Продукты','category',2),('fee','Комиссия','category',3),('income','Доход','source',1)
+                ('cash',?,'account',1),('card','Карта','account',2),
+                ('food','Продукты','category',1),('fee','Комиссия','category',2)
             ) x(id,name,kind,position)
             WHERE x.id<>'card' OR CAST(? AS text) IS NULL
             SQL,[$account??'Наличные',$account]);
+        DefaultArticles::install($db);
     }
 
     public function viewer(array $p): array

@@ -20,7 +20,7 @@ final class CatalogTree
     public static function deleteItem(Connection $db, string $kind, string $id): void
     {
         $count = $kind==='asset' ? $db->executeStatement('DELETE FROM assets WHERE id=?',[$id])
-            : $db->executeStatement('DELETE FROM objects WHERE id=? AND kind=?',[$id,$kind]);
+            : $db->executeStatement('DELETE FROM objects WHERE id=? AND kind=? AND NOT is_default',[$id,$kind]);
         Problem::check($count===1,'Элемент не удалён. Обнови справочник.',409);
     }
 
@@ -42,9 +42,11 @@ final class CatalogTree
                 default => null,
             };
         } else {
-            $name = $db->fetchOne('SELECT name FROM objects WHERE id=? AND kind=?',[$id,$kind]);
-            Problem::check($name!==false,'Элемент справочника не найден.',404);
+            $row = $db->fetchAssociative('SELECT name,is_default FROM objects WHERE id=? AND kind=?',[$id,$kind]);
+            Problem::check((bool)$row,'Элемент справочника не найден.',404);
+            $name = $row['name'];
             $blocked = match (true) {
+                $row['is_default'] => 'Служебную статью нельзя удалить.',
                 (bool)$db->fetchOne('SELECT 1 FROM objects WHERE parent=?',[$id]) => 'Есть вложенные элементы.',
                 (bool)$db->fetchOne('SELECT 1 FROM books WHERE fee_category=?',[$id]) => 'Это категория комиссии бюджета.',
                 $kind==='tag' && $db->fetchOne('SELECT 1 FROM books WHERE ?=ANY(exception_tags)',[$id]) =>
@@ -83,13 +85,14 @@ final class CatalogTree
     {
         $id = $data['object'];
         Problem::check(is_string($id) && !isset($data['account']));
-        $before = $db->fetchAssociative("SELECT id,kind,name,parent,icon,debt,excluded,hidden FROM objects
+        $before = $db->fetchAssociative("SELECT id,kind,name,parent,icon,debt,excluded,hidden,is_default FROM objects
             WHERE id=? AND kind IN ('folder','category','source','tag')",[$id]);
         Problem::check((bool)$before, 'Элемент справочника не найден.');
         Problem::check($name!=='','Введи название.');
         Problem::check(!isset($data['debt']) && !isset($data['excluded']), 'Раздел изменять нельзя.');
         ['parent'=>$parent,'icon'=>$icon,'hidden'=>$hidden] = $data+$before;
         Problem::check(is_bool($hidden));
+        Problem::check(!$before['is_default'] || (!$hidden && $parent===null),'Служебную статью можно только переименовать.');
         if ($icon!==$before['icon']) {
             Problem::check($before['kind']==='folder','Иконку можно назначить счёту или папке.');
             Icons::check($db,$icon);
@@ -135,11 +138,13 @@ final class CatalogTree
     public static function move(Connection $db, string $id, ?string $parent, ?string $anchor=null,
         bool $after=false, ?string $name=null, ?bool $excluded=null): array
     {
-        $rows = $db->fetchAllAssociative("SELECT id,name,kind,parent,debt,excluded,hidden FROM objects
-            WHERE kind IN ('account','folder','category','source','tag') ORDER BY position,id");
+        $rows = $db->fetchAllAssociative("SELECT id,name,kind,parent,debt,excluded,hidden,is_default FROM objects
+            WHERE kind IN ('account','folder','category','source','tag') ORDER BY is_default DESC,position,id");
         $tree = array_column($rows,null,'id');
         $item = $tree[$id] ?? null;
         Problem::check((bool)$item, 'Элемент справочника не найден.');
+        Problem::check(!$item['is_default'] && ($anchor===null || $after || !($tree[$anchor]['is_default']??false)),
+            'Служебная статья всегда первая.');
         $excluded ??= $item['excluded'];
         Problem::check($excluded===$item['excluded'] || ($item['kind']==='account' && !$item['debt'] && (!$excluded || $parent===null)),
             'В скрытые суммы можно перенести только обычный счёт.');
@@ -149,7 +154,7 @@ final class CatalogTree
         $seen = [$id=>true];
         for ($p=$parent; $p!==null; $p=$tree[$p]['parent']) {
             $folder = $tree[$p] ?? null;
-            Problem::check($folder && $folder['kind']===$kind && $same($folder,$excluded), 'Выбери родителя в том же разделе.');
+            Problem::check($folder && !$folder['is_default'] && $folder['kind']===$kind && $same($folder,$excluded), 'Выбери родителя в том же разделе.');
             Problem::check(!isset($seen[$p]), 'Нельзя переместить элемент внутрь собственной ветки.');
             Problem::check($item['hidden'] || !$folder['hidden'] || $item['parent']===$parent, 'Родитель в архиве.');
             $seen[$p] = true;
@@ -166,7 +171,7 @@ final class CatalogTree
         if ($excluded!==$item['excluded']) $db->executeStatement('UPDATE objects SET excluded=? WHERE id=?',[(int)$excluded,$id]);
         $db->executeStatement('UPDATE objects o SET parent=?,position=s.n
             FROM jsonb_array_elements_text(CAST(? AS jsonb)) WITH ORDINALITY s(id,n)
-            WHERE o.id=s.id AND (o.position<>s.n OR o.parent IS DISTINCT FROM CAST(? AS text))',
+            WHERE o.id=s.id AND NOT o.is_default AND (o.position<>s.n OR o.parent IS DISTINCT FROM CAST(? AS text))',
             [$parent,json_encode($new,JSON_THROW_ON_ERROR),$parent]);
         $snapshot = static fn($folder,$position,$section) => ['name'=>$item['name'],'parent'=>$folder,
             'position'=>$position+1,'excluded'=>$section,'debt'=>$item['debt']];

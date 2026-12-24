@@ -275,12 +275,12 @@ final class DrebedengiSnapshot
                     $kind = $r['kind']??null;
                     $peer = isset($r['peer_id']) ? self::id($r['peer_id']) : null;
                     $op = isset($r['group_id']) ? 'g'.self::id($r['group_id']) : 'p'.($peer!==null && $minor>0 ? $peer : $id);
-                    $object = self::id($r['object_id']??null);
                     if (in_array($kind,['transfer','exchange'],true)) {
+                        $object = self::id($r['object_id']??null);
                         $legs[$id] = compact('kind','peer','op','wall','account','object','asset','minor');
                     } else {
                         Problem::check(in_array($kind,['expense','income'],true) && $peer===null, 'Неверный тип или связь проводки.');
-                        $ref = $object;
+                        $ref = ($r['object_id']??'')==='' ? null : self::id($r['object_id']);
                     }
                     $labels = array_keys($tags[$id]??[]);
                     sort($labels,SORT_STRING);

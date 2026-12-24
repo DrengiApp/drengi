@@ -428,10 +428,18 @@ final class TransactionTable
         if (!$kind) $kind = $money['minor'][0]==='-'?'expense':'income';
         $refKind = $kind==='expense'?'category':'source';
         $id = $r['refId']??'';
-        $ref = $ref ?: ($this->catalog[$refKind][$id]??'');
-        $missing = $id!=='' && $ref==='';
-        $ref = $this->file->item($refKind,$ref ?: ($missing?"Статья №$id":($kind==='expense'?'Без категории':'Без источника')),
-            ['missing'=>$missing],$id!==''?$id:null);
+        if ($ref==='') $ref = $this->catalog[$refKind][$id]??'';
+        $defaultName = DefaultArticles::NAMES[$refKind];
+        if ($ref==='' && $id==='') {
+            $ref = $this->file->item($refKind,$defaultName,[
+                'is_default'=>true,'path'=>$kind==='expense'?'Категория не указана':'Источник не указан',
+            ]);
+        } else {
+            $ref = $this->file->item($refKind,$ref!==''?$ref:"Статья №$id",[
+                'missing'=>$ref==='',
+                'fallback'=>$id==='' && TransactionFile::key($ref)===TransactionFile::key($defaultName),
+            ],$id!==''?$id:null);
+        }
         $line['minor'] = ($kind==='expense'?'-':'').ltrim($money['minor'],'-');
         return [$line+compact('ref','kind')];
     }

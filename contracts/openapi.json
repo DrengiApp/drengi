@@ -1731,6 +1731,11 @@
           "name": {"type":"string"},
           "parentId": {"type":["string","null"]},
           "hidden": {"type":"boolean"},
+          "isDefault": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "У категорий и источников отмечает служебную статью бюджета. Её можно только переименовать."
+          },
           "version": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]*)$",
@@ -2050,18 +2055,10 @@
         "additionalProperties": false,
         "oneOf": [{"required":["amount"]},{"required":["minor"]}],
         "allOf": [
-          {
-            "if": {"properties":{"type":{"const":"expense"}}},
-            "then": {"required":["categoryId"]},
-            "else": {"not":{"required":["categoryId"]}}
-          },
-          {
-            "if": {"properties":{"type":{"const":"income"}}},
-            "then": {"required":["sourceId"]},
-            "else": {"not":{"required":["sourceId"]}}
-          }
+          {"if":{"required":["categoryId"]},"then":{"properties":{"type":{"const":"expense"}}}},
+          {"if":{"required":["sourceId"]},"then":{"properties":{"type":{"const":"income"}}}}
         ],
-        "description": "Сумма со знаком строкой в amount или minor. Для расхода нужна categoryId, для дохода sourceId. У перевода и обмена сначала списание, затем зачисление, затем необязательная комиссия как расход."
+        "description": "Сумма со знаком строкой в amount или minor. Если пропустить categoryId у расхода или sourceId у дохода, сервер подставит служебную статью. У перевода и обмена сначала списание, затем зачисление, затем необязательная комиссия как расход. Для комиссии без categoryId сервер сначала проверит настройку бюджета."
       },
       "LineChange": {
         "oneOf": [
@@ -2111,18 +2108,10 @@
             "additionalProperties": false,
             "oneOf": [{"required":["amount"]},{"required":["minor"]}],
             "allOf": [
-              {
-                "if": {"properties":{"type":{"const":"expense"}}},
-                "then": {"required":["categoryId"]},
-                "else": {"not":{"required":["categoryId"]}}
-              },
-              {
-                "if": {"properties":{"type":{"const":"income"}}},
-                "then": {"required":["sourceId"]},
-                "else": {"not":{"required":["sourceId"]}}
-              }
+              {"if":{"required":["categoryId"]},"then":{"properties":{"type":{"const":"expense"}}}},
+              {"if":{"required":["sourceId"]},"then":{"properties":{"type":{"const":"income"}}}}
             ],
-            "description": "Сумма со знаком строкой в amount или minor. Для расхода нужна categoryId, для дохода sourceId. У перевода и обмена сначала списание, затем зачисление, затем необязательная комиссия как расход."
+            "description": "При добавлении позиции действуют те же правила выбора статьи, что и при создании операции."
           },
           {
             "type": "object",

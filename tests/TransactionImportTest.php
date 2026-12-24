@@ -170,6 +170,60 @@ final class TransactionImportTest extends TestCase
         self::assertSame(2,$db->fetchOne("SELECT count(*) FROM history WHERE actor_id='u2' AND action='create'"));
     }
 
+    public function testEmptyArticlesUseRenamedDefaultsButUnknownIdsNeedMapping(): void
+    {
+        $db=$this->db;
+        $defaults=$db->fetchAllKeyValue('SELECT kind,id FROM objects WHERE is_default');
+        $db->executeStatement("UPDATE objects SET name='Прочее' WHERE is_default");
+        $db->executeStatement("UPDATE objects SET name='Без категории' WHERE id='food'");
+        file_put_contents($this->path,<<<'CSV'
+            Дата;Сумма;Валюта;Счёт;Категория;ID категории
+            2025-01-03;-1;EUR;Наличные;;
+            2025-01-03;2;EUR;Наличные;;
+            2025-01-03;-3;EUR;Наличные;Без категории;
+            2025-01-03;4;EUR;Наличные;Без источника;
+            2025-01-03;-5;EUR;Наличные;;99
+            CSV);
+        $plan=$this->load();
+        self::assertStringContainsString('Выбери соответствие',$plan['rows'][4]['error']);
+        $this->rejected($this->apply($plan,[5]));
+        self::assertSame(0,$this->load($this->apply($plan,[1,2,3,4]))['created']);
+        self::assertSame([$defaults['category'],$defaults['source'],'food',$defaults['source']],
+            $db->fetchFirstColumn("SELECT ref FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+    }
+
+    public function testImportedDefaultArticlesFollowCurrentBudgetAcrossArchives(): void
+    {
+        $db=$this->db;
+        $defaults=$db->fetchAllKeyValue('SELECT kind,id FROM objects WHERE is_default');
+        $db->executeStatement("UPDATE objects SET name='Прочие расходы' WHERE is_default AND kind='category'");
+        file_put_contents($this->path,<<<'CSV'
+            [currency]
+            1;Евро;1;EUR;t;f;t;f;1
+            [objects]
+            12;-1;4;Наличные;;f;f;f;4;;f
+            13;-1;3;Без категории;;f;f;f;1;;f
+            14;-1;2;Без источника;;f;f;f;2;;f
+            [records]
+            -135;1;13;12;2026-01-05 11:04:00;;;
+            450;1;14;12;2026-01-05 11:05:00;;;
+            CSV);
+        $plan=$this->load();
+        self::assertSame(0,$this->load($this->apply($plan,[1,2]))['created']);
+        self::assertSame([$defaults['category'],$defaults['source']],
+            $db->fetchFirstColumn("SELECT ref FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+
+        $db->executeStatement("UPDATE objects SET name='Прочие доходы' WHERE is_default AND kind='source'");
+        file_put_contents($this->path,(new BookArchive($db))->export(true));
+        $db->executeStatement("UPDATE objects SET name='Другое' WHERE is_default");
+        $plan=$this->load();
+        $targets=array_column($plan['items'],'target','name');
+        self::assertSame($defaults['category'],$targets['Прочие расходы']);
+        self::assertSame($defaults['source'],$targets['Прочие доходы']);
+        $manual=$this->load($this->map($plan,['Прочие расходы'=>'food']));
+        self::assertSame('food',array_column($manual['items'],'target','name')['Прочие расходы']);
+    }
+
     public function testAnalyticalZipAndBankColumns(): void
     {
         $zip=new ZipArchive();
@@ -261,7 +315,8 @@ final class TransactionImportTest extends TestCase
             13.05.2025;15:35:01;+09:00;-7,5;Обед
             CSV);
         $plan=$this->load();
-        self::assertSame(['@choose','@choose','@new'],array_column($plan['items'],'target'));
+        $category=$this->db->fetchOne("SELECT id FROM objects WHERE kind='category' AND is_default");
+        self::assertSame(['@choose','@choose',$category],array_column($plan['items'],'target'));
         $p=$this->map($plan,['Счёт не указан'=>'cash','Валюта не указана'=>'eur']);
         $plan=$this->load($p);
         self::assertSame('2025-05-13 08:30:00',$plan['rows'][0]['lines'][0]['when']);

@@ -42,6 +42,7 @@ final class TransactionMap
         }
         $sources = [];
         foreach ($source as $item) {
+            if ($item['is_default']??false) continue;
             $key = $item['kind'].(int)($item['debt']??false);
             $sources[$key][TransactionFile::key($item['name'])][] = $item['path'];
         }
@@ -53,7 +54,9 @@ final class TransactionMap
             $code = strtoupper($item['code']??'');
             $key = $isAsset?'asset':$kind.(int)($item['debt']??false);
             $ambiguous = false;
-            if ($isAsset) {
+            if ($item['is_default']??false) {
+                $matches = [DefaultArticles::id($db,$kind)];
+            } elseif ($isAsset) {
                 $byCode = $codes[$code]??[];
                 $byName = $names['asset'][$name]??[];
                 $matches = array_values(array_intersect($byCode,$byName)) ?: $byCode;
@@ -68,6 +71,7 @@ final class TransactionMap
             $default = match (true) {
                 ($item['missing']??false), $ambiguous, count($matches)>1=>'@choose',
                 count($matches)===1=>$matches[0],
+                $item['fallback']??false=>DefaultArticles::id($db,$kind),
                 default=>'@new',
             };
             $choice = $choices[$id]??[];

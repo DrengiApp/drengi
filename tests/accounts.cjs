@@ -579,7 +579,7 @@ async function exceptionalOperations(pg,identity){
   for(const name of names)tags.push((await api(pg,'add',{...ctx,kind:'tag',name,request:randomUUID()})).op)
   const when=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'})+' 12:00:00'
   const expense={when,asset:'eur',account:'cash',kind:'expense',ref:'food'}
-  const income={...expense,kind:'income',ref:'income'}
+  const income={...expense,kind:'income',ref:'unsourced'}
   await api(pg,'save',{...ctx,request:randomUUID(),lines:[
     {...expense,minor:'-1100'},{...expense,minor:'-3000',tags:[tags[0]]},{...expense,minor:'-5000',tags}]})
   await api(pg,'save',{...ctx,request:randomUUID(),lines:[

@@ -960,6 +960,38 @@ final class LedgerTest extends TestCase
         self::assertSame('cafe',$this->db->fetchOne("SELECT parent FROM objects WHERE id='milk'"));
     }
 
+    public function testDefaultArticlesArePinnedAndUsableAfterRenaming(): void
+    {
+        foreach (['category'=>'food','source'=>'wage'] as $kind=>$other) {
+            $id=$this->db->fetchOne('SELECT id FROM objects WHERE kind=? AND is_default',[$kind]);
+            $revision=$this->read->version();
+            $name='Разобрать';
+            $edit=['object'=>$id]+compact('name','revision');
+            $this->reject($edit+['hidden'=>true],422,'settings');
+            $this->reject($edit+['parent'=>$other],422,'settings');
+            $this->reject(compact('kind','id','revision'),422,'remove');
+            $this->reject(['id'=>$id,'parent'=>null,'revision'=>$revision],422,'move');
+            $this->reject(['id'=>$other,'parent'=>null,'anchor'=>$id,'revision'=>$revision],422,'move');
+            $this->reject(['id'=>$other,'parent'=>$id,'revision'=>$revision],422,'move');
+            $this->reject(['kind'=>$kind,'name'=>'Дочерняя','parent'=>$id],422,'add');
+            $this->write($edit,'settings');
+            $list=array_values(array_filter($this->read->catalog()['objects'],fn($o)=>$o['kind']===$kind));
+            self::assertTrue($list[0]['is_default']);
+            self::assertSame($name,$list[0]['name']);
+            self::assertSame($id,$list[0]['id']);
+            $expense=$kind==='category';
+            $line=$this->line(kind:$expense?'expense':'income',minor:$expense?'-10':'10');
+            unset($line['ref']);
+            $this->write(['lines'=>[$line,['ref'=>$other]+$line]]);
+            $filter=['from'=>'2020-02-29','to'=>'2020-02-29','ref'=>$id];
+            self::assertSame(1,$this->read->journal($filter)['total']);
+            self::assertSame($line['minor'],$this->read->report($filter+['tree'=>true])['tree'][0]['minor']);
+            $this->reject(['lines'=>[['ref'=>'unknown']+$line]]);
+        }
+        $this->expectExceptionMessage('Нельзя заменить служебную статью');
+        (new BulkEdit($this->db,'UTC'))->preview(['field'=>'category','merge'=>'uncategorized','value'=>'food']);
+    }
+
     public function testTreeEditsPreserveReferencesAndStayInsideOneCatalog(): void
     {
         $edit=fn($object,$name,$parent)=>compact('object','name','parent')+['revision'=>$this->read->version()];
@@ -969,7 +1001,7 @@ final class LedgerTest extends TestCase
         $entries=$this->db->fetchAllAssociative('SELECT id,account,ref,tags FROM entries ORDER BY id');
         foreach ([['category','cafe','food'],['source','gift','wage'],['tag','t2','t1']] as [$kind,$id,$target]) {
             $this->write($move($id,null,$target),'move');
-            self::assertSame($id,$rows($kind)[0]);
+            self::assertSame($id,$rows($kind)[$kind==='tag'?0:1]);
             $this->write($move($id,$target),'move');
             $this->reject($move($target,$id),422,'move');
             $this->reject($move($id,$id),422,'move');

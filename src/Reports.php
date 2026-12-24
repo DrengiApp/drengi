@@ -105,7 +105,7 @@ final readonly class Reports
         $book['exception_tags'] = json_decode($book['exception_tags']);
         unset($book['archive_id']);
         $objects = $db->fetchAllAssociative('SELECT id,kind,name,parent,position,hidden,debt,excluded,icon,
-            preferred,array_to_json(allowed) AS allowed,through,assigned_to FROM objects ORDER BY position,id');
+            preferred,array_to_json(allowed) AS allowed,through,assigned_to,is_default FROM objects ORDER BY is_default DESC,position,id');
         foreach ($objects as &$object) {
             $object['allowed'] = json_decode($object['allowed']);
             if ($object['through']) $object['through']=Clock::utc($object['through']);
@@ -118,10 +118,6 @@ final readonly class Reports
             'assets'=>$db->fetchAllAssociative('SELECT id,name,code,scale,crypto,hidden,main,auto_rate,instrument,
                 ('.self::ASSET_USED.') AS used FROM assets ORDER BY main DESC,position,id'),
             'icons'=>$db->fetchAllKeyValue('SELECT id,png FROM icons ORDER BY id'),
-            'frequent'=>$db->fetchAllAssociative("SELECT kind,account,ref,asset,count(*) AS n FROM
-                (SELECT kind,account,ref,asset FROM entries WHERE kind IN ('income','expense')
-                 ORDER BY moment DESC,id DESC LIMIT 1200) recent
-                GROUP BY kind,account,ref,asset ORDER BY n DESC LIMIT 100"),
         ];
     }
 

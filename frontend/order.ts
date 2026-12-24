@@ -13,7 +13,7 @@ export function useOrder(reveal:(id:string)=>void,assetTab:()=>boolean,archive:R
   const parents=computed(()=>source.value&&source.value.kind!=='asset'?parentsFor(parentKind(source.value),source.value.debt,source.value,archive.value):[])
   function siblings(folder:string|null){
     const item=source.value!
-    const rows=item.kind==='asset'?assets.value:state.value!.objects.filter(o=>parentKind(o)===parentKind(item) && o.parent===folder &&
+    const rows=item.kind==='asset'?assets.value:state.value!.objects.filter(o=>!o.is_default && parentKind(o)===parentKind(item) && o.parent===folder &&
       o.debt===item.debt && o.excluded===item.excluded)
     return archive.value?rows:rows.filter(o=>!o.hidden||o.id===item.id)
   }
@@ -45,7 +45,7 @@ export function useOrder(reveal:(id:string)=>void,assetTab:()=>boolean,archive:R
     let edge:Drop['edge']=y<.5?'before':'after'
     let folder:string|null=null
     if(item.kind!=='asset'&&target.kind!=='asset'){
-      if(parentKind(target)!==parentKind(item)||target.debt!==item.debt||target.excluded!==item.excluded)return
+      if(target.is_default||parentKind(target)!==parentKind(item)||target.debt!==item.debt||target.excluded!==item.excluded)return
       if(target.kind!=='account'&&y>.24&&y<.76)edge='inside'
       folder=edge==='inside'?target.id:target.parent
       if(folder&&!canNest(folder,item))return

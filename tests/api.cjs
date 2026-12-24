@@ -58,8 +58,12 @@ module.exports=async function testApi(base,member,token,browser,owner){
   for(const url of [links.accounts+'/unknown',links.accounts+'/unknown/statement',links.balances+'?account=unknown']){
     assert.equal((await get(url,404)).error.code,'not_found')
   }
-  assert.ok((await get(links.categories)).items.some(i=>i.id==='food'))
-  assert.ok((await get(links.sources)).items.some(i=>i.id==='income'))
+  const categories=(await get(links.categories)).items, sources=(await get(links.sources)).items
+  for(const [first,...rest] of [categories,sources]){
+    assert.equal(first.isDefault,true)
+    assert.ok(rest.every(i=>i.isDefault===false))
+  }
+  assert.ok(categories.some(i=>i.id==='food'))
   assert.ok((await get(links.authors)).items.some(i=>i.id===member.member))
   assert.ok((await get(links.assets)).items.some(i=>i.code==='EUR'&&i.scale===2))
   assert.ok(Array.isArray((await get(links.tags)).items))
@@ -124,7 +128,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
   assert.deepEqual((await get(links.summary+range)).items,[{assetId:'eur',income:'0.00',expense:'0.01',net:'-0.01'}])
   // Same second, different operation. The amount is larger than JavaScript's safe integer range.
   const income=await browser('save',{request:randomUUID(),lines:[
-    {when,kind:'income',account:'cash',asset:'btc',ref:'income',minor:'9007199254740993'}
+    {when,kind:'income',account:'cash',asset:'btc',ref:sources[0].id,minor:'9007199254740993'}
   ]})
   const sameTime=await get(links.transactions+range+'&limit=1')
   assert.equal(sameTime.items[0].id,income.op)
@@ -156,13 +160,13 @@ module.exports=async function testApi(base,member,token,browser,owner){
   }
   await browser('saveOpenings',{account,request:randomUUID(),revision:saved.version,
     rows:records.map(r=>({id:r.lines[0].id,remove:true}))})
-  await writes({get,record,browser,owner,base,links,member,token})
+  await writes({get,record,browser,owner,base,links,member,token,defaultCategory:categories[0].id,defaultSource:sources[0].id})
   const documented=Object.entries(spec.paths).flatMap(([path,methods])=>Object.keys(methods).map(m=>m.toUpperCase()+' '+path))
   assert.deepEqual([...visited].sort(),documented.sort())
   console.log('OK v1 discovery, contract, balances, summaries, fees, paired rows, snapshot paging and create/edit/void feed')
 }
 
-async function writes({get,record,browser,owner,base,links,member,token}){
+async function writes({get,record,browser,owner,base,links,member,token,defaultCategory,defaultSource}){
   const service=await owner('createServiceAccount',{name:'Импорт чеков'})
   const bot=await owner('createApiKey',{owner:service.id,name:'Загрузка',scope:'catalog',writes:['create']})
   const editor=await browser('createApiKey',{owner:member.member,name:'Сверка',scope:'ledger',writes:['create','update','void']})
@@ -204,6 +208,7 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   await send(bot,create,payload,415,randomUUID(),{'Content-Type':'text/plain'})
   for(const invalid of [{...payload,once:true},{...payload,owner:'me'},{...payload,expectedVersion:'0'},[],
     ...[{amount:-12.5},{amount:'-1.234'},{minor:'-1250'},{authorId:'me'},{id:'1'},{tagIds:[null]},
+      {categoryId:''},{categoryId:null},{categoryId:'missing'},{categoryId:defaultSource},
       {type:'opening'},{occurredAt:'2025-02-01T17:00:00'},{occurredAt:'2025-02-30T17:00:00Z'}].map(i=>({lines:[{...line,...i}]}))]){
     await send(bot,create,invalid,422)
   }
@@ -230,12 +235,14 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   await get(create.href,405,{headers:headers(editor),method:'PUT'},'GET, HEAD, POST')
   await get(update.href,405,{headers:headers(editor),method:'PUT'},'GET, HEAD, PATCH')
   await get(cancel.href,405,{headers:headers(editor)},'POST')
-  const split={expectedVersion:tx.version,lines:[{id,amount:'-10.00'},{add:true,...line,amount:'-2.50',note:'Чай'}]}
+  const {categoryId,...unclassified}=line
+  const split={expectedVersion:tx.version,lines:[{id,amount:'-10.00'},{add:true,...unclassified,amount:'-2.50',note:'Чай'}]}
   await send(bot,update,split,403)
   await send(bot,cancel,{expectedVersion:tx.version,reason:'Отмена'},403)
   await send(editor,update,{lines:split.lines},422)
   await send(editor,update,{...split,lines:[{id,authorId:'me'}]},422)
   await send(editor,update,{...split,lines:[{id,assetId:'btc'}]},422)
+  await send(editor,update,{...split,lines:[{id,categoryId:''}]},422)
   await send(editor,update,{...split,lines:[{id,note:'1'},{id,note:'2'}]},422)
   await send(editor,update,{...split,lines:[{id,remove:true}]},422)
   const editId=randomUUID()
@@ -244,6 +251,7 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   assert.equal((await send(editor,update,split,409)).error.code,'version_conflict')
   const next=await read(editor,tx.links.self)
   assert.equal(edited.version,next.version)
+  assert.deepEqual(next.lines.map(l=>l.categoryId),[categoryId,defaultCategory])
   assert.deepEqual(next.lines.map(l=>[l.note,l.amount,l.authorId]),[['Суп','-10.00',bot.owner],['Чай','-2.50',member.member]])
   assert.equal((await owner('operation',{op:tx.id})).changes[0].actor,'Вася · API')
   await send(editor,cancel,{expectedVersion:tx.version,reason:'Отмена'},409)
@@ -261,6 +269,11 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   assert.equal(history.changes[0].reason,voidBody.reason)
   assert.equal((await read(editor,removed.links.self)).action,'void')
 
+  const credit=await send(editor,create,{lines:[{...unclassified,type:'income',amount:'1'}]},201)
+  const credited=await read(editor,credit.links.transaction)
+  assert.equal(credited.lines[0].sourceId,defaultSource)
+  await send(editor,credited.actions.void,{expectedVersion:credited.version,reason:'Проверка источника'})
+
   const grant=right=>browser('createApiKey',{owner:member.member,name:right,scope:'ledger',writes:[right]})
   const revise=await grant('update'), undo=await grant('void')
   const leg={type:'transfer',occurredAt:line.occurredAt,assetId:'eur'}
@@ -276,6 +289,7 @@ async function writes({get,record,browser,owner,base,links,member,token}){
   const move=await read(revise,sent.links.transaction)
   const reverse=await read(undo,sent.links.transaction)
   assert.deepEqual(move.lines.map(l=>l.role),['from','to','fee'])
+  assert.equal(move.lines[2].categoryId,'fee')
   assert.deepEqual(Object.keys(move.actions),['update'])
   assert.deepEqual(Object.keys(reverse.actions),['void'])
   const patch=note=>({expectedVersion:move.version,lines:[{id:move.lines[2].id,note}]})
@@ -308,8 +322,9 @@ async function writes({get,record,browser,owner,base,links,member,token}){
     kind:'transfer',when:'2025-02-01 17:00:00',account:p.accountId,minor:p.minor,asset:p.assetId}))})
   const berlin=await read(editor,links.transactions+'/'+prior.op)
   const fee=await send(editor,berlin.actions.update,{expectedVersion:berlin.version,
-    lines:[{...payment.lines[2],add:true,occurredAt:berlin.lines[0].occurredAt}]})
+    lines:[{...unclassified,add:true,amount:'-0.40',occurredAt:berlin.lines[0].occurredAt}]})
   const charged=await browser('operation',{op:prior.op})
+  assert.equal(charged.lines[2].ref,defaultCategory)
   assert.deepEqual(charged.lines.map(l=>l.wall),Array(3).fill('2025-02-01 17:00:00'))
   await send(editor,berlin.actions.void,{...voidMove,expectedVersion:fee.version})
 
@@ -360,7 +375,7 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
     await modify(card,fields,422)
   }
   await send(edit,card.actions.update,{name:'Карта'},422)
-  for(const [group,id] of [['categories','income'],['accounts','food'],['tags',member.member],['sources','cash'],['assets','cash']]){
+  for(const [group,id] of [['categories','cash'],['accounts','food'],['tags',member.member],['sources','cash'],['assets','cash']]){
     const href=links[group]+'/'+id
     await read(edit,href,404)
     await send(edit,{method:'PATCH',href},{name:'Другое',expectedVersion:card.version},404)
@@ -402,13 +417,14 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
   assert.deepEqual(events.map(e=>e.resourceId),[folder.id,folder.id,acct.id,acct.id,acct.id])
   assert.ok(events.every(e=>e.resource==='accounts'&&e.links.resource===links.accounts+'/'+e.resourceId))
 
-  const cat=await make('categories',actions.createCategory,{name:'Походы',parentId:'food'})
-  await modify(cat,{parentId:'income'},422)
-  await modify(cat,{name:'Пикники',parentId:'other'})
-  const other=await read(edit,links.categories+'/other')
-  await modify(other,{parentId:cat.id},422)
-  assert.equal((await read(edit,cat.links.self)).parentId,'other')
-  const src=await make('sources',actions.createSource,{name:'Бонус',parentId:'income'})
+  const income=await make('sources',actions.createSource,{name:'Выплаты'})
+  const cat=await make('categories',actions.createCategory,{name:'Походы',parentId:'fee'})
+  await modify(cat,{parentId:income.id},422)
+  await modify(cat,{name:'Пикники',parentId:'food'})
+  const food=await read(edit,links.categories+'/food')
+  await modify(food,{parentId:cat.id},422)
+  assert.equal((await read(edit,cat.links.self)).parentId,'food')
+  const src=await make('sources',actions.createSource,{name:'Бонус',parentId:income.id})
   const editId=randomUUID()
   await modify(src,{hidden:true},200,editId)
   assert.equal((await read(edit,src.links.self)).hidden,true)
@@ -469,6 +485,11 @@ async function removals({read,send,browser,editor,member,links,token,create,payl
   const second=await grant('Повтор','delete','create')
   assert.deepEqual((await read(drop,links.root)).permissions,['budget:read','catalog:read','catalog:delete'])
   assert.deepEqual((await read(join,links.root)).permissions,['budget:read','catalog:read','catalog:create','catalog:delete'])
+  for(const group of ['categories','sources']){
+    const first=(await read(join,links[group])).items[0]
+    const item=await read(join,first.links.self)
+    assert.ok(item.isDefault && item.deleteBlocked && !item.actions?.delete && !item.links.mergePreview)
+  }
   const make=async(action,name,fields={})=>{
     const created=await send(add,action,{name,...fields},201)
     return read(join,created.links.resource)

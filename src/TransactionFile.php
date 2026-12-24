@@ -37,7 +37,11 @@ final class TransactionFile
     {
         $name = trim($name);
         Problem::check($name!=='' && mb_strlen($name)<=512,'Проверь название в справочнике.');
-        $key = $kind.':'.($id===null?'name:'.self::key($name):'id:'.$id);
+        $key = $kind.':'.match (true) {
+            $id!==null=>'id:'.$id,
+            $extra['is_default']??false=>'default',
+            default=>'name:'.self::key($name),
+        };
         if (!isset($this->keys[$key])) {
             Problem::check(count($this->items)<20000,'В файле слишком много элементов справочников.');
             $index = $this->keys[$key] = 'i'.count($this->items);
@@ -125,7 +129,7 @@ final class TransactionFile
 
     private function archive(Connection $db, bool $native): void
     {
-        $objects = $db->fetchAllAssociativeIndexed("SELECT id,name,parent,kind,debt FROM pg_temp.objects WHERE kind<>'author'");
+        $objects = $db->fetchAllAssociativeIndexed("SELECT id,name,parent,kind,debt,is_default FROM pg_temp.objects WHERE kind<>'author'");
         $ids = $assets = $scales = [];
         foreach ($db->fetchAllAssociative('SELECT id,name,code,crypto,scale FROM pg_temp.assets ORDER BY id') as $asset) {
             $id = $asset['id'];
@@ -140,7 +144,7 @@ final class TransactionFile
                 Problem::check(strlen($path)<4096,'Слишком глубокая вложенность справочника.');
                 $path = $objects[$next]['name'].' / '.$path;
             }
-            $ids[$id] = $this->item($o['kind'],$o['name'],['path'=>$path,'debt'=>$o['debt']],(string)$id);
+            $ids[$id] = $this->item($o['kind'],$o['name'],['path'=>$path,'debt'=>$o['debt'],'is_default'=>$o['is_default']],(string)$id);
         }
         $this->openings = (int)$db->fetchOne("SELECT count(*) FROM pg_temp.entries WHERE kind='opening'");
         $op = null;

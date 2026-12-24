@@ -60,6 +60,7 @@ final class ApiTransaction
         foreach ($fields as $field=>$key) {
             if (!array_key_exists($field,$item)) continue;
             Problem::check(is_string($item[$field]),'Поле '.$field.' должно быть строкой.');
+            if ($key==='ref') Problem::check(preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$item[$field])===1,'Проверь '.$field.'.');
             $row[$key] = $item[$field];
         }
         if (array_key_exists('tagIds',$item)) {

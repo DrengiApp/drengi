@@ -25,9 +25,9 @@ final class McpTools
         return ['type'=>'object','properties'=>$fields,'required'=>$required,'additionalProperties'=>$extra];
     }
 
-    private static function items(array $fields): array
+    private static function items(array $fields, array $optional=[]): array
     {
-        return ['items'=>['type'=>'array','items'=>self::object($fields,array_keys($fields),true)]];
+        return ['items'=>['type'=>'array','items'=>self::object($fields+$optional,array_keys($fields),true)]];
     }
 
     private static function tool(string $name, string $title, string $description, array $input, array $required,
@@ -56,10 +56,11 @@ final class McpTools
         if ($ledger) $catalogs[] = 'authors';
         yield self::tool('find_catalog','Поиск в справочниках',
             'Look up IDs by case-insensitive name, code or full path. Skip hidden items by default. Accounts include folders. '
-            .'Assets belong to the budget, instruments are available currencies. Repeat with nextOffset until null.',
+            .'Categories and sources mark the default with isDefault. Assets belong to the budget, instruments are available currencies. '
+            .'Repeat with nextOffset until null.',
             ['catalog'=>['type'=>'string','enum'=>$catalogs],'query'=>['type'=>'string','maxLength'=>160],
                 'includeHidden'=>['type'=>'boolean']]+self::PAGE+self::OFFSET,['catalog'],
-            ['catalog'=>$text]+self::items(['id'=>$text,'name'=>$text])+self::NEXT);
+            ['catalog'=>$text]+self::items(['id'=>$text,'name'=>$text],['isDefault'=>['type'=>'boolean']])+self::NEXT);
 
         if (in_array('balances:read',$permissions,true)) {
             yield self::tool('balances','Остатки',
@@ -136,14 +137,15 @@ final class McpTools
         if ($can('transactions:create')) {
             $create = $request+['occurredAt'=>$when];
             foreach (['expense'=>'categoryId','income'=>'sourceId'] as $type=>$ref) {
-                $item = self::object([$ref=>$id,'amount'=>$amount]+$notes,[$ref,'amount']);
+                $item = self::object([$ref=>$id,'amount'=>$amount]+$notes,['amount']);
                 yield self::tool('create_'.$type,$type==='expense'?'Добавить расход':'Добавить доход',
-                    "Record one $type with one or more items on one account. Each amount is positive. Use exact $ref values.",
+                    "Record one $type with one or more items on one account. Each amount is positive. Omit $ref on an item to use the budget default.",
                     $create+$account+['items'=>$lines+['items'=>$item]],
                     ['requestId','occurredAt','accountId','assetId','items'],$saved,true);
             }
             $pair = $create+$notes+['assetId'=>$id,'amount'=>$amount,'receivedAssetId'=>$id,'receivedAmount'=>$amount,
-                'fee'=>self::object(['categoryId'=>$id,'amount'=>$amount]+$account+$notes,['categoryId','amount'])];
+                'fee'=>self::object(['categoryId'=>$id+['description'=>'Defaults to the configured fee category or the default expense category.'],
+                    'amount'=>$amount]+$account+$notes,['amount'])];
             $required = ['requestId','occurredAt','assetId','amount'];
             yield self::tool('create_transfer','Добавить перевод',
                 'Move funds between different accounts. Supply both received fields for a currency change. '
@@ -161,7 +163,7 @@ final class McpTools
                 'amount'=>['type'=>'string','pattern'=>'^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$']]+$account+$notes);
             yield self::tool('edit_transaction','Исправить операцию',
                 'Read get_transaction first. Pass changed lines by line id, with signed amounts (negative for expense, debit or fee). '
-                .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true with all fields to append one.',
+                .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true to append one with the same defaults as creation.',
                 $edit+['lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion','lines'],$saved,true);
         }
         if ($can('transactions:void')) {

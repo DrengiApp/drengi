@@ -20,7 +20,7 @@ const add=ref(false),folder=ref(false),debt=ref(false),busy=ref(false)
 const name=ref(''),code=ref(''),precision=ref(2),crypto=ref(false),parent=ref(''),error=ref('')
 const instrument=ref(''), picture=ref(''), hidden=ref(false)
 const order=reactive(useOrder(reveal,()=>tab.value==='asset',archive))
-const movable=(r:TreeRow)=>tab.value==='asset'?!units.value[r.id].main:!r.group
+const movable=(r:TreeRow)=>tab.value==='asset'?!units.value[r.id].main:!r.group&&!items.value[r.id].is_default
 const rowName=(r:TreeRow)=>tab.value==='asset'?r.name+' · '+units.value[r.id].code:path(r.id)
 const available=computed(()=>instruments.value.filter(i=>!state.value?.assets.some(a=>a.instrument===i.id)))
 function choose(id:string){
@@ -151,7 +151,7 @@ async function save(){
         :aria-label="'Настроить '+rowName(r)"><Icon name="settings"/></button>
       <button v-if="movable(r)" class="iconbtn grip" :disabled="order.busy"
         :aria-label="'Переместить '+rowName(r)" title="Переместить" @click="order.start(r.id)"><Icon name="grip"/></button>
-      <span v-else-if="tab==='asset'" class="iconbtn grip" inert></span>
+      <span v-else-if="!r.group" class="iconbtn grip" inert></span>
     </div>
     <Modal v-if="order.source&&!order.dragging" :title="'Переместить · '+order.source.name" :busy="order.busy" @close="order.end">
       <div class="field" v-if="order.parents.length"><span>{{tab==='account'?'Папка':'Родитель'}}</span>
@@ -180,6 +180,7 @@ async function save(){
           <small v-if="precision===18" class="warn">При такой точности одна запись вмещает до 9,22 {{code}}. Для больших сумм выбери меньше знаков.</small>
           <small>Суммы хранятся целыми в минимальных единицах. Проверь точность до добавления.</small>
         </template>
+        <small v-else-if="editing?.is_default">Подставляется при вводе {{tab==='category'?'расхода':'дохода'}}. Можно изменить только название.</small>
         <template v-else>
           <div class="flex wrap" v-if="tab==='account'&&!editing">
             <label class="inline"><input type="checkbox" v-model="folder" @change="parent===excludedFolder.id&&(parent='')">Папка</label>
@@ -193,7 +194,7 @@ async function save(){
           <small v-if="editing && archivedBy.has(parent)">Скрыто вместе с «{{archivedBy.get(parent)?.name}}»</small>
         </template>
         <Notice :error="error"/>
-        <CatalogActions :item="editing" v-model:busy="busy" @removed="add=false">
+        <CatalogActions :item="editing?.is_default?undefined:editing" v-model:busy="busy" @removed="add=false">
           <button class="primary" :disabled="busy||unchanged||!name">{{editing?'Сохранить':'Добавить'}}</button>
         </CatalogActions>
       </form>

@@ -52,6 +52,9 @@ $db->transactional(static function ($db) {
         ('personal','me','author','Вы · Дреньги',null,1),('personal','u2','author','Другой участник',null,2),
         ('other','secret','account','Чужая книга',null,1),('other','u2','author','Другой участник',null,2)
         SQL);
+    $db->executeStatement("INSERT INTO objects(book,id,kind,name,is_default)
+        SELECT book,x.* FROM books CROSS JOIN (VALUES
+            ('uncategorized','category','Без категории',true),('unsourced','source','Без источника',true)) x");
     Drengi\Budgets::localOwner($db);
     $db->executeStatement("INSERT INTO app_users(login,password_hash) VALUES ('fixture','disabled')");
     $db->executeStatement("INSERT INTO book_members(book,member,user_id)

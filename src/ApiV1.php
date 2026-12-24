@@ -178,8 +178,8 @@ final class ApiV1
                 FROM objects WHERE kind IN ('account','folder')".($id===null?'':' AND id=?').' ORDER BY position,id',$args),
             'asset'=>$this->db->fetchAllAssociative('SELECT id,name,code,scale,crypto,main,hidden,instrument
                 FROM assets'.($id===null?'':' WHERE id=?').' ORDER BY main DESC,position,id',$args),
-            default=>$this->db->fetchAllAssociative('SELECT id,name,parent AS "parentId",hidden
-                FROM objects WHERE kind=?'.($id===null?'':' AND id=?').' ORDER BY position,id',[$kind,...$args]),
+            default=>$this->db->fetchAllAssociative('SELECT id,name,parent AS "parentId",hidden'.($kind==='tag'?'':',is_default AS "isDefault"').'
+                FROM objects WHERE kind=?'.($id===null?'':' AND id=?').' ORDER BY is_default DESC,position,id',[$kind,...$args]),
         };
         $version = (string)$this->reports->catalogVersion();
         foreach ($rows as &$row) {
@@ -189,7 +189,7 @@ final class ApiV1
             if (in_array('catalog:update',$this->permissions,true)) {
                 $row['actions']['update'] = ['method'=>'PATCH','href'=>$row['links']['self']];
             }
-            if (in_array($kind.'Merge',$this->allowed,true) && empty($row['main'])) {
+            if (in_array($kind.'Merge',$this->allowed,true) && empty($row['main']) && empty($row['isDefault'])) {
                 $row['links']['mergePreview'] = $this->url($kind.'Merge',$key);
             }
             // Check dependencies only for the detail view. The editor rechecks under the book lock.

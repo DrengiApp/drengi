@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
-import {accounts,allowed,api,archivedBy,bootstrap,changes,common,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
+import {accounts,allowed,api,archivedBy,bootstrap,changes,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
   now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
@@ -31,15 +31,16 @@ const saving=ref(false), error=ref(''), exception=ref(false), offsets=ref<string
 const calc=ref(false)
 const foldChoice=ref<number>()
 let request=requestKey()
-const refs=computed(()=>list(mode.value==='income'?'source':'category'))
+const refKind=(kind:Kind)=>kind==='income'?'source':'category'
+const refs=computed(()=>list(refKind(mode.value)))
+const defaultRef=(kind:Kind)=>state.value?.objects.find(o=>o.is_default&&o.kind===refKind(kind))?.id||''
 const tags=computed(()=>list('tag'))
 
 function part(kind:Kind,old?:Line){
   const account=old?.account||defaultAccount()
-  const obj=common(kind).find(r=>items.value[r.ref]&&!archivedBy.value.has(r.ref))
   const asset=old?.asset||preferred(account)||mainAsset.value
   return {old,account,asset,manual:!!old,n:old?decimal(old.minor,units.value[asset].scale):'',
-    ref:old?.ref||obj?.ref||list(kind==='income'?'source':'category').find(o=>!o.hidden)?.id||'',
+    ref:old?.ref||defaultRef(kind),
     note:old?.note||'',tags:old?.tags.slice()||[] as string[]}
 }
 type Part=ReturnType<typeof part>
@@ -90,8 +91,8 @@ const fee=computed(()=>{
   const f=d.value.commission, source=first.value
   const account=f.account||source.account
   const asset=f.asset||(account!==source.account&&preferred(account))||source.asset
-  const category=state.value?.book.fee_category||''
-  return {...f,account,asset,ref:f.ref||(archivedBy.value.has(category)?'':category)}
+  const category=state.value?.book.fee_category
+  return {...f,account,asset,ref:f.ref||(category&&!archivedBy.value.has(category)?category:defaultRef('expense'))}
 })
 const split=computed(()=>d.value.parts.length>1)
 const labelSave=computed(()=>editing?'Сохранить изменения':'Создать '+({expense:'расход',income:'доход',transfer:'перевод',exchange:'обмен'}[mode.value]))
@@ -312,9 +313,8 @@ async function submit(once=false,fold?:number){
     if(!origin) {
       request=requestKey()
       const fresh=draft(mode.value)
-      const {account,asset,ref}=first.value
+      const {account,asset}=first.value
       if(!archivedBy.value.has(account))Object.assign(fresh.parts[0],{account,asset:preferred(account)||(allowed(account,asset)?asset:mainAsset.value)})
-      if(!archivedBy.value.has(ref))fresh.parts[0].ref=ref
       fresh.dest=archivedBy.value.has(d.value.dest)||d.value.dest===fresh.parts[0].account?destination(fresh.parts[0].account):d.value.dest
       fresh.second=d.value.second
       drafts[mode.value]=fresh

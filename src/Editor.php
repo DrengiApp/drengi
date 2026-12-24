@@ -261,6 +261,7 @@ final class Editor
         Problem::check(is_array($items) && array_is_list($items) && count($items)>=1 && count($items)<=150, 'Нужны позиции операции.');
         $existing = array_column($before,null,'id');
         $refs = $this->db->fetchAllKeyValue('SELECT id,kind FROM objects');
+        $defaults = [];
         $assets = $this->db->fetchFirstColumn('SELECT id FROM assets');
         $out = [];
         foreach ($items as $item) {
@@ -272,7 +273,15 @@ final class Editor
             }
             $kind = $item['kind'] ?? '';
             $account = $item['account'] ?? '';
-            $ref = $item['ref'] ?? null;
+            $ref = array_key_exists('ref',$item) ? $item['ref'] : ($old['ref']??null);
+            if (($ref===null || $ref==='') && ($kind==='expense' || $kind==='income')) {
+                $type = $kind==='expense' ? 'category' : 'source';
+                if ($kind==='expense' && in_array($items[0]['kind']??null,['transfer','exchange'],true)) {
+                    $ref = $this->db->fetchOne('SELECT fee_category FROM books');
+                }
+                if ($ref===null || $ref==='') $ref = $defaults[$type] ??= DefaultArticles::id($this->db,$type);
+            }
+            Problem::check($ref===null || is_string($ref),'Проверь статью.');
             $asset = $item['asset'] ?? '';
             $minor = $item['minor'] ?? '';
             $tags = $item['tags'] ?? [];
@@ -493,7 +502,7 @@ final class Editor
             $icon = $inAccounts ? ($data['icon']??null) : null;
             Icons::check($this->db,$icon);
             if ($parent!==null) {
-                $p = $this->db->fetchAssociative('SELECT kind,debt,hidden,excluded FROM objects WHERE id=?', [$parent]);
+                $p = $this->db->fetchAssociative('SELECT kind,debt,hidden,excluded FROM objects WHERE id=? AND NOT is_default', [$parent]);
                 Problem::check($p && $p['kind']===($kind==='account'?'folder':$kind) && $p['debt']===$debt
                     && !$p['hidden'] && !$p['excluded'], 'Проверь родительскую группу.');
             }

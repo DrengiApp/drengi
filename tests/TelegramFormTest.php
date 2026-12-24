@@ -27,6 +27,24 @@ final class TelegramFormTest extends TestCase
         if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
     }
 
+    public function testDefaultArticlesLeadThePickerAndAllowManualSelection(): void
+    {
+        $this->db->executeStatement("UPDATE objects SET name='Разобрать' WHERE kind='category' AND is_default");
+        $form = new TelegramForm($this->db,['fee_category'=>null]+$this->form->budget);
+        foreach (['expense'=>'Разобрать','income'=>'Без источника'] as $kind=>$name) {
+            $draft = $form->revise(null,['kind'=>$kind,'amount'=>'15']);
+            self::assertSame($name,$form->describe($draft)['ref']);
+            self::assertSame($draft['ref'],array_key_first($form->options('ref',$draft)));
+            self::assertSame($draft['ref'],$form->open($form->save($draft)['op'])['ref']);
+        }
+        $transfer = $form->fresh('transfer');
+        self::assertSame($form->fresh('expense')['ref'],$transfer['feeRef']);
+        self::assertSame($transfer['feeRef'],array_key_first($form->options('feeRef',$transfer)));
+        self::assertSame('fee',$this->form->fresh('exchange')['feeRef']);
+        $manual = $this->form->revise($transfer,['feeRef'=>'cafe']);
+        self::assertSame('cafe',$this->form->revise($manual,['fee'=>'2'])['feeRef']);
+    }
+
     public function testEditableOperationsUseSameLedgerAndVersionChecks(): void
     {
         $form = $this->form;
@@ -38,6 +56,7 @@ final class TelegramFormTest extends TestCase
         self::assertArrayNotHasKey('btc',$form->allowed('cash'));
         self::assertArrayNotHasKey('oldfee',$form->choices()['category']);
         $revised = $form->revise($first,['account'=>'cash','asset'=>'eur']);
+        self::assertSame('cafe',$revised['ref']);
         self::assertSame('Мороженое',$form->describe($revised)['note']);
         self::assertSame('Мои счета / Наличные',$form->describe($revised)['account']);
         $cases = [
@@ -149,7 +168,7 @@ final class TelegramFormTest extends TestCase
 
         $draft = $form->fresh('expense');
         $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$draft));
-        self::assertStringStartsWith("💼 Семья, Автор\n💸 Расход: — €\n💳 Счёт: Мои счета / Основная карта\n📂 Категория: —\n🕒 Время: сейчас",$screen['text']);
+        self::assertStringStartsWith("💼 Семья, Автор\n💸 Расход: — €\n💳 Счёт: Мои счета / Основная карта\n📂 Категория: Без категории\n🕒 Время: сейчас",$screen['text']);
         self::assertContains('🕒 Дата: сейчас',array_column($buttons($screen),'text'));
         self::assertSame(['✖️ Отменить'=>'danger'],$styles($screen));
         $note = 'Торт 🍰 <i> & чай';

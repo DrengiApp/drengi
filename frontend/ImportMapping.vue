@@ -68,6 +68,7 @@ function reset(){
         <div class="field info">
           <strong>{{item.path}}{{item.code && item.code!==item.path?' · '+item.code:''}}</strong>
           <div class="inline wrap">
+            <small v-if="item.is_default">По умолчанию</small>
             <small>Операций {{item.uses.toLocaleString('ru')}}</small>
             <button v-if="kind==='account'&&count(kind)>1" class="link" :aria-label="'Только этот счёт · '+item.path" @click="only(item)">Только этот</button>
           </div>

@@ -93,11 +93,13 @@ final class DrebedengiBackup
                 Problem::check(preg_match('/^(0|-?[1-9]\d{0,18})$/D', $minor) === 1
                     && bccomp(ltrim($minor, '-'), (string)PHP_INT_MAX, 0) <= 0, 'Некорректная сумма.');
                 $debit = $minor[0] === '-';
-                $kind = match ($target === '-1' ? 'opening' : ($objects[$target] ?? null)) {
-                    'opening' => 'opening',
-                    'category' => 'expense',
-                    'source' => 'income',
-                    'account' => $account === $target ? 'exchange' : 'transfer',
+                $type = $objects[$target] ?? null;
+                $kind = match (true) {
+                    $target==='-1' => 'opening',
+                    $target==='' => $debit ? 'expense' : 'income',
+                    $type==='category' => 'expense',
+                    $type==='source' => 'income',
+                    $type==='account' => $account === $target ? 'exchange' : 'transfer',
                     default => throw new Problem('Не найден второй счёт, категория или источник.'),
                 };
                 Problem::check($kind === 'opening' || ($minor !== '0' && ($debit ? $kind !== 'income' : $kind !== 'expense')),

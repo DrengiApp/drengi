@@ -133,27 +133,33 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const accountId=await add('accounts','Мастерская',{parentId:folder,preferredAssetId:'eur'})
   const found=await call('find_catalog',{catalog:'categories',query:'Дом / Ремонт'})
   assert.deepEqual(found.items.map(i=>i.id),[categoryId])
+  const [category]=(await call('find_catalog',{catalog:'categories',limit:1})).items
+  const [source]=(await call('find_catalog',{catalog:'sources',limit:1})).items
+  assert.ok(category.isDefault && source.isDefault && !found.items[0].isDefault)
   await call('create_catalog_item',{requestId:randomUUID(),catalog:'tags',name:'Новый тег'},'invalid_parameter')
   const common={accountId,assetId:'eur',occurredAt:'2026-10-25T02:30:00+02:00'}
   const requestId=randomUUID()
-  const check={...common,requestId,items:[{amount:'2.40',categoryId,tagIds:[tag]},{amount:'1',categoryId:'food'}]}
+  const check={...common,requestId,items:[{amount:'2.40',categoryId,tagIds:[tag]},{amount:'1'}]}
   const both=await Promise.all([call('create_expense',check),call('create_expense',check)])
   assert.deepEqual(both.map(t=>t.replayed).sort(),[false,true])
   const tx=both.find(t=>!t.replayed).transaction
   assert.deepEqual(tx.lines.map(l=>l.amount),['-2.40','-1.00'])
   assert.deepEqual(tx.lines[0].tags,['Новый тег'])
   assert.equal(tx.lines[0].category,'Дом / Ремонт')
+  assert.equal(tx.lines[1].categoryId,category.id)
   assert.equal(tx.lines[0].occurredAt,'2026-10-25T00:30:00Z')
   assert.equal((await call('request_status',{requestId})).transactionId,tx.id)
   await restricted.call('request_status',{requestId},'not_found')
   await call('create_expense',{...check,items:[check.items[0]]},'idempotency_conflict')
   const bad={...check,requestId:randomUUID(),items:[...check.items,{amount:'1.234',categoryId}]}
   await call('create_expense',bad,'invalid_parameter')
+  await call('create_expense',{...common,requestId:randomUUID(),items:[{amount:'1',categoryId:'missing'}]},'invalid_parameter')
   await call('request_status',{requestId:bad.requestId},'not_found')
   const edit={id:tx.id,expectedVersion:tx.version,lines:[{id:tx.lines[0].id,note:'Материалы'}]}
   const revised=await call('edit_transaction',{requestId:randomUUID(),...edit})
   assert.equal(revised.transactionId,tx.id)
   assert.equal(revised.transaction.lines[0].note,'Материалы')
+  assert.deepEqual(revised.transaction.lines.map(l=>l.categoryId),[categoryId,category.id])
   assert.equal(revised.transaction.lines[1].amount,'-1.00')
   await call('edit_transaction',{requestId:randomUUID(),...edit},'version_conflict')
   const cancel={requestId:randomUUID(),id:tx.id,expectedVersion:revised.version,reason:'Проверка отмены'}
@@ -164,16 +170,22 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const changes=(await browser('history',{op:tx.id})).changes
   assert.deepEqual(changes.map(c=>c.action),['void','edit','create'])
   assert.ok(changes.every(c=>c.actor.endsWith(' · MCP')))
-  const income={...common,requestId:randomUUID(),items:[{amount:'123.45',sourceId}]}
+  const income={...common,requestId:randomUUID(),items:[{amount:'123.45',sourceId},{amount:'1'}]}
   const limited=await restricted.call('create_income',income)
   assert.ok(limited.transactionId && !limited.transaction)
-  assert.equal((await call('get_transaction',{id:limited.transactionId})).lines[0].source,'Грант')
+  const credited=await call('get_transaction',{id:limited.transactionId})
+  assert.equal(credited.lines[0].source,'Грант')
+  assert.equal(credited.lines[1].sourceId,source.id)
   const transfer={occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
-    amount:'10',requestId:randomUUID(),fee:{amount:'0.01',categoryId:'fee'}}
+    amount:'10',requestId:randomUUID(),fee:{amount:'0.01'}}
   const moved=await call('create_transfer',transfer)
   assert.deepEqual(moved.transaction.lines.map(l=>l.amount),['-10.00','10.00','-0.01'])
-  const exchanged=await call('create_exchange',{...common,amount:'1',receivedAmount:'1.234',receivedAssetId:asset,requestId:randomUUID()})
-  assert.deepEqual(exchanged.transaction.lines.map(l=>l.amount),['-1.00','1.234'])
+  assert.equal(moved.transaction.lines[2].categoryId,category.id)
+  await browser('settings',{request:randomUUID(),feeCategory:'fee',previous:null})
+  const exchanged=await call('create_exchange',{...common,amount:'1',receivedAmount:'1.234',receivedAssetId:asset,
+    fee:{amount:'0.02'},requestId:randomUUID()})
+  assert.deepEqual(exchanged.transaction.lines.map(l=>l.amount),['-1.00','1.234','-0.02'])
+  assert.equal(exchanged.transaction.lines[2].categoryId,'fee')
   await writer.revoke()
   await restricted.revoke()
   console.log('OK MCP: five catalogs, create-only rights, receipts, atomic transfers, edits, cancellations, replay and conflicts')

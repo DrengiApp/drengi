@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef} from 'vue'
-import {api,archivedBy,bootstrap,changes,Failure,iso,items,label,list,path,requestKey,singular,toast,today,unitOptions,units,
+import {api,archivedBy,bootstrap,changes,Failure,iso,items,label,list,path,requestKey,singular,state,toast,today,unitOptions,units,
   type Asset,type BulkPlan,type Filters,type Item,type Line,type ObjKind} from './model'
 import {currency,filterScope} from './useFilters'
 import Icon from './Icon.vue'
@@ -45,6 +45,7 @@ const options=computed(()=>{
   return list(kind.value).filter(row=>{
     if(!from||!('kind' in from))return true
     const o=items.value[row.id]
+    if(o.is_default&&state.value!.objects.some(child=>child.parent===from.id))return false
     if(o.debt!==from.debt||(from.kind==='folder'&&o.excluded!==from.excluded))return false
     for(let n:Item|undefined=o;n;n=n.parent?items.value[n.parent]:undefined)if(n.id===from.id)return false
     return true

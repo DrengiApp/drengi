@@ -10,6 +10,7 @@ final class TelegramForm
 {
     public const KINDS = ['expense'=>'Расход','income'=>'Доход','transfer'=>'Перевод','exchange'=>'Обмен'];
     private array $choices = ['account'=>[],'category'=>[],'source'=>[],'tag'=>[],'asset'=>[]];
+    private array $defaultRefs = [];
     private array $accounts = [];
     private array $assets;
     private Editor $editor;
@@ -22,8 +23,8 @@ final class TelegramForm
         $this->now = (new \DateTimeImmutable('now',Clock::zone($zone)))->format(Clock::FORMAT);
         $this->editor = new Editor($db,$zone,$budget['member'],$budget['profile'].' · Telegram');
         $this->read = new Reports($db,$zone);
-        $items = $db->fetchAllAssociativeIndexed("SELECT id,name,kind,parent,hidden,debt,preferred,array_to_json(allowed) AS rules
-            FROM objects WHERE kind<>'author' ORDER BY position,id");
+        $items = $db->fetchAllAssociativeIndexed("SELECT id,name,kind,parent,hidden,is_default,debt,preferred,array_to_json(allowed) AS rules
+            FROM objects WHERE kind<>'author' ORDER BY is_default DESC,position,id");
         foreach ($items as $id=>$item) {
             if ($item['hidden'] || $item['kind']==='folder') continue;
             $name = $item['name'];
@@ -36,6 +37,7 @@ final class TelegramForm
                 $parent = $items[$parent]['parent'];
             }
             $this->choices[$item['kind']][$id] = $name;
+            if ($item['is_default']) $this->defaultRefs[$item['kind']] = (string)$id;
             if ($item['kind']==='account') $this->accounts[$id] = $item+['allowed'=>json_decode($item['rules'],true)];
         }
         $this->assets = $db->fetchAllAssociativeIndexed('SELECT id,name,code,scale,crypto FROM assets WHERE NOT hidden ORDER BY main DESC,position,id');
@@ -109,12 +111,14 @@ final class TelegramForm
     public function fresh(string $kind, bool $recent=false): array
     {
         Problem::check(isset(self::KINDS[$kind]));
-        $ref = $this->choices[$kind==='income'?'source':'category'];
+        $ref = match ($kind) {
+            'expense'=>$this->defaultRefs['category'],'income'=>$this->defaultRefs['source'],default=>'',
+        };
         $fee = $this->budget['fee_category']??'';
         return $this->defaults($recent)+['kind'=>$kind,'when'=>null,'zone'=>$this->budget['zone'],
-            'amount'=>'','ref'=>count($ref)===1 ? (string)array_key_first($ref) : '','note'=>'','tags'=>[],
+            'amount'=>'','ref'=>$ref,'note'=>'','tags'=>[],
             'toAccount'=>'','toAsset'=>$kind==='transfer' ? null : '','received'=>'',
-            'fee'=>'','feeRef'=>isset($this->choices['category'][$fee]) ? $fee : '',
+            'fee'=>'','feeRef'=>isset($this->choices['category'][$fee]) ? $fee : $this->defaultRefs['category'],
             'feeAccount'=>null,'feeAsset'=>null,'feeNote'=>'','feeTags'=>[]];
     }
 

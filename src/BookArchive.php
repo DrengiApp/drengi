@@ -13,7 +13,7 @@ final readonly class BookArchive
     private const TRANSACTIONS = 'drengi-transactions/1';
     private const TRANSACTION_SECTIONS = [
         'assets'=>'id,name,code,scale,crypto',
-        'objects'=>'id,kind,name,parent,debt',
+        'objects'=>'id,kind,name,parent,debt,is_default',
         'entries'=>'op,wall,moment,zone,kind,account,ref,asset,minor,note,tags',
     ];
     public const MAX_ZIP = 64*1024*1024;
@@ -158,8 +158,11 @@ final readonly class BookArchive
                         $row = (object)array_intersect_key((array)$row,array_flip($names));
                         if ($table==='objects' && ($row->kind??null)==='author') { ++$rows; continue; }
                     }
-                    // Older archives have no manual profile assignments.
-                    if (!$partial && $table==='objects' && is_object($row)) $row->assigned_to ??= null;
+                    // Older archives have no manual profile assignments or default articles.
+                    if ($table==='objects' && is_object($row)) {
+                        if (!$partial) $row->assigned_to ??= null;
+                        if (!property_exists($row,'is_default')) $row->is_default=false;
+                    }
                     Problem::check(is_object($row) && strlen($line)<=8388608
                         && !array_diff($names,array_keys((array)$row)) && count((array)$row)===count($names),
                         "Неверный состав строки $table.");

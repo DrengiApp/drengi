@@ -14,7 +14,7 @@ final readonly class CatalogMerge
     {
         $row = $kind==='asset'
             ? $this->db->fetchAssociative('SELECT id,name,code,crypto,scale,main,hidden,instrument FROM assets WHERE id=?',[$id])
-            : $this->db->fetchAssociative('SELECT id,name,debt,excluded,parent,hidden,icon,through FROM objects WHERE kind=? AND id=?',[$kind,$id]);
+            : $this->db->fetchAssociative('SELECT id,name,debt,excluded,parent,hidden,icon,through,is_default FROM objects WHERE kind=? AND id=?',[$kind,$id]);
         Problem::check((bool)$row,'Элемент справочника не найден. Обнови страницу.',409);
         return $row+compact('kind');
     }
@@ -26,6 +26,7 @@ final readonly class CatalogMerge
         Problem::check($id!==$target,'Выбери два разных элемента.');
         if ($from['kind']==='asset') return $this->currencies($from,$to,$apply);
         $db=$this->db;
+        Problem::check(!$from['is_default'],'Нельзя заменить служебную статью.');
         if ($from['kind']==='tag') {
             Problem::check(!$db->fetchOne('SELECT 1 FROM books WHERE ?=ANY(exception_tags) OR ?=ANY(exception_tags)',[$id,$target]),
                 'Перед объединением убери выбранные теги из исключительных операций в свойствах бюджета.');
@@ -36,6 +37,7 @@ final readonly class CatalogMerge
             SELECT id FROM objects WHERE parent=? UNION SELECT o.id FROM objects o JOIN branch b ON o.parent=b.id)
             SELECT 1 FROM branch WHERE id=?',[$id,$target]),'Нельзя объединить с вложенным элементом.');
         $children=$db->fetchAllAssociative('SELECT name,kind,debt,excluded FROM objects WHERE parent=?',[$id]);
+        Problem::check(!$children || !$to['is_default'],'У служебной статьи не может быть вложенных элементов.');
         foreach ($children as $child) {
             CatalogTree::available($db,$child['kind'],$child['name'],$target,$child['debt'],$child['excluded'],$id);
         }
