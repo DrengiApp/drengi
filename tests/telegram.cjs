@@ -28,6 +28,8 @@ module.exports=async({page,origin,sql,click,input})=>{
   const login=page.getByLabel('Вход через Telegram',{exact:true})
   assert.equal(await login.isChecked(),false)
   await login.check()
+  await page.getByText('Redirect URIs',{exact:true}).waitFor()
+  assert.equal(await page.getByRole('button',{name:/Скопировать адрес/}).count(),1)
   await page.getByText(origin+'/auth/telegram',{exact:true}).waitFor()
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:text=>window.copied=text}}))
   await click('Скопировать адрес возврата')

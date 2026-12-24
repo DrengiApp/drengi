@@ -10,17 +10,16 @@ const busy=defineModel<boolean>('busy',{required:true})
 const saved=ref(props.config)
 const step=ref<'token'|'options'|'summary'|'remove'>(saved.value.bot?'summary':'token')
 const token=ref(''),secret=ref(''),error=ref(''),message=ref('')
-const copied=ref(-1)
+const copied=ref(false),address=ref<HTMLElement>()
 const bot=ref<TelegramBot|null>(saved.value.bot)
 const login=ref(false),chat=ref(true)
 const keepSecret=computed(()=>saved.value.login && saved.value.bot?.id===bot.value?.id)
 const id=useId(), heading=ref<HTMLElement>()
-const origin=location.origin
-const urls=[['Адрес сайта',''],['Адрес возврата','/auth/telegram']]
+const redirectUri=location.origin+'/auth/telegram'
 function show(next:typeof step.value,notice=''){
   step.value=next
   error.value=''
-  copied.value=-1
+  copied.value=false
   message.value=notice
   if(next!=='options')secret.value=''
   if(next!=='options' && next!=='token')token.value=''
@@ -32,12 +31,12 @@ function edit(){
   chat.value=saved.value.chat
   show('options')
 }
-async function copy(index:number){
+async function copy(){
   try{
-    await navigator.clipboard.writeText(origin+urls[index][1])
-    copied.value=index
+    await navigator.clipboard.writeText(redirectUri)
+    copied.value=true
   }catch{
-    const target=document.getElementById(id+index)
+    const target=address.value
     if(!target)return
     target.focus()
     window.getSelection()?.selectAllChildren(target)
@@ -120,21 +119,19 @@ async function submit(){
         </fieldset>
         <small v-if="saved.enabled && (!login || saved.bot?.id!==bot.id)" class="warn">Проверь, что у участников сохранены логины и пароли. Текущие попытки входа прервутся. Привязки останутся.</small>
         <template v-if="login">
-          <small>В разделе Advanced оставь алгоритм RS256. Client Secret проверяется при входе.</small>
           <p>В <a class="mint" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> выбери этого бота и открой <strong lang="en">Login Widget</strong>.
-            Сверь Client ID и добавь оба адреса в <strong lang="en">Allowed URLs</strong>.</p>
-          <div class="urls">
-            <div class="between" v-for="([label,path],i) in urls" :key="label">
-              <div>
-                <small>{{label}}<span role="status" class="mint">{{copied===i?' · Скопировано':''}}</span></small>
-                <code :id="id+i" tabindex="-1" translate="no">{{origin}}<wbr>{{path}}</code>
-              </div>
-              <button type="button" class="iconbtn" :aria-label="'Скопировать '+label.toLowerCase()" @click="copy(i)">
-                <Icon :name="copied===i?'check':'copy'"/>
-              </button>
+            Сверь Client ID. В разделе <strong lang="en">Redirect URIs</strong> нажми <strong lang="en">Add a Redirect URI</strong> и вставь адрес целиком.</p>
+          <div class="redirect between">
+            <div>
+              <small>Адрес возврата<span role="status" class="mint">{{copied?' · Скопировано':''}}</span></small>
+              <code ref="address" tabindex="-1" translate="no">{{redirectUri}}</code>
             </div>
+            <button type="button" class="iconbtn" aria-label="Скопировать адрес возврата" @click="copy">
+              <Icon :name="copied?'check':'copy'"/>
+            </button>
           </div>
-          <small v-if="local">Это локальные адреса. Для входа с другого устройства понадобится установка с HTTPS.</small>
+          <small v-if="local">Это локальный адрес. Для входа с другого устройства понадобится установка с HTTPS.</small>
+          <small>Для Дренег заполнять <span lang="en">Trusted Origins</span> не нужно. В <span lang="en">Advanced</span> оставь RS256. Client Secret проверяется при входе.</small>
           <div class="field">
             <label :for="id+'secret'">Client Secret</label>
             <small :id="id+'hint'">{{keepSecret?'Оставь пустым, чтобы сохранить прежний секрет.':'Скопируй из Login Widget. После сохранения секрет нельзя будет посмотреть.'}}</small>
@@ -173,16 +170,13 @@ async function submit(){
 .telegram a {text-decoration:underline;text-underline-offset:3px}
 .telegram small:not(.field small) {font-size:.9rem}
 h3 small,legend small {margin-left:8px;font-weight:400}
-.bot,.urls {background:var(--layer);border-radius:12px;padding:12px}
+.bot,.redirect {background:var(--layer);border-radius:12px;padding:12px}
 .bot .icon {color:var(--sky);margin-inline:4px}
 .bot small {display:block;margin-top:3px}
 fieldset {display:grid}
 legend {font-weight:600}
 label.inline {min-height:44px}
-.urls {padding-block:5px}
-.urls .between+.between {border-top:1px solid var(--edge)}
-.urls .between {padding-block:6px}
-.urls code {display:block;user-select:all;border:none;background:none;padding:0;color:var(--ink)}
-.urls button {width:44px}
+.redirect code {display:block;user-select:all;border:none;background:none;padding:0;color:var(--ink)}
+.redirect button {width:44px}
 [role=status]:empty,.between:empty {display:none}
 </style>

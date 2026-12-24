@@ -71,7 +71,7 @@ bin/drengi server check
 
 Владельцу доступно [«Управление установкой»](https://about.drengi.app/ru/docs/install/owner/) в настройках. Для просмотра сводки и настройки Telegram-бота подключи приложение с одноразовыми кодами. Вход с паролем и кодом приложения открывает доступ на 10 минут. Для проверки токена нужен исходящий HTTPS из контейнера `app` к `api.telegram.org`.
 
-Для [входа через Telegram](https://core.telegram.org/bots/telegram-login#openid-connect) разреши также исходящий HTTPS к `oauth.telegram.org`. В BotFather выбери Login Widget, оставь RS256 и внеси адрес установки и точный адрес возврата `https://drengi.example.com/auth/telegram` в Allowed URLs. Укажи Client Secret в «Управление установкой → Telegram-бот». Ранее сохранённые настройки нужно сохранить повторно. Проверь время сервера и исключи параметры URL возврата из логов прокси. Дреньги используют код авторизации с PKCE S256. Вход работает без SMTP, вебхуков и чтения сообщений.
+Для [входа через Telegram](https://core.telegram.org/bots/telegram-login#openid-connect) разреши также исходящий HTTPS к `oauth.telegram.org`. В BotFather открой **Login Widget → Redirect URIs** и добавь точный адрес возврата из Дренег, например `https://drengi.example.com/auth/telegram`. Trusted Origins для Дренег не требуется. В Advanced оставь RS256. Укажи Client Secret в «Управление установкой → Telegram-бот». Ранее сохранённые настройки нужно сохранить повторно. Проверь время сервера и исключи параметры URL возврата из логов прокси. Дреньги используют код авторизации с PKCE S256. Вход работает без SMTP, вебхуков и чтения сообщений.
 
 ## Восстановление пароля
 
