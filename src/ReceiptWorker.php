@@ -63,15 +63,19 @@ final readonly class ReceiptWorker
             $qr = ReceiptScan::fiscal($task['data']['qr']??$task['source'],$pages);
             if ($qr && !$this->identify($job,$task,$qr)) return true;
             [$data,$evidence,$issue] = $this->read($task,$qr);
+            $freshTotal = ($qr['total']??'')!=='' || ($evidence && ($data['total']??'')!=='');
             if ($this->ai) {
                 try {
-                    $this->assist($job,$task,$pages,$data,$issue);
+                    if (empty($data['fiscalItems'])) {
+                        $freshTotal = $this->extract($job,$task,$pages,$data,$issue) || $freshTotal;
+                    }
+                    if ($data['items'] && empty($data['draft'])) $this->suggest($job,$task,$data);
                 } catch (Problem|\TypeError|\JsonException) {
                     $issue = $issue ?: 'ИИ не смог помочь. Продолжи вручную или повтори распознавание.';
                 }
             }
             unset($pages);
-            $this->inside($job,function () use ($id,$job,$task,$data,$evidence,$issue) {
+            $this->inside($job,function () use ($id,$job,$task,$data,$evidence,$issue,$freshTotal) {
                 $row = $this->db->fetchAssociative('SELECT op,op_version FROM receipts WHERE id=? AND lease=?',[$id,$task['lease']]);
                 if (!$row) return; // A user edited, retried or deleted the receipt, or another worker took over.
                 $member = $this->member();
@@ -88,7 +92,7 @@ final readonly class ReceiptWorker
                         if ($old['currency']===($data['currency']??'') && ($data['total']??'')!=='') {
                             Problem::check(ReceiptAmounts::decimal($data['total'])===$old['debit'],'Итог чека не совпадает с расходом.');
                         }
-                    } elseif (($member['preferences']['receiptAuto']??true) && ($data['total']??'')!=='' && empty($data['conflict'])) {
+                    } elseif ($freshTotal && ($member['preferences']['receiptAuto']??true) && empty($data['conflict'])) {
                         $result = $ledger->automatic($data);
                         $row['op'] = $result['op']??null;
                         $row['op_version'] = $result['version']??null;
@@ -127,30 +131,37 @@ final readonly class ReceiptWorker
         });
     }
 
-    private function assist(array $job, array $task, array $pages, array &$data, string &$issue): void
+    /** A failed reread must not replace the draft or post its old amount. */
+    private function extract(array $job, array $task, array $pages, array &$data, string &$issue): bool
     {
-        if (!$data['items']) {
-            $config = $this->connection($job,$task);
-            $images = ($config['images']??false) ? array_column($pages,'image') : [];
-            $text = ($config['details']??false) && empty($data['qr']) ? $task['source'] : '';
-            if (!$images && $text==='') return;
-            $parsed = ReceiptAi::read($config['client'],$text,$images);
-            $current = $this->connection($job,$task);
-            if (!$current || $current['version']!==$config['version'] || !$current[$images ? 'images' : 'details']) return;
-            if (!empty($parsed['when']) && !$task['op'] && empty($data['qr'])) {
-                Clock::at($parsed['when'],$data['zone'],null,0);
-                unset($data['estimated'],$data['fold']);
-                $data['when'] = $parsed['when'];
-            }
-            unset($parsed['when']);
-            foreach (['currency','total','seller','payments'] as $field) {
-                if (($parsed[$field]??'')==='' || (!empty($data['qr']) && !empty($data[$field]))) unset($parsed[$field]);
-            }
-            if (empty($parsed['total']) && empty($parsed['items']) && empty($data['total'])) return;
-            $data = $parsed+$data;
-            $issue = !empty($data['overlap']) ? 'Проверь повторяющиеся строки на стыке страниц.' : '';
+        $config = $this->connection($job,$task);
+        $images = ($config['images']??false) ? array_column($pages,'image') : [];
+        $text = ($config['details']??false) && empty($data['qr']) ? $task['source'] : '';
+        if (!$images && $text==='') return false;
+        $parsed = ReceiptAi::read($config['client'],$text,$images);
+        $current = $this->connection($job,$task);
+        if (!$current || $current['version']!==$config['version'] || !$current[$images ? 'images' : 'details']) return false;
+        if (($parsed['total']??'')==='' && !$parsed['items']) return false;
+        if (!empty($parsed['when']) && !$task['op'] && empty($data['qr'])) {
+            Clock::at($parsed['when'],$data['zone'],null,0);
+            unset($data['estimated'],$data['fold']);
+            $data['when'] = $parsed['when'];
         }
-        if (!$data['items']) return;
+        unset($parsed['when']);
+        foreach (['currency','total','seller','payments'] as $field) {
+            $known = !in_array($data[$field]??null,[null,'',[]],true);
+            if (($parsed[$field]??'')==='' || (!empty($data['qr']) && $known)) unset($parsed[$field]);
+        }
+        unset($data['draft'],$data['calculated'],$data['overlap']);
+        if (empty($data['qr'])) unset($data['conflict']);
+        $data = $parsed+$data;
+        if (empty($data['conflict'])) $issue = '';
+        if (!empty($data['overlap'])) $issue = 'Проверь повторяющиеся строки на стыке страниц.';
+        return isset($parsed['total']);
+    }
+
+    private function suggest(array $job, array $task, array &$data): void
+    {
         $config = $this->connection($job,$task);
         if (!($config['details']??false)) return;
         $context = $this->inside($job,function () use ($job,&$data) {

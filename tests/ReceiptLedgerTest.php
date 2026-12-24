@@ -308,6 +308,19 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM history'));
     }
 
+    public function testFailedRecognitionDoesNotDebitAnOldDraft(): void
+    {
+        $row = $this->inbox->add(['source'=>'Список без QR','request'=>$this->id()])['receipt'];
+        $data = ['currency'=>'EUR','asset'=>'eur','account'=>'cash','total'=>'10','items'=>[
+            ['name'=>'Молоко','amount'=>'10','ref'=>'hobby'],
+        ]]+$row['data'];
+        $draft = $this->inbox->change(['id'=>$row['id'],'version'=>$row['revision'],'action'=>'draft','data'=>$data])['receipt'];
+        $this->inbox->change(['id'=>$row['id'],'version'=>$draft['revision'],'action'=>'retry']);
+        $after = $this->process($row['id'])['receipt'];
+        self::assertNull($after['op']);
+        self::assertSame($draft['data'],$after['data']);
+    }
+
     public function testStaleResponseCannotRecreateDeletedReceipt(): void
     {
         $receipt = $this->add()['receipt'];

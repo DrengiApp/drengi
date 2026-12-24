@@ -84,7 +84,7 @@ final class AiSettingsTest extends TestCase
                         self::assertStringNotContainsString('category',$content[0]['text']);
                         $answer = ['seller'=>'Shop','when'=>'2026-03-0'.($i+1).' 11:00:00','currency'=>'EUR','total'=>'',
                             'discount'=>'','payments'=>[],'unpaid'=>false,
-                            'items'=>[['name'=>'Milk','amount'=>'3','page'=>1],['name'=>'Bread','amount'=>'2','page'=>1]]];
+                            'items'=>[['name'=>'Milk','amount'=>count($calls)>1?'4':'3','page'=>1],['name'=>'Bread','amount'=>'2','page'=>1]]];
                     } else {
                         self::assertSame('receipt_suggestions',$name);
                         $sent = json_decode($content,true);
@@ -121,6 +121,16 @@ final class AiSettingsTest extends TestCase
                 self::assertSame($images ? '3' : '5',$row['data']['items'][0]['amount']);
                 if ($details) self::assertSame('hobby',$row['data']['items'][0]['ref']);
                 if ($images) self::assertCount(1,$row['files']);
+                if ($images && !$details) {
+                    $inbox->change(['id'=>$id,'version'=>$row['revision'],'action'=>'retry']);
+                    self::assertTrue($worker->process());
+                    $retry = $inbox->show($id);
+                    self::assertSame(['receipt_document','receipt_document'],$calls);
+                    self::assertSame('6',$retry['receipt']['data']['total']);
+                    self::assertSame($row['op'],$retry['receipt']['op']);
+                    self::assertSame('-500',$retry['original']['minor']);
+                    self::assertStringContainsString('не совпадает',$retry['receipt']['issue']);
+                }
             }
         },true,'me');
     }

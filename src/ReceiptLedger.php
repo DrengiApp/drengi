@@ -67,7 +67,7 @@ final class ReceiptLedger
             $matches = array_filter($this->assets,fn($a)=>!$a['hidden'] && $a['code']===($data['currency']??''));
             if (count($matches)===1) $data['asset'] = (string)array_key_first($matches);
         }
-        $this->suggest($data);
+        if (empty($data['draft'])) $this->suggest($data);
     }
 
     private function amounts(array $data): array
