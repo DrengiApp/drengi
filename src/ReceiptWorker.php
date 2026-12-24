@@ -48,8 +48,18 @@ final readonly class ReceiptWorker
         if (!$task) return true;
         try {
             Problem::check($task['member']!==null,'Доступ покупателя изменился. Проверь чек вручную.');
-            // Never keep a book transaction open during network calls.
-            [$data,$evidence,$issue] = $this->read($task);
+            // Read binary data once. Decode and make network calls outside the book transaction.
+            $files = $this->inside($job,function () use ($id) {
+                $media = new ReceiptFiles($this->db);
+                $files = $media->listing($id);
+                foreach ($files as &$file) $file['content'] = $media->content($file['id']);
+                return $files;
+            });
+            $pages = ReceiptScan::pages($files);
+            unset($files);
+            $qr = ReceiptScan::fiscal($task['data']['qr']??$task['source'],$pages);
+            if ($qr && !$this->identify($job,$task,$qr)) return true;
+            [$data,$evidence,$issue] = $this->read($task,$qr);
             $this->inside($job,function () use ($id,$job,$task,$data,$evidence,$issue) {
                 $row = $this->db->fetchAssociative('SELECT op,op_version FROM receipts WHERE id=? AND lease=?',[$id,$task['lease']]);
                 if (!$row) return; // A user edited, retried or deleted the receipt, or another worker took over.
@@ -76,9 +86,13 @@ final readonly class ReceiptWorker
                     $issue = $problem->getMessage();
                 }
                 $this->db->executeStatement('UPDATE receipts SET due=NULL,lease=NULL,revision=revision+1,
-                    data=?,evidence=?,issue=?,op=?,op_version=? WHERE id=?',[
+                    data=?,evidence=coalesce(?,evidence),issue=?,op=?,op_version=? WHERE id=?',[
                     json_encode($data,JSON_THROW_ON_ERROR),$evidence ? json_encode($evidence,JSON_THROW_ON_ERROR) : null,
                     $issue,$row['op'],$row['op_version'],$id]);
+                if ($evidence && self::complete($data)) {
+                    $media = new ReceiptFiles($this->db);
+                    if (!in_array('application/pdf',array_column($media->listing($id),'mime'),true)) $media->remove($id);
+                }
             });
         } catch (\Throwable $error) {
             $this->inside($job,function () use ($id,$task,$error) {
@@ -93,10 +107,46 @@ final readonly class ReceiptWorker
         return true;
     }
 
-    private function read(array $task): array
+    private function identify(array $job, array &$task, array $qr): bool
+    {
+        return $this->inside($job,function () use ($job,&$task,$qr) {
+            $id = $job['id'];
+            $duplicate = $this->db->fetchOne('SELECT id FROM receipts WHERE fiscal=? AND id<>?',[$qr['fiscal'],$id]);
+            $data = &$task['data'];
+            if ($duplicate) {
+                $data['duplicate'] = $duplicate;
+                $this->db->executeStatement("UPDATE receipts SET data=?,revision=revision+1,lease=NULL,due=NULL,
+                    issue='Чек уже есть в этом бюджете. Открой первую копию.' WHERE id=? AND lease=?",
+                    [json_encode($data,JSON_THROW_ON_ERROR),$id,$task['lease']]);
+                return false;
+            }
+            unset($data['duplicate']);
+            $data['qr'] = $qr['link'];
+            if (!$task['op']) {
+                $data['when'] = (new \DateTimeImmutable($qr['instant']))->setTimezone(Clock::zone($data['zone']))->format(Clock::FORMAT);
+            }
+            if (empty($data['currency'])) $data['currency'] = $qr['currency'];
+            if (($data['total']??'')==='') $data['total'] = $qr['total'];
+            return (bool)$this->db->executeStatement('UPDATE receipts SET data=?,fiscal=? WHERE id=? AND lease=?',
+                [json_encode($data,JSON_THROW_ON_ERROR),$qr['fiscal'],$id,$task['lease']]);
+        });
+    }
+
+    private static function complete(array $data): bool
+    {
+        if (empty($data['fiscalItems']) || !empty($data['conflict']) || $data['currency']!=='EUR'
+            || array_any($data['items'],static fn($item)=>$item['name']==='')) return false;
+        try {
+            ReceiptAmounts::split($data['items'],$data['total'],2);
+            return true;
+        } catch (Problem) {
+            return false;
+        }
+    }
+
+    private function read(array $task, ?array $qr): array
     {
         $data = $task['data'];
-        $qr = ReceiptME::read($task['source']);
         if (!$qr) return [$data,null,'Формат не распознан. Заполни чек вручную.'];
         $raw = ($this->fetch??ReceiptME::fetch(...))($qr);
         $document = ReceiptME::document($qr,$raw);

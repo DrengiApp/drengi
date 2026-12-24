@@ -9,8 +9,11 @@ RUN npm run build
 
 FROM php:8.5-apache-bookworm@sha256:064db5d626d35853eb910647cc0dfd9baa94ea19420afab8664d7951711ab877 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends libpq-dev libzip-dev libpng-dev \
+        libjpeg62-turbo-dev libwebp-dev zxing-cpp-tools poppler-utils \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
     && docker-php-ext-install -j2 pdo_pgsql bcmath zip gd \
-    && apt-mark manual libpq5 libzip4 libpng16-16 && apt-get purge -y --auto-remove libpq-dev libzip-dev libpng-dev \
+    && apt-mark manual libpq5 libzip4 libpng16-16 libjpeg62-turbo libwebp7 \
+    && apt-get purge -y --auto-remove libpq-dev libzip-dev libpng-dev libjpeg62-turbo-dev libwebp-dev \
     && rm -rf /var/lib/apt/lists/* \
     && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && printf 'expose_php=Off\nallow_url_fopen=Off\nsession.use_strict_mode=1\n' > "$PHP_INI_DIR/conf.d/drengi.ini" \

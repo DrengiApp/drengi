@@ -63,7 +63,7 @@ services:
     restart: unless-stopped
   receipts:
     <<: *worker
-    command: ["php", "bin/console", "receipts"]
+    command: ["php", "-d", "memory_limit=512M", "bin/console", "receipts"]
   rates:
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     profiles: [prices]

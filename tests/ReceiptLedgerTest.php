@@ -159,6 +159,30 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame(0,$this->read->version());
     }
 
+    public function testQrPhotosAreRemovedOnlyAfterACompleteFiscalResponse(): void
+    {
+        $image = static fn(int $i,int $size=640)=>(new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer($size)))
+            ->writeString('https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic='.str_pad((string)$i,32,'0',STR_PAD_LEFT)
+                .'&crtd=2026-03-0'.$i.'T10:20:30+01:00&prc=5');
+        $photo = fn(...$files)=>$this->inbox->add(['request'=>$this->id(),'account'=>'bank'],$files)['receipt']['id'];
+        $id = $photo($image(1));
+        $review = $this->process($id)['receipt'];
+        self::assertSame('',$review['issue']);
+        self::assertNotNull($review['op']);
+        self::assertSame([],$review['files']);
+        self::assertSame($id,$this->add()['receipt']['id']);
+        self::assertSame($id,$photo($image(1)));
+        $copy = $this->process($photo($image(1,720)))['receipt'];
+        self::assertSame($id,$copy['data']['duplicate']);
+        self::assertNull($copy['op']);
+        $partial = $this->process($photo($image(2)),['items'=>[]])['receipt'];
+        self::assertCount(1,$partial['files']);
+        $mixed = $this->process($photo($image(3),$image(4)))['receipt'];
+        self::assertStringContainsString('разные чеки',$mixed['issue']);
+        self::assertNull($mixed['op']);
+        self::assertCount(2,$mixed['files']);
+    }
+
     public function testAttachedExpenseCannotBeOverwrittenAfterEditOrDeletion(): void
     {
         $editor = new Editor($this->db,'Europe/Berlin');

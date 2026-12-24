@@ -139,6 +139,7 @@ final readonly class Receipts
             $this->db->executeStatement("UPDATE receipts SET due=now(),attempts=0,lease=NULL,issue='',revision=revision+1 WHERE id=?",[$id]);
             return $this->show($id);
         }
+        Problem::check(empty($data['duplicate']),'Этот чек уже есть в бюджете. Открой первую копию.',409);
         if ($action==='link') {
             $op = $p['op']??'';
             Problem::check(!$row['op'] || $row['op']===$op,'У чека уже есть расход.');
