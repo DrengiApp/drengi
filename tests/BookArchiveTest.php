@@ -59,6 +59,44 @@ final class BookArchiveTest extends TestCase
         return $result;
     }
 
+    public function testArchivePreservesMentionIdsAndManualTagsAfterRenaming(): void
+    {
+        $editor=new Editor($this->db,'UTC');
+        $run=fn($action,$p)=>$editor->run($action,$p+['request'=>$this->db->fetchOne('SELECT gen_random_uuid()')]);
+        $op=$run('save',['lines'=>[['when'=>'2024-12-20 11:00:00','account'=>'cash','ref'=>'food','kind'=>'expense',
+            'asset'=>'rub','minor'=>'-20','tags'=>['t2'],'note'=>'Билет [Поездка]']]])['op'];
+        $read=new Reports($this->db,'UTC');
+        $run('settings',['object'=>'t1','name'=>'Отдых','revision'=>$read->version()]);
+        file_put_contents($this->path,$this->archive->export());
+        $this->load($this->load()['confirm']);
+        $run('settings',['object'=>'t1','name'=>'Каникулы','revision'=>$read->version()]);
+        $line=$read->lines($op)[0];
+        self::assertSame('Билет [Каникулы]',$line['note']);
+        self::assertSame(['t2'],$line['mentions']['manual']);
+        self::assertSame(['Билет ','t1',''],$line['mentions']['parts']);
+        self::assertSame('Поездка',$read->history(compact('op'))['changes'][0]['result'][0]->tagNames->t1);
+    }
+
+    public function testNewMentionRequiresCatalogCreateRight(): void
+    {
+        $keys=new ApiKeys($this->db);
+        $key=$keys->issue(['owner'=>'me','name'=>'Integration','scope'=>'catalog','writes'=>['create'],'catalogWrites'=>[]],
+            ['member'=>'me','admin'=>true]);
+        $api=new ApiV1($this->db,'https://drengi.example.com',$keys->authenticate('Bearer '.$key['token']));
+        $send=fn($note)=>$api->write('transactions',null,Request::create('/','POST',server:['CONTENT_TYPE'=>'application/json',
+            'HTTP_IDEMPOTENCY_KEY'=>$this->db->fetchOne('SELECT gen_random_uuid()')],content:json_encode(['lines'=>[
+                ['accountId'=>'cash','assetId'=>'eur','categoryId'=>'food','type'=>'expense','amount'=>'-1.00',
+                    'occurredAt'=>'2025-12-15T13:00:00Z','note'=>$note]]])));
+        $send('[Поездка]');
+        try {
+            $send('[Другой тег]');
+            self::fail('Создан тег без права на изменение справочника');
+        } catch (Problem $e) {
+            self::assertSame(403,$e->getCode());
+        }
+        self::assertFalse($this->db->fetchOne("SELECT id FROM objects WHERE name='Другой тег'"));
+    }
+
     public function testKeysStayOutOfArchivesAndCannotSurviveUndo(): void
     {
         $db = $this->db;

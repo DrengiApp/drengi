@@ -13,7 +13,7 @@ final class Editor
 
     public function __construct(private Connection $db, private string $zone, private string $member='me',
                                 private string $actor='Вы · Дреньги', private string $session='',
-                                private ?string $purchaseAuthor=null)
+                                private ?string $purchaseAuthor=null, private bool $createTags=false)
     {
         $this->read = new Reports($db, $zone);
     }
@@ -116,7 +116,7 @@ final class Editor
             } else {
                 // Map partial updates only after replay and version checks, while the book is locked.
                 if ($prepareLines) $data['lines'] = $prepareLines($data['lines'],$before);
-                $after = $this->validate($data, $before);
+                $after = $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId));
                 $action = $before ? 'edit' : 'create';
             }
             (new PostingRules($this->db,$this->zone))->check($before, $after, ($data['once']??false) === true);
@@ -150,7 +150,15 @@ final class Editor
     public function preview(array $data): void
     {
         $before = $this->original($data);
-        (new PostingRules($this->db,$this->zone))->check($before,$this->validate($data,$before));
+        (new PostingRules($this->db,$this->zone))->check($before,$this->validate($data,$before,static fn($name)=>'@'.$name));
+    }
+
+    public function addTag(string $name, ?string $apiKeyId=null): string
+    {
+        Problem::check($apiKeyId===null || $this->createTags,'Для создания тега нужно право catalog:create.',403);
+        [$id,$item]=$this->add(['kind'=>'tag','name'=>$name]);
+        $this->record($id,'add',null,$item,'',null,'',$apiKeyId);
+        return $id;
     }
 
     private function replace(string $op, array $before, array $after): ?array
@@ -158,10 +166,10 @@ final class Editor
         if ($before) $this->db->executeStatement('DELETE FROM entries WHERE op=?', [$op]);
         foreach ($after as $row) {
             $this->db->executeStatement(<<<'SQL'
-                INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+                INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions)
                 VALUES(current_setting('drengi.book'),:op,:original,:wall,:moment,:zone,:kind,:account,:ref,
-                    :asset,:minor,:note,ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))),:author)
-                SQL, ['op'=>$op]+$row);
+                    :asset,:minor,:note,ARRAY(SELECT jsonb_array_elements_text(CAST(:tags AS jsonb))),:author,:mentions)
+                SQL, ['op'=>$op]+$row+['mentions'=>null]);
         }
         return $after ? $this->read->lines($op) : null;
     }
@@ -169,6 +177,12 @@ final class Editor
     private function record(string $op, string $action, ?array $before, ?array $result, string $reason,
                             ?string $token, string $fingerprint, ?string $apiKeyId=null): array
     {
+        if (in_array($action,['create','edit','void'],true)) {
+            $names=TagNotes::names($this->db);
+            $snapshot=static fn($row)=>TagNotes::snapshot($row,$names);
+            if ($before) $before=array_map($snapshot,$before);
+            if ($result) $result=array_map($snapshot,$result);
+        }
         $version = $this->db->fetchOne(<<<'SQL'
             INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id)
             VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,coalesce(?::uuid,gen_random_uuid()),?,?) RETURNING version
@@ -256,7 +270,7 @@ final class Editor
         return trim($text);
     }
 
-    private function validate(array $data, array $before): array
+    private function validate(array $data, array $before, callable $createTag): array
     {
         $items = $data['lines'] ?? [];
         $limit = $this->purchaseAuthor!==null ? 1000 : max(150,count($before));
@@ -265,6 +279,7 @@ final class Editor
         Problem::check(is_array($items) && array_is_list($items) && count($items)>=1 && count($items)<=$limit, 'Нужны позиции операции.');
         $existing = array_column($before,null,'id');
         $refs = $this->db->fetchAllKeyValue('SELECT id,kind FROM objects');
+        $notes = new TagNotes(TagNotes::names($this->db));
         $defaults = [];
         $assets = $this->db->fetchFirstColumn('SELECT id FROM assets');
         $out = [];
@@ -293,7 +308,7 @@ final class Editor
             Problem::check(self::validMinor($minor),'Проверь сумму. Нулевые и слишком большие значения не принимаются.');
             Problem::check(is_array($tags) && array_is_list($tags) && count($tags)<=50);
             foreach ($tags as $id) {
-                Problem::check(($refs[$id]??null)==='tag','Неизвестный тег.');
+                Problem::check(is_string($id) && ($refs[$id]??null)==='tag','Неизвестный тег.');
             }
             Problem::check(match ($kind) {
                 'expense' => ($refs[$ref]??null)==='category' && $minor<0,
@@ -304,7 +319,23 @@ final class Editor
             [$wall,$moment,$zone] = Clock::at($item['when']??'', $this->zone, $old ?? $before[0] ?? null, $item['fold']??null);
             $note = $item['note']??'';
             if (!$old || $note!==$old['note']) $note = self::text($note,1500);
+            if (isset($item['previousNote'])) {
+                Problem::check($old && $old['note']===$item['previousNote'],'Тег переименовали. Открой операцию заново.',409);
+            }
+            if (isset($old['mentions']) && !($item['manualTags']??false)) {
+                // Older clients and partial API edits submit the union, including derived tags.
+                $removed=array_diff($old['tags'],$tags);
+                if ($removed && $old['note']===$note) $note=TagNotes::detach($old,$removed,$notes->names,false)['note'];
+                $tags=array_values(array_diff($tags,array_diff($old['tags'],TagNotes::manual($old))));
+            }
+            $mentions=null;
+            if (str_contains($note,'[') && (!$old || $note!==$old['note'] || isset($old['mentions']))) {
+                ['note'=>$note,'tags'=>$tags,'mentions'=>$mentions]=$notes->link($note,$tags,$createTag);
+                Problem::check(count($tags)<=50 && (mb_strlen($note)<=1500 || $note===($old['note']??null)),
+                    'До 50 тегов и 1 500 знаков в комментарии.');
+            }
             $out[] = compact('wall','moment','zone','kind','account','ref','asset','minor','note') + [
+                'mentions'=>$mentions ? json_encode($mentions,JSON_THROW_ON_ERROR) : null,
                 'tags'=>json_encode(array_values(array_unique($tags)), JSON_THROW_ON_ERROR),
                 'author'=>$old ? $old['author'] : $author,'original'=>$old['original']??null,
             ];

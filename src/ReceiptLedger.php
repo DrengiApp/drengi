@@ -96,8 +96,9 @@ final class ReceiptLedger
             return [];
         }
         if ($minor==='0') return [];
-        return $this->db->fetchAllAssociative(<<<'SQL'
-            SELECT e.op,min(e.moment) AS moment,min(e.account) AS account,min(e.note) AS note,
+        $note=TagNotes::sql();
+        return $this->db->fetchAllAssociative(<<<SQL
+            SELECT e.op,min(e.moment) AS moment,min(e.account) AS account,min($note) AS note,
                 count(*) AS lines,(SELECT id FROM receipts r WHERE r.op=e.op) AS receipt,
                 (SELECT coalesce(max(version),0) FROM history h WHERE h.op=e.op) AS version
             FROM entries e WHERE e.op IN (SELECT op FROM entries

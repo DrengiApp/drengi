@@ -32,8 +32,7 @@ final readonly class TransactionImport
         $context = [$book,$this->viewer['member'],$this->viewer['access_id'],$this->viewer['admin'],$author,$person,
             $this->zone,$sourceZone,$options,$upload->getClientOriginalName(),hash_file('sha256',$upload->getPathname())];
         $read = new Reports($this->db,$this->zone);
-        // Reject previews made before default articles changed the mapping of blank fields.
-        $token = hash_hmac('sha256',json_encode(['append-v3',$context,$read->version()],JSON_THROW_ON_ERROR),$this->session);
+        $token = hash_hmac('sha256',json_encode(['append-v4',$context,$read->version()],JSON_THROW_ON_ERROR),$this->session);
         if ($apply) {
             $request = $p['request']??null;
             $selected = json_decode($p['selected']??'[]',true,4,JSON_THROW_ON_ERROR);
@@ -73,6 +72,7 @@ final readonly class TransactionImport
                 }
             }
             foreach ($lines as &$line) {
+                if (!$error && isset($line['mentions'])) $line['note']=$map->note($line)['note'];
                 $line['when'] = (new \DateTimeImmutable($line['moment']))->setTimezone($tz)->format('Y-m-d H:i:s');
                 unset($line['moment'],$line['zone']);
             }
@@ -108,7 +108,7 @@ final readonly class TransactionImport
                 $op = 'n'.bin2hex(random_bytes(12));
                 foreach ($rows as $row) {
                     foreach (['account','asset','ref'] as $key) $row[$key]=$resolve($row[$key]);
-                    $row['tags']=array_map($resolve,$row['tags']);
+                    TagNotes::translate($row,$resolve);
                     $batch[] = compact('op','author')+$row;
                 }
                 if (count($batch)>=500) $this->flush($batch);
@@ -130,15 +130,16 @@ final readonly class TransactionImport
     {
         $this->db->executeStatement(<<<'SQL'
             WITH added AS (
-                INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
-                SELECT current_setting('drengi.book'),op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author
+                INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions)
+                SELECT current_setting('drengi.book'),op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions
                 FROM jsonb_to_recordset(CAST(? AS jsonb)) v(op text,wall timestamp,moment timestamptz,zone text,
-                    kind text,account text,ref text,asset text,minor bigint,note text,tags text[],author text)
-                RETURNING id,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author
+                    kind text,account text,ref text,asset text,minor bigint,note text,tags text[],author text,mentions jsonb)
+                RETURNING id,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions
             )
             INSERT INTO history(book,op,action,actor,actor_id,reason,result,request,fingerprint)
             SELECT current_setting('drengi.book'),op,'create',?,?,'Импорт операций',
-                jsonb_agg(to_jsonb(a)||jsonb_build_object('id',id::text,'minor',minor::text,'when',timezone(?,moment)) ORDER BY id),
+                jsonb_agg(to_jsonb(a)||jsonb_build_object('id',id::text,'minor',minor::text,'when',timezone(?,moment),
+                    'tagNames',(SELECT jsonb_object_agg(t.id,t.name) FROM objects t WHERE t.kind='tag' AND t.id=ANY(a.tags))) ORDER BY id),
                 gen_random_uuid(),''
             FROM added a GROUP BY op
             SQL,[json_encode($batch,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->viewer['name'],$this->viewer['member'],$this->zone]);

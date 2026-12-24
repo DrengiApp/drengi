@@ -352,7 +352,8 @@ final class ApiV1
             unset($body->reason);
         }
         $actor = $this->identity;
-        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$merge?$this->mergeSession():'');
+        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$merge?$this->mergeSession():'',
+            createTags:in_array('create',$actor['catalogWrites'],true));
         if ($catalog) {
             $fields = (array)$body;
             ksort($fields);

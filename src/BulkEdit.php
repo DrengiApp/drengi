@@ -72,6 +72,9 @@ final readonly class BulkEdit
             }.' → '.$target['name'],
         };
         $rules=new PostingRules($this->db,$this->zone);
+        $notes=new TagNotes(TagNotes::names($this->db));
+        $editor=$apply ? new Editor($this->db,$this->zone,$this->member,$actor) : null;
+        $create=fn($name)=>$editor ? $editor->addTag($name,$this->apiKeyId) : '@'.$name;
         $matched=$operations=$lines=$openings=0;
         $rows=$updates=$history=[];
         foreach ($read->batchLines($filter,$from,$field) as $group) {
@@ -80,7 +83,9 @@ final readonly class BulkEdit
             foreach ($group as $old) {
                 $hit=$old['matched'];
                 unset($old['matched']);
-                $new=$hit?self::change($old,$field,$value,$from,$rules->assets):$old;
+                $new=$hit?self::change($old,$field,$value,$from,$rules->assets,$notes,$create):$old;
+                $old=TagNotes::snapshot($old,$notes->names);
+                $new=TagNotes::snapshot($new,$notes->names);
                 $prior[]=$old;
                 $result[]=$new;
                 if ($new===$old) continue;
@@ -106,7 +111,8 @@ final readonly class BulkEdit
         return compact('source','target','links','matched','operations','lines','openings','rows','token','reason');
     }
 
-    private static function change(array $r, string $field, string $value, ?string $from, array $assets): array
+    private static function change(array $r, string $field, string $value, ?string $from, array $assets,
+                                   TagNotes $notes, callable $create): array
     {
         switch ($field) {
             case 'category':
@@ -137,17 +143,22 @@ final readonly class BulkEdit
                 $r['asset']=$value;
                 break;
             case 'tag':
-                $r['tags']=array_values(array_unique(array_map(static fn($id)=>$id===$from?$value:$id,$r['tags'])));
+                $r=TagNotes::remap($r,static fn($id)=>$id===$from?$value:$id,$notes->names)+$r;
                 break;
             case 'tagAdd':
-                if (!in_array($value,$r['tags'],true)) $r['tags'][]=$value;
+                if (!in_array($value,$r['tags'],true)) {
+                    $r['tags'][]=$value;
+                    if (isset($r['mentions'])) $r['mentions']['manual'][]=$value;
+                }
                 Problem::check(count($r['tags'])<=50,'У одной из позиций уже 50 тегов.');
                 break;
             case 'tagRemove':
-                $r['tags']=array_values(array_diff($r['tags'],[$value]));
+                if (in_array($value,$r['tags'],true)) $r=TagNotes::detach($r,[$value],$notes->names,true)+$r;
                 break;
             case 'comment':
                 $r['note'].=($r['note']===''?'':"\n").trim($value);
+                $r=$notes->link($r['note'],TagNotes::manual($r),$create)+$r;
+                Problem::check(count($r['tags'])<=50,'У одной из позиций больше 50 тегов.');
                 Problem::check(mb_strlen($r['note'])<=1500,'Комментарий получится длиннее 1 500 знаков.');
         }
         return $r;
@@ -171,9 +182,9 @@ final readonly class BulkEdit
     private function flush(array &$updates, array &$history, string $actor, string $reason): void
     {
         $n=$this->db->executeStatement(<<<'SQL'
-            UPDATE entries e SET account=v.account,ref=v.ref,asset=v.asset,minor=v.minor,note=v.note,tags=v.tags
+            UPDATE entries e SET account=v.account,ref=v.ref,asset=v.asset,minor=v.minor,note=v.note,tags=v.tags,mentions=v.mentions
             FROM jsonb_to_recordset(CAST(? AS jsonb))
-                v(id bigint,op text,account text,ref text,asset text,minor bigint,note text,tags text[])
+                v(id bigint,op text,account text,ref text,asset text,minor bigint,note text,tags text[],mentions jsonb)
             WHERE e.id=v.id AND e.op=v.op
             SQL,[json_encode($updates,JSON_THROW_ON_ERROR)]);
         Problem::check($n===count($updates),'Выборка изменилась. Проверь изменения заново.',409);

@@ -1119,6 +1119,57 @@ final class LedgerTest extends TestCase
         }
     }
 
+    public function testMentionsBelongToOneLineFollowNamesAndKeepHistory(): void
+    {
+        $line=['note'=>'[Кино] и [КИНО] для [Поездка]']+$this->line();
+        $draft=['lines'=>[$line,['tags'=>[]]+$this->line()]];
+        (new Editor($this->db,'Europe/Berlin'))->preview($draft);
+        self::assertFalse($this->db->fetchOne("SELECT id FROM objects WHERE name='Кино'"));
+        $saved=$this->write($draft);
+        $id=$this->db->fetchOne("SELECT id FROM objects WHERE name='Кино'");
+        [$first,$second]=$this->read->lines($saved['op']);
+        self::assertSame(['t1',$id],$first['tags']);
+        self::assertSame(['',$id,' и ',$id,' для ','t1',''],$first['mentions']['parts']);
+        self::assertSame(['t1'],$first['mentions']['manual']);
+        self::assertSame([],$second['tags']);
+        $this->reject(['kind'=>'tag','id'=>$id,'revision'=>$this->read->version()],422,'remove');
+        $this->write(['object'=>$id,'name'=>'Театр','revision'=>$this->read->version()],'settings');
+        $filter=['from'=>'2020-02-29','to'=>'2020-02-29','tag'=>$id];
+        self::assertSame(0,$this->read->journal($filter+['text'=>'[Кино]'])['total']);
+        $hit=$this->read->journal($filter+['text'=>'[Театр]']);
+        self::assertSame('-7500',$hit['totals'][0]['minor']);
+        self::assertSame([true,false],array_column($hit['ops'][0],'matched'));
+        $op=$this->read->operation($saved['op']);
+        self::assertSame('[Театр] и [Театр] для [Поездка]',$op['lines'][0]['note']);
+        self::assertSame('Кино',$op['changes'][0]['result'][0]->tagNames->$id);
+        self::assertSame('[Кино] и [Кино] для [Поездка]',$op['changes'][0]['result'][0]->note);
+        $this->reject(['lines'=>[['previousNote'=>$first['note']]+$first,$second]]+$saved,409);
+        $this->write(['lines'=>[['note'=>'Остался ручной тег']+$op['lines'][0],$second]]+$saved);
+        self::assertSame(['t1'],$this->read->lines($saved['op'])[0]['tags']);
+    }
+
+    public function testBulkRemovesOnlyTheLinkInProseAndMergesEveryOccurrence(): void
+    {
+        $draft=fn($note)=>['note'=>$note,'tags'=>[]]+$this->line();
+        $op=$this->write(['lines'=>[$draft('[Книга]  [Поездка]'),$draft('[Книга] для [Книга].'),
+            $draft('[Книга]'),$draft('Без тега')]])['op'];
+        $id=$this->db->fetchOne("SELECT id FROM objects WHERE name='Книга'");
+        $filter=['from'=>'2020-02-29','to'=>'2020-02-29','tag'=>$id];
+        $preview=$this->batch(compact('filter')+['field'=>'tagRemove','value'=>$id]);
+        self::assertSame(3,$preview['lines']);
+        $lines=$this->read->lines($op);
+        self::assertSame(['[Поездка]','［Книга］ для ［Книга］.','','Без тега'],array_column($lines,'note'));
+        self::assertSame([['t1'],[],[],[]],array_column($lines,'tags'));
+        $filter['tag']='t1';
+        $this->batch(compact('filter')+['field'=>'comment','value'=>'[Чтение] [Чтение]']);
+        $other=$this->db->fetchOne("SELECT id FROM objects WHERE name='Чтение'");
+        $this->batch(['field'=>'tag','merge'=>$other,'value'=>'t1']);
+        $row=$this->read->lines($op)[0];
+        self::assertSame(['t1'],$row['tags']);
+        self::assertSame("[Поездка]\n[Поездка] [Поездка]",$row['note']);
+        self::assertSame('Чтение',$this->read->history(compact('op'))['changes'][0]['prior'][0]->tagNames->$other);
+    }
+
     public function testBulkUsesMatchedPositionsAcrossPagesAndRechecksPreview(): void
     {
         $filter=['from'=>'1900-01-01','to'=>'2100-12-31','ref'=>'food','min'=>'1','asset'=>'eur'];

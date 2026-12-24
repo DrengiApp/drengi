@@ -38,7 +38,7 @@ def check(path, number):
             result = {'settings': json.dumps(meta['settings'], sort_keys=True, allow_nan=False)}
             counts = []
             assets, icons, objects = set(), set(), {}
-            authors, users, source = {}, set(), set()
+            authors, users, source, tag_names = {}, set(), set(), {}
             assignments = {}
             receipts, attachments, rules = {}, set(), set()
             has_member = False
@@ -54,6 +54,8 @@ def check(path, number):
                         if section == 'objects':
                             # Older drengi-book/2 exports omitted empty assignments.
                             row.setdefault('assigned_to', None)
+                        if section == 'entries':
+                            row.setdefault('mentions', None)
                         # Keep row order, ignoring JSON whitespace and the order of object keys.
                         content.update(json.dumps(row, sort_keys=True, allow_nan=False).encode() + b'\n')
                         count += 1
@@ -75,6 +77,8 @@ def check(path, number):
                             if utc and row.get('through') is not None:
                                 require(row['kind'] == 'account' and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', row['through']))
                             objects[key] = row['kind']
+                            if row['kind'] == 'tag':
+                                tag_names[key] = row['name']
                             if row['kind'] == 'author':
                                 authors[key] = row['name']
                             if row['assigned_to'] is not None:
@@ -83,6 +87,13 @@ def check(path, number):
                         elif section == 'entries':
                             require(objects.get(row['account']) == 'account' and row['asset'] in assets)
                             require(row['author'] is None or row['author'] in authors)
+                            require(all(tag in tag_names for tag in row['tags']))
+                            links = row['mentions']
+                            if links is not None:
+                                parts = links['parts']
+                                require(isinstance(parts, list) and len(parts) >= 3 and len(parts) % 2 == 1)
+                                require(set(links['manual'] + parts[1::2]) == set(row['tags']))
+                                require(''.join(f'[{tag_names[s]}]' if i % 2 else s for i, s in enumerate(parts)) == row['note'])
                             require(row['op'] and row['kind'] and re.fullmatch(r'-?[0-9]+', row['minor']))
                         elif section == 'history':
                             require(row.get('actor_id') is None or row['actor_id'] in authors)

@@ -151,7 +151,7 @@ final class TransactionFile
         $op = null;
         $lines = [];
         $sql = <<<'SQL'
-            SELECT op,wall,moment,zone,kind,account,ref,asset,minor::text,note,array_to_json(tags) AS tags
+            SELECT op,wall,moment,zone,kind,account,ref,asset,minor::text,note,mentions,array_to_json(tags) AS tags
             FROM pg_temp.entries WHERE kind<>'opening' ORDER BY min(id) OVER (PARTITION BY op),id
             SQL;
         foreach ($db->iterateAssociative($sql) as $r) {
@@ -165,7 +165,9 @@ final class TransactionFile
             $r['zone'] = 'archive';
             $r['account'] = $ids[$r['account']];
             $r['ref'] = $r['ref']===null ? null : $ids[$r['ref']];
-            $r['tags'] = array_map(static fn($id)=>$ids[$id],json_decode($r['tags'],true,8,JSON_THROW_ON_ERROR));
+            $r['tags'] = json_decode($r['tags'],true,8,JSON_THROW_ON_ERROR);
+            if ($r['mentions']!==null) $r['mentions']=json_decode($r['mentions'],true,8,JSON_THROW_ON_ERROR);
+            TagNotes::translate($r,static fn($id)=>$ids[$id]);
             $r['scale'] = $scales[$r['asset']];
             $r['asset'] = $assets[$r['asset']];
             $lines[] = $r;

@@ -14,7 +14,7 @@ class BookData
         'objects'=>'id,kind,name,parent,position,hidden,debt,excluded,icon,preferred,allowed,through,assigned_to,is_default',
         'manual_rates'=>'asset,day,eur',
         'rate_rules'=>'asset,day,method,anchor,factor',
-        'entries'=>'op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author',
+        'entries'=>'op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions',
         'history'=>'op,action,actor,actor_id,changed,reason,prior,result',
         'book_sources'=>'section,key,fields',
         'receipts'=>'id,created,buyer,source,fiscal,digest,evidence,data,op,revision,completed,issue',
@@ -169,12 +169,25 @@ class BookData
         if (!$native) $this->add('objects',['id'=>'me','kind'=>'author','name'=>'Вы · Дреньги','position'=>1]);
         $this->flush();
         $db = $this->db;
+        $names=TagNotes::names($db);
         $tagKeys=[];
-        foreach (TagNotes::names($db) as $name) {
+        foreach ($names as $name) {
             $key=TagNotes::key($name);
             Problem::check(TagNotes::valid($name),'Проверь названия тегов. Допускается до 64 знаков без квадратных скобок и переносов строк.');
             Problem::check(!isset($tagKeys[$key]),'В архиве несколько тегов с именем «'.$name.'». Задай разные названия.');
             $tagKeys[$key]=true;
+        }
+        $notes=new TagNotes($names);
+        foreach ($db->iterateAssociative('SELECT note,mentions,array_to_json(tags) AS tags FROM entries WHERE mentions IS NOT NULL') as $row) {
+            $links=json_decode($row['mentions'],true,8,JSON_THROW_ON_ERROR);
+            $tags=json_decode($row['tags'],true,8,JSON_THROW_ON_ERROR);
+            $error='Упоминания тегов не совпадают с комментарием или тегами позиции.';
+            Problem::check(is_array($links) && count($links)===2 && is_array($links['manual']??null)
+                && array_is_list($links['manual']) && array_all($links['manual'],'is_string'),$error);
+            $parsed=$notes->link($row['note'],$links['manual'],static fn()=>throw new Problem($error));
+            Problem::check($parsed['note']===$row['note'] && isset($parsed['mentions'])
+                && ($links['parts']??null)===$parsed['mentions']['parts'] && $links['manual']===$parsed['mentions']['manual']
+                && !array_diff($parsed['tags'],$tags) && !array_diff($tags,$parsed['tags']),$error);
         }
         Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.receipt_files f LEFT JOIN pg_temp.receipts r ON r.id=f.receipt
             GROUP BY r.id HAVING r.id IS NULL OR min(page)<>1 OR max(page)<>count(*) OR sum(bytes)>?",[ReceiptFiles::BATCH]),

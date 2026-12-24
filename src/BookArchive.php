@@ -15,7 +15,7 @@ final readonly class BookArchive
     private const TRANSACTION_SECTIONS = [
         'assets'=>'id,name,code,scale,crypto',
         'objects'=>'id,kind,name,parent,debt,is_default',
-        'entries'=>'op,wall,moment,zone,kind,account,ref,asset,minor,note,tags',
+        'entries'=>'op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,mentions',
     ];
     public const MAX_ZIP = 64*1024*1024;
     private const MAX_DATA = 256*1024*1024;
@@ -74,6 +74,7 @@ final readonly class BookArchive
             foreach ($operations ? self::TRANSACTION_SECTIONS : self::sections($format) as $table=>$cols) {
                 $name = self::section($table);
                 $fields = preg_replace('/\b(wall|moment|minor|factor|eur)\b/','$1::text AS $1',$cols);
+                if ($table==='entries') $fields=str_replace(',note,',','.TagNotes::sql($schema).' AS note,',$fields);
                 if ($table==='receipt_files') $fields .= ',payload IS NOT NULL AS stored';
                 if ($table==='objects') {
                     $fields = str_replace('through', "to_char(through AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS through", $fields);
@@ -182,6 +183,7 @@ final readonly class BookArchive
                         $row = (object)array_intersect_key((array)$row,array_flip($names));
                         if ($table==='objects' && ($row->kind??null)==='author') { ++$rows; continue; }
                     }
+                    if ($table==='entries' && is_object($row)) $row->mentions ??= null;
                     // Older archives have no manual profile assignments or default articles.
                     if ($table==='objects' && is_object($row)) {
                         if (!$partial) $row->assigned_to ??= null;

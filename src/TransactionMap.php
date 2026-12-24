@@ -11,6 +11,7 @@ final class TransactionMap
     public array $items = [];
     public array $proposed = [];
     private PostingRules $rules;
+    private array $tagNames=[];
 
     public function __construct(Connection $db, string $zone, array $source, array $choices)
     {
@@ -115,6 +116,9 @@ final class TransactionMap
             $this->items[$id] = compact('id','target','draft','error','default')+$item+[
                 'into'=>$target==='@new' && !$error?$into:$target,
             ];
+            if ($kind==='tag' && !$error && $target!=='@skip') {
+                $this->tagNames[$this->items[$id]['into']]=$target==='@new' ? $name : $objects[$target]['name'];
+            }
         }
         $this->rules = new PostingRules($db,$zone,$this->proposed);
     }
@@ -124,6 +128,14 @@ final class TransactionMap
         $item = $this->items[$key];
         if ($item['error']) throw new Problem('«'.$item['path'].'». '.$item['error']);
         return $item['into'];
+    }
+
+    public function note(array $line): array
+    {
+        return TagNotes::remap($line,function($tag) {
+            $id=$this->mapped($tag);
+            return $id==='@skip' ? null : $id;
+        },$this->tagNames,fn($tag)=>'［'.$this->items[$tag]['name'].'］');
     }
 
     public function operation(array $lines): array
@@ -154,12 +166,7 @@ final class TransactionMap
             Problem::check(bccomp(ltrim($minor,'-'),(string)PHP_INT_MAX,0)<=0 && $minor!=='0','Проверь размер суммы.');
             $line['minor'] = $minor;
             unset($line['scale']);
-            $tags = [];
-            foreach ($line['tags'] as $tag) {
-                $id = $this->mapped($tag);
-                if ($id!=='@skip') $tags[] = $id;
-            }
-            $line['tags'] = array_values(array_unique($tags));
+            $line = $this->note($line)+$line;
             Problem::check(count($line['tags'])<=50 && mb_strlen($line['note'])<=1500,
                 'До 50 тегов и 1 500 знаков в комментарии.');
             $rows[] = $line;

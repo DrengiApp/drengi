@@ -141,7 +141,13 @@ final readonly class Reports
     private function fields(): string
     {
         return 'e.id::text,e.op,e.original,e.wall,e.moment,e.zone,e.kind,e.account,e.ref,e.asset,
-                e.minor::text,e.note,array_to_json(e.tags) AS tags,e.author,'.$this->local('e.').' AS "when"';
+                e.minor::text,'.TagNotes::sql().' AS note,e.mentions,array_to_json(e.tags) AS tags,e.author,'.$this->local('e.').' AS "when"';
+    }
+
+    private static function decode(array &$row): void
+    {
+        $row['tags']=json_decode($row['tags']);
+        if ($row['mentions']!==null) $row['mentions']=json_decode($row['mentions'],true,8,JSON_THROW_ON_ERROR);
     }
 
     public function lines(string $op): array
@@ -161,7 +167,7 @@ final readonly class Reports
     {
         $rows = $this->db->fetchAllAssociative("SELECT {$this->fields()} FROM entries e WHERE $where ORDER BY e.id", [$id]);
         foreach ($rows as &$row) {
-            $row['tags'] = json_decode($row['tags']);
+            self::decode($row);
         }
         return $rows;
     }
@@ -224,7 +230,7 @@ final readonly class Reports
         if ($text !== '') {
             Problem::check(mb_strlen($text) <= 160, 'Слишком длинный запрос.');
             $p['txt'] = str_replace('ё','е',mb_strtolower($text));
-            $parts[] = "(strpos(replace(lower(note),'ё','е'),:txt)>0
+            $parts[] = "(strpos(replace(lower(".TagNotes::sql()."),'ё','е'),:txt)>0
                 OR account IN (SELECT id FROM objects WHERE strpos(replace(lower(name),'ё','е'),:txt)>0)
                 OR ref IN (SELECT id FROM objects WHERE strpos(replace(lower(name),'ё','е'),:txt)>0)
                 OR asset IN (SELECT id FROM assets WHERE strpos(lower(name||' '||code),:txt)>0))";
@@ -286,7 +292,7 @@ final readonly class Reports
                 yield $lines;
                 $lines = [];
             }
-            $row['tags'] = json_decode($row['tags']);
+            self::decode($row);
             $lines[] = $row;
         }
         if ($lines) yield $lines;
@@ -307,7 +313,7 @@ final readonly class Reports
         foreach ($this->db->iterateAssociative($sql,$p) as $row) {
             $total = (int)$row['total'];
             unset($row['total']);
-            $row['tags'] = json_decode($row['tags']);
+            self::decode($row);
             $ops[$row['op']][] = $row;
         }
         $sums="SELECT kind,asset,sum(minor)::text minor,
@@ -388,7 +394,7 @@ final readonly class Reports
         foreach ($this->db->iterateAssociative($sql,$p) as $row) {
             $op = $row['op'];
             $ops[$op] ??= ['op'=>$op,'version'=>$row['version'],'position'=>$row['stamp'].'.'.$row['tiebreak']];
-            $row['tags'] = json_decode($row['tags']);
+            self::decode($row);
             $ops[$op]['lines'][] = $row;
         }
         return array_values($ops);
@@ -464,7 +470,7 @@ final readonly class Reports
     {
         foreach ($rows as $r) {
             $r['running'] = bcadd($initial[$r['asset']], $r['delta'], 0);
-            $r['tags'] = json_decode($r['tags']);
+            self::decode($r);
             unset($r['at_stamp'],$r['delta']);
             yield $r;
         }
