@@ -260,6 +260,8 @@ final class Editor
     {
         $items = $data['lines'] ?? [];
         $limit = $this->purchaseAuthor!==null ? 1000 : max(150,count($before));
+        // Splitting an imported expense also preserves an unknown (NULL) author.
+        $author = $this->purchaseAuthor!==null && $before ? $before[0]['author'] : ($this->purchaseAuthor??$this->member);
         Problem::check(is_array($items) && array_is_list($items) && count($items)>=1 && count($items)<=$limit, 'Нужны позиции операции.');
         $existing = array_column($before,null,'id');
         $refs = $this->db->fetchAllKeyValue('SELECT id,kind FROM objects');
@@ -304,7 +306,7 @@ final class Editor
             if (!$old || $note!==$old['note']) $note = self::text($note,1500);
             $out[] = compact('wall','moment','zone','kind','account','ref','asset','minor','note') + [
                 'tags'=>json_encode(array_values(array_unique($tags)), JSON_THROW_ON_ERROR),
-                'author'=>$old ? $old['author'] : ($this->purchaseAuthor??$this->member),'original'=>$old['original']??null,
+                'author'=>$old ? $old['author'] : $author,'original'=>$old['original']??null,
             ];
         }
         $kind = $out[0]['kind'];

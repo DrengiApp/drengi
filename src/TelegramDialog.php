@@ -185,8 +185,8 @@ final class TelegramDialog
             $this->chat->lock($this->access,$book['permission']);
             $inbox = new Receipts($this->db,$book['zone'],$book['member'],$book['profile'].' · Telegram');
             $request = $this->db->fetchOne('SELECT gen_random_uuid()');
-            $result = $inbox->add(['request'=>$request,'source'=>$e['text']??'',
-                'account'=>$book['default_account']??$book['web_account']??'']+($link??[]),$inference['files']??[]);
+            $result = $inbox->add(['request'=>$request,'source'=>$e['text']??'']+($link??[]),
+                $inference['files']??[],$book['default_account']??'');
             $lead = $result['duplicate'] ? 'Чек уже есть' : ($link ? 'Чек прикреплён к расходу' : 'Чек принят');
             return [$this->reply(['text'=>$lead.' · '.$book['name'].'. Открой «Чеки» в Дреньгах для проверки.'])];
         },true,$book['member']);

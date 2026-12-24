@@ -17,8 +17,9 @@ final class Version202612240013 extends AbstractMigration
                 source text NOT NULL, fiscal text, digest text, evidence jsonb, data jsonb NOT NULL,
                 op text, op_version bigint, revision integer NOT NULL DEFAULT 1,
                 completed boolean NOT NULL DEFAULT false, issue text NOT NULL DEFAULT '',
-                due timestamptz, lease uuid, attempts integer NOT NULL DEFAULT 0,
+                due timestamptz, queued_by text, lease uuid, attempts integer NOT NULL DEFAULT 0,
                 PRIMARY KEY(book,id), UNIQUE(book,fiscal), UNIQUE(book,op), UNIQUE(book,digest),
+                CHECK (due IS NULL OR queued_by IS NOT NULL),
                 CHECK (revision>0 AND isfinite(created) AND length(source)<=32000 AND length(issue)<=2000),
                 CHECK (jsonb_typeof(data)='object' AND jsonb_typeof(data->'items')='array')
             )
@@ -44,7 +45,7 @@ final class Version202612240013 extends AbstractMigration
         // Workers discover one pending ID. Reading the source and changing the ledger require the usual book context.
         $this->addSql(<<<'SQL'
             CREATE VIEW next_receipt WITH (security_barrier=true) AS
-                SELECT book,id,buyer FROM public.receipts WHERE due<=now() ORDER BY due LIMIT 1
+                SELECT book,id,queued_by FROM public.receipts WHERE due<=now() ORDER BY due LIMIT 1
             SQL);
         $this->addSql('GRANT SELECT ON next_receipt TO "www-data"');
     }

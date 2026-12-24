@@ -31,11 +31,11 @@ final class ReceiptLedgerTest extends TestCase
         return $this->db->fetchOne('SELECT gen_random_uuid()');
     }
 
-    private function add(int $number=1, array $extra=[]): array
+    private function add(int $number=1, array $extra=[], string $fallback=''): array
     {
         $source = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic='.str_pad((string)$number,32,'0',STR_PAD_LEFT)
             .'&crtd=2026-03-0'.$number.'T10:20:30+01:00&prc=5';
-        return $this->inbox->add($extra+['request'=>$this->id(),'source'=>$source,'account'=>'bank']);
+        return $this->inbox->add($extra+['request'=>$this->id(),'source'=>$source,'account'=>'bank'],[],$fallback);
     }
 
     private function process(string $id, array $extra=[]): array
@@ -114,7 +114,7 @@ final class ReceiptLedgerTest extends TestCase
         $file->first = $file->last = strtotime($before[0]['moment']);
         $duplicates = new ImportDuplicates($this->db,$file,'UTC','UTC');
         self::assertNotNull($duplicates->check($before,'1',null,null));
-        $next = $this->process($this->add(2,['account'=>''])['receipt']['id'])['receipt'];
+        $next = $this->process($this->add(2,['account'=>''],'cash')['receipt']['id'])['receipt'];
         self::assertSame('bank',$next['data']['account']);
         self::assertSame('Бананы, ___ кг',$next['data']['items'][0]['template']);
         self::assertArrayNotHasKey('ref',$next['data']['items'][1]);
@@ -177,6 +177,22 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame('u2',$this->db->fetchOne('SELECT actor_id FROM history ORDER BY version DESC LIMIT 1'));
         $other->change(['action'=>'delete','id'=>$id,'version'=>$result['revision']]);
         self::assertSame($lines,$this->read->lines($original['op']));
+    }
+
+    public function testAttachedImportDoesNotRequireTheOriginalAuthorToHaveAnAccount(): void
+    {
+        $this->db->executeStatement("INSERT INTO objects(book,id,kind,name) VALUES('personal','legacy','author','Из архива')");
+        foreach ([null,'legacy'] as $i=>$author) {
+            $line = ['kind'=>'expense','when'=>'2026-03-01 10:20:30','minor'=>'-500','account'=>'bank','asset'=>'eur'];
+            $op = (new Editor($this->db,'Europe/Berlin'))->run('save',['request'=>$this->id(),'lines'=>[$line]]);
+            $this->db->executeStatement('UPDATE entries SET author=? WHERE op=?',[$author,$op['op']]);
+            $row = $this->process($this->add($i+1,$op)['receipt']['id'])['receipt'];
+            self::assertSame('',$row['issue']);
+            self::assertSame($author??'me',$row['buyer']);
+            $this->inbox->change($this->confirm($row));
+            self::assertSame([$author,$author],array_column($this->read->lines($op['op']),'author'));
+        }
+        self::assertNull($this->db->fetchOne("SELECT preferences->'receiptAccounts' FROM book_members"));
     }
 
     public function testReconciliationIsNeverOverriddenAndMixedTenderWaits(): void

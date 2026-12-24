@@ -29,8 +29,8 @@ final class Version202612240015 extends AbstractMigration
             CREATE VIEW receipt_ai WITH (security_barrier=true) AS
                 SELECT c.version,c.base,c.model,c.voice,c.box,c.shared,c.receipts,c."receiptItems" FROM public.effective_ai c
                 WHERE (c.receipts OR c."receiptItems") AND EXISTS (
-                    SELECT FROM public.receipts r JOIN public.book_members m ON m.book=r.book AND m.member=r.buyer
-                    WHERE r.book=current_setting('drengi.book',true) AND r.buyer=current_setting('drengi.member',true)
+                    SELECT FROM public.receipts r JOIN public.book_members m ON m.book=r.book AND m.member=r.queued_by
+                    WHERE r.book=current_setting('drengi.book',true) AND r.queued_by=current_setting('drengi.member',true)
                         AND m.active AND r.lease::text=current_setting('drengi.receipt_lease',true) AND NOT r.completed)
             SQL);
         $this->addSql('GRANT SELECT ON receipt_ai TO "www-data"');

@@ -58,7 +58,7 @@ final class ReceiptLedger
     {
         $method = $data['payments'][0]['method']??'';
         if (empty($data['account'])) {
-            $account = $preferences['receiptAccounts'][$method]??$preferences['defaultAccount']??'';
+            $account = $preferences['receiptAccounts'][$method]??(($data['fallback']??'') ?: ($preferences['defaultAccount']??''));
             $accounts = array_keys($this->visible,'account',true);
             if ($account==='' && count($accounts)===1) $account = $accounts[0];
             if (($this->visible[$account]??'')==='account') $data['account'] = $account;
@@ -198,9 +198,10 @@ final class ReceiptLedger
                 SQL,[json_encode(array_values($rules),JSON_THROW_ON_ERROR)]);
         }
         $method = $data['payments'][0]['method']??'';
-        if ($result && $row['buyer']===$this->member && $method!=='') {
+        if ($result && $row['buyer']===$this->member && (!$old || $old['author']===$this->member) && $method!=='') {
             $this->db->executeStatement("UPDATE book_members SET preferences=preferences||jsonb_build_object(
-                'receiptAccounts',coalesce(preferences->'receiptAccounts','{}')||jsonb_build_object(?::text,?::text))",
+                'receiptAccounts',coalesce(preferences->'receiptAccounts','{}')||jsonb_build_object(?::text,?::text))
+                WHERE member=current_setting('drengi.member') AND book=current_setting('drengi.book')",
                 [$method,$account]);
         }
         return $result;

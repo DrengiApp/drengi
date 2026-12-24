@@ -197,8 +197,8 @@ final class BookArchiveTest extends TestCase
     public function testRoundTripAndUndo(): void
     {
         $db = $this->db;
-        $db->executeStatement("INSERT INTO receipts(id,buyer,source,data,due)
-            VALUES(gen_random_uuid(),'me','Test',jsonb_build_object('items','[]'::jsonb,'zone','UTC'),now())");
+        $db->executeStatement("INSERT INTO receipts(id,buyer,queued_by,source,data,due)
+            VALUES(gen_random_uuid(),'me','me','Test',jsonb_build_object('items','[]'::jsonb,'zone','UTC'),now())");
         $db->executeStatement("INSERT INTO receipt_rules(id,shop,name,unit,ref,template)
             VALUES(repeat('a',64),'Demo','Kefir','l','food','Кефир, ___ л')");
         $db->executeStatement("UPDATE book_members SET timezone='device'");

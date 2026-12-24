@@ -20,7 +20,7 @@ final class ReceiptDocument
     /** Structural validation also applies to drafts. Money and references are checked at posting time. */
     public static function check(array $data): void
     {
-        self::strings($data,self::FIELDS+['zone'=>100,'issuer'=>500]);
+        self::strings($data,self::FIELDS+['zone'=>100,'issuer'=>500,'fallback'=>160]);
         Clock::zone($data['zone']??'');
         $items = $data['items']??null;
         $payments = $data['payments']??[];

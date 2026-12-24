@@ -21,7 +21,7 @@ final readonly class ReceiptWorker
 
     private function inside(array $job, callable $action): mixed
     {
-        return Database::inBook($this->db,$job['book'],$action,true,$job['buyer']);
+        return Database::inBook($this->db,$job['book'],$action,true,$job['queued_by']);
     }
 
     private function member(): ?array
@@ -41,7 +41,7 @@ final readonly class ReceiptWorker
         $task = $this->inside($job,function () use ($id) {
             $task = $this->db->fetchAssociative("UPDATE receipts SET lease=gen_random_uuid(),
                 due=now()+interval '5 minutes',attempts=attempts+1
-                WHERE id=? AND due<=now() AND NOT completed AND buyer=current_setting('drengi.member')
+                WHERE id=? AND due<=now() AND NOT completed AND queued_by=current_setting('drengi.member')
                 RETURNING lease,source,data,attempts,op",[$id]);
             if (!$task) return null;
             $task['member'] = $this->member();
@@ -50,7 +50,7 @@ final readonly class ReceiptWorker
         });
         if (!$task) return true;
         try {
-            Problem::check($task['member']!==null,'Доступ покупателя изменился. Проверь чек вручную.');
+            Problem::check($task['member']!==null,'Доступ отправителя изменился. Проверь чек вручную.');
             // Read binary data once. Decode and make network calls outside the book transaction.
             $files = $this->inside($job,function () use ($id) {
                 $media = new ReceiptFiles($this->db);
@@ -76,8 +76,8 @@ final readonly class ReceiptWorker
                 if (!$row) return; // A user edited, retried or deleted the receipt, or another worker took over.
                 $member = $this->member();
                 Problem::check($member && $member['access_id']===$task['member']['access_id'],
-                    'Доступ покупателя изменился. Проверь чек вручную.');
-                $ledger = new ReceiptLedger($this->db,$data['zone'],$job['buyer'],$member['name']);
+                    'Доступ отправителя изменился. Проверь чек вручную.');
+                $ledger = new ReceiptLedger($this->db,$data['zone'],$job['queued_by'],$member['name']);
                 $ledger->defaults($data,$member['preferences']);
                 ReceiptDocument::check($data);
                 try {
@@ -153,7 +153,7 @@ final readonly class ReceiptWorker
         $config = $this->connection($job,$task);
         if (!($config['details']??false)) return;
         $context = $this->inside($job,function () use ($job,&$data) {
-            $ledger = new ReceiptLedger($this->db,$data['zone'],$job['buyer'],'');
+            $ledger = new ReceiptLedger($this->db,$data['zone'],$job['queued_by'],'');
             $ledger->suggest($data);
             return ReceiptAi::context($this->db,$data);
         });

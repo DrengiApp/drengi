@@ -114,7 +114,7 @@ final readonly class Receipts
         return $old;
     }
 
-    public function add(array $p, array $files=[]): array
+    public function add(array $p, array $files=[], string $fallback=''): array
     {
         $id = $p['request']??'';
         $source = $p['source']??'';
@@ -145,7 +145,7 @@ final readonly class Receipts
 
         $when = (new \DateTimeImmutable($qr['instant']??'now'))->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT);
         $data = ['upload'=>$upload,'zone'=>$this->zone,'when'=>$when,'account'=>$p['account']??'','asset'=>$p['asset']??'',
-            'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??''];
+            'fallback'=>$fallback,'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??''];
         $buyer = $this->member;
         $version = null;
         if ($purchase) {
@@ -157,12 +157,12 @@ final readonly class Receipts
         }
         if ($op!==null) {
             $old = $this->link($id,$data,$op,$p['version']??null);
-            $buyer = $old['author'];
+            $buyer = $old['author']??$this->member;
             $version = $old['version'];
         }
         ReceiptDocument::check($data);
-        $this->db->executeStatement('INSERT INTO receipts(id,buyer,source,fiscal,digest,op,op_version,data,due)
-            VALUES(?,?,?,?,?,?,?,?,now())',[$id,$buyer,$source,$fiscal,$digest,$op,$version,json_encode($data,JSON_THROW_ON_ERROR)]);
+        $this->db->executeStatement('INSERT INTO receipts(id,buyer,source,fiscal,digest,op,op_version,data,due,queued_by)
+            VALUES(?,?,?,?,?,?,?,?,now(),?)',[$id,$buyer,$source,$fiscal,$digest,$op,$version,json_encode($data,JSON_THROW_ON_ERROR),$this->member]);
         (new ReceiptFiles($this->db))->save($id,$files);
         return $this->show($id)+['duplicate'=>false];
     }
@@ -202,7 +202,9 @@ final readonly class Receipts
         $data = $row['data'];
         $done = false;
         if ($action==='retry') {
-            $this->db->executeStatement("UPDATE receipts SET due=now(),attempts=0,lease=NULL,issue='',revision=revision+1 WHERE id=?",[$id]);
+            // Only a new purchase can debit an account. Always use its buyer's preferences and rights.
+            $this->db->executeStatement("UPDATE receipts SET due=now(),queued_by=?,attempts=0,lease=NULL,issue='',revision=revision+1
+                WHERE id=?",[$row['op'] ? $this->member : $row['buyer'],$id]);
             return $this->show($id);
         }
         Problem::check(empty($data['duplicate']),'Этот чек уже есть в бюджете. Открой первую копию.',409);
@@ -215,7 +217,7 @@ final readonly class Receipts
             }
             $old = $this->link($id,$data,$op,$p['opVersion']??null);
             $row['op'] = $op;
-            $row['buyer'] = $old['author'];
+            $row['buyer'] = $old['author']??$this->member;
             $row['op_version'] = $old['version'];
         } else {
             Problem::check(in_array($action,['draft','confirm'],true) && is_array($p['data']??null));
