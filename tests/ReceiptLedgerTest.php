@@ -60,6 +60,23 @@ final class ReceiptLedgerTest extends TestCase
         return ['action'=>'confirm','id'=>$row['id'],'version'=>$row['revision'],'data'=>$data];
     }
 
+    public function testAmountWithReceiptIsSavedBeforeRecognitionAndNeverPostedTwice(): void
+    {
+        $line = ['kind'=>'expense','when'=>'2026-03-01 10:20:30','minor'=>'-500','account'=>'bank','asset'=>'eur'];
+        $params = ['request'=>$this->id(),'purchase'=>compact('line')];
+        $row = $this->add(1,$params)['receipt'];
+        self::assertSame('-500',$this->read->lines($row['op'])[0]['minor']);
+        self::assertTrue($this->add(1,$params)['duplicate']);
+        self::assertSame($row['op'],$this->process($row['id'])['receipt']['op']);
+        try {
+            $this->add(1,['purchase'=>compact('line')]);
+            self::fail('Повторная загрузка QR создала расход.');
+        } catch (Problem $failure) {
+            self::assertSame(409,$failure->getCode());
+        }
+        self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM history'));
+    }
+
     public function testOneDebitUntilAllItemsAreReviewedAndRulesApplyNextTime(): void
     {
         $id = $this->add()['receipt']['id'];

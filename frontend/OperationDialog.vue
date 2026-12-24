@@ -8,9 +8,11 @@ import Icon from './Icon.vue'
 import LineList from './LineList.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
+import ReceiptUpload from './ReceiptUpload.vue'
 
 const p=defineProps<{op:string}>()
 const emit=defineEmits<{close:[];saved:[d:string]}>()
+const attach=shallowRef<Operation>()
 const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false}))
 const showHistory=ref(false)
 const working=shallowRef<Operation>()
@@ -50,6 +52,7 @@ async function remove(){
       <div v-if="kind!=='opening'" class="flex wrap operation-actions">
         <button class="primary" @click="start('edit')"><Icon name="edit" :size="16"/>Изменить</button>
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
+        <button v-if="!data.receipt&&kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
         <button class="link negative" @click="start('void')">Удалить</button>
       </div>
       <template v-if="data.version">
@@ -61,5 +64,6 @@ async function remove(){
       <small v-else-if="data.lines[0].zone==='archive'">Из архива · без правок</small>
     </template>
     <Notice v-else :error="error" :loading="loading" empty/>
+    <ReceiptUpload v-if="attach" :operation="{op:attach.op,version:attach.version}" @close="attach=undefined" @added="emit('close')"/>
   </Modal>
 </template>

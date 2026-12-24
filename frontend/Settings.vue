@@ -173,6 +173,11 @@ async function save(){
         <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
       </div>
       <TelegramAccess v-if="telegramLogin" v-model:busy="busy" @credentials="screen='account'"/>
+      <h3>Чеки</h3>
+      <div class="field">
+        <label class="inline"><input name="receiptAuto" type="checkbox" v-model="prefs.receiptAuto">Сразу вносить расход по чеку</label>
+        <small>Если известны счёт, сумма и валюта, расход попадёт в журнал до проверки, даже когда его распознал ИИ. Разбор по товарам всегда подтверждаешь ты или другой участник.</small>
+      </div>
       <h3>Интерфейс</h3>
       <fieldset class="header-colors" aria-label="Цвет шапки">
         <div class="between color-demo" :style="headerTint">

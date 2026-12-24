@@ -357,7 +357,13 @@ final class Api
         $media = new ReceiptFiles($db);
         if ($action==='receiptFile') return $media->download($p['id']??'');
         if ($action==='exportReceiptFiles') return $media->export($p['token']??'');
-        if ($action==='uploadReceipt' && isset($p['version'])) $p['version'] = (int)$p['version'];
+        if ($action==='uploadReceipt') {
+            if (isset($p['version'])) {
+                Problem::check(ctype_digit($p['version']),'Проверь версию расхода.');
+                $p['version'] = (int)$p['version'];
+            }
+            if (isset($p['purchase'])) $p['purchase'] = json_decode($p['purchase'],true,16,JSON_THROW_ON_ERROR);
+        }
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
         // Keep both settings under one request ID in the same transaction as the name/ID change.

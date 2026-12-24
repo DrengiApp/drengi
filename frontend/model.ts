@@ -28,7 +28,18 @@ export type Change = {version:number;op:string;action:'create'|'edit'|'void'|'me
 export type BulkPlan = {matched:number;operations:number;lines:number;openings:number;links:Record<string,number>;rows:[Line,Line][];token:string}
 type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:string|null;code?:string;scale?:number}
 export type History = {changes:Change[];changeCount:number}
-export type Operation = {op:string;version:number;lines:Line[]}
+export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null}
+export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
+  exclude?:boolean;ai?:boolean;page?:number;note?:string;minor?:string}
+export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
+  discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
+  draft?:boolean;ai?:boolean;calculated?:boolean;overlap?:boolean;conflict?:boolean;unpaid?:boolean;duplicate?:string}
+type Receipt = {id:string;created:string;buyer:string;op:string|null;revision:number;completed:boolean;issue:string;pending:boolean}
+export type ReceiptRow = Receipt & {seller:string|null;when:string;currency:string;total:string;account:string;items:number;ai:boolean;posted:boolean|null}
+export type ReceiptReview = {receipt:Receipt&{op_version:number|null;source:string;fiscal:string|null;data:ReceiptData;
+  files:{id:string;page:number;mime:string;bytes:number;stored:boolean}[]};count:number;
+  original:Line&{version:number;debit:string;currency:string}|null;
+  matches:{op:string;moment:string;account:string;note:string;lines:number;receipt:string|null;version:number}[]}
 export type MoneyRow = {asset:string;minor:string}
 export type Balance = MoneyRow & {account:string}
 export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string}
@@ -94,7 +105,7 @@ export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invi
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
-const defaults={headerColor:'',defaultAccount:'',masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
+const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
@@ -179,6 +190,7 @@ export const locked = ref(false)
 export const replaced = ref(false)
 export const networkError = ref('')
 export const changes = ref(0)
+export const receiptCount=ref(0)
 export const ratesVersion = ref('')
 export const notice = ref('')
 const requested=new URLSearchParams(location.search).get('book')
@@ -398,6 +410,9 @@ export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:b
 export type ActiveSession = {id:string;created:number;expires:number;current:boolean}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
+  receipts:{count:number;more:boolean;rows:ReceiptRow[]};receipt:ReceiptReview
+  addReceipt:ReceiptReview&{duplicate:boolean};uploadReceipt:ReceiptReview&{duplicate:boolean}
+  changeReceipt:ReceiptReview|{deleted:true;count:number}
   receiptBatches:{batches:{id:string;count:number;bytes:number}[];fits:boolean;missing:number}
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
@@ -470,7 +485,7 @@ type Answer<K extends keyof Answers> = K extends 'import'|'export'|'exportTable'
 export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
   if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
   const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&'previousFee' in data)
-  const write=catalog||action==='save'||action==='void'
+  const write=catalog||action==='save'||action==='void'||action==='addReceipt'||action==='uploadReceipt'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
@@ -538,8 +553,8 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     sync.postMessage({identity,book,action:'deleted'})
     if(state.value)closeBook({deleted:state.value.book.name})
   }
-  if(write||['profile','preferences','renameBook','access','assignAuthor','createServiceAccount'].includes(action)||(action==='append'&&answer.applied))
-    sync.postMessage({identity,book,action:catalog||!write?'catalog':'reload'})
+  if(write||action==='changeReceipt'||['profile','preferences','renameBook','access','assignAuthor','createServiceAccount'].includes(action)||(action==='append'&&answer.applied))
+    sync.postMessage({identity,book,action:catalog||(!write&&action!=='changeReceipt')?'catalog':'reload'})
   return answer
 }
 export function saveDownload(file:File){

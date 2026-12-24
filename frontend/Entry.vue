@@ -8,6 +8,7 @@ import Picker from './Picker.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
 import DateNav from './DateNav.vue'
+import ReceiptUpload from './ReceiptUpload.vue'
 
 const props=defineProps<{operation?:Operation;copy?:boolean}>()
 const emit=defineEmits<{saved:[d:string];busy:[value:boolean]}>()
@@ -64,7 +65,9 @@ const drafts=reactive<Record<Kind,ReturnType<typeof draft>>>(Object.fromEntries(
   (Object.keys(kinds) as Kind[]).map(k=>[k,draft(k,k===mode.value?origin?.lines:[])])) as Record<Kind,ReturnType<typeof draft>>)
 const started=(row:ReturnType<typeof draft>)=>row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
 const hasDraft=computed(()=>Object.values(drafts).some(started))
-const paused=computed(()=>dateText.value!==null || saving.value || !!error.value)
+const upload=ref(false)
+const purchase=ref<ReturnType<typeof prepare>[number]>()
+const paused=computed(()=>dateText.value!==null || saving.value || upload.value || !!error.value)
 const keepDay=computed(()=>manualTime.value || hasDraft.value || paused.value)
 defineExpose({hasDraft,keepDay,tick})
 watch(()=>prefs.defaultAccount,()=>{
@@ -293,6 +296,31 @@ function prepare(){
   }
   return rows
 }
+function clearDraft(){
+  request=requestKey()
+  const fresh=draft(mode.value)
+  const {account,asset}=first.value
+  if(!archivedBy.value.has(account))Object.assign(fresh.parts[0],{account,asset:preferred(account)||(allowed(account,asset)?asset:mainAsset.value)})
+  fresh.dest=archivedBy.value.has(d.value.dest)||d.value.dest===fresh.parts[0].account?destination(fresh.parts[0].account):d.value.dest
+  fresh.second=d.value.second
+  drafts[mode.value]=fresh
+  calc.value=false;focus()
+}
+function attach(){
+  if(!applyDate())return
+  resetMessages()
+  try{
+    purchase.value=first.value.n.trim()?prepare()[0]:undefined
+    upload.value=true
+  }catch(e){error.value=(e as Error).message}
+}
+function attached(){
+  upload.value=false
+  if(purchase.value){
+    clearDraft()
+    emit('saved',chosen.value)
+  }
+}
 async function submit(once=false,fold?:number){
   if(saving.value||!applyDate())return
   resetMessages()
@@ -310,16 +338,7 @@ async function submit(once=false,fold?:number){
     saving.value=true;emit('busy',true)
     await api('save',request(payload))
     if(remember)await bootstrap()
-    if(!origin) {
-      request=requestKey()
-      const fresh=draft(mode.value)
-      const {account,asset}=first.value
-      if(!archivedBy.value.has(account))Object.assign(fresh.parts[0],{account,asset:preferred(account)||(allowed(account,asset)?asset:mainAsset.value)})
-      fresh.dest=archivedBy.value.has(d.value.dest)||d.value.dest===fresh.parts[0].account?destination(fresh.parts[0].account):d.value.dest
-      fresh.second=d.value.second
-      drafts[mode.value]=fresh
-      calc.value=false;focus()
-    }
+    if(!origin)clearDraft()
     changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
     emit('saved',date)
   } catch(e) {
@@ -410,6 +429,7 @@ function enter(e:KeyboardEvent){
         <div class="flex wrap extras">
           <label class="link muted"><input type="checkbox" v-model="prefs.tags" @change="toggleTags">Теги</label>
           <button v-if="mode==='expense' || split" type="button" class="link muted" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
+          <button v-if="mode==='expense'&&!split&&!origin" type="button" class="link muted" @click="attach"><Icon name="sheet" :size="16"/>Чек</button>
           <label v-if="paired" class="link muted"><input type="checkbox" v-model="d.hasFee" @change="d.hasFee && focus('.fee input')">Комиссия</label>
           <label v-if="mode==='transfer'" class="link muted"><input type="checkbox" v-model="d.convert" @change="toggleConvert">Другая валюта</label>
         </div>
@@ -441,5 +461,6 @@ function enter(e:KeyboardEvent){
         <button class="primary create" type="submit"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
       </fieldset>
     </form>
+    <ReceiptUpload v-if="upload" :line="purchase" :from-account="first.account" @close="upload=false" @added="attached"/>
   </section>
 </template>

@@ -91,23 +91,37 @@ final readonly class Receipts
             && ($op===null || is_string($op)),'Пришли текст чека или ссылку из QR-кода.');
         $source = trim($source);
         $files = ReceiptFiles::prepare($files);
+        $purchase = $p['purchase']??null;
+        if ($purchase!==null) {
+            Problem::check(!$op && is_array($purchase) && ($purchase['line']['kind']??'')==='expense',
+                'С чеком можно внести один расход.');
+        }
         $digest = $files ? hash('sha256',implode('',array_column($files,'checksum'))) : null;
         $qr = ReceiptME::read($source);
         $fiscal = $qr['fiscal']??null;
-        $known = $this->db->fetchAssociative('SELECT id,op,source,digest FROM receipts
-            WHERE id=? OR fiscal=? OR digest=? ORDER BY id=? DESC LIMIT 1',[$id,$fiscal,$digest,$id]);
+        $upload = hash('sha256',json_encode([$source,$digest,$purchase,$op,$p['version']??null,$p['account']??'',$p['asset']??''],JSON_THROW_ON_ERROR));
+        $known = $this->db->fetchAssociative("SELECT id,op,data->>'upload' AS upload FROM receipts
+            WHERE id=? OR fiscal=? OR digest=? ORDER BY id=? DESC LIMIT 1",[$id,$fiscal,$digest,$id]);
         if ($known) {
-            Problem::check($known['id']!==$id || ($source===$known['source'] && $known['digest']===$digest),
+            Problem::check(!$purchase || $id===$known['id'],'Этот чек уже есть. Проверь покупку в «Чеках». Повторного списания не было.',409);
+            Problem::check($known['id']!==$id || $upload===$known['upload'],
                 'Идентификатор загрузки уже использован.',409);
             Problem::check(!$op || $known['op']===$op,'Этот чек уже есть в бюджете. Проверь привязку.',409);
             return $this->show($known['id'])+['duplicate'=>true];
         }
 
         $when = (new \DateTimeImmutable($qr['instant']??'now'))->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT);
-        $data = ['zone'=>$this->zone,'when'=>$when,'account'=>$p['account']??'','asset'=>$p['asset']??'',
+        $data = ['upload'=>$upload,'zone'=>$this->zone,'when'=>$when,'account'=>$p['account']??'','asset'=>$p['asset']??'',
             'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??''];
         $buyer = $this->member;
         $version = null;
+        if ($purchase) {
+            $saved = (new Editor($this->db,$this->zone,$this->member,$this->actor))->run('save',[
+                'request'=>$id,'lines'=>[$purchase['line']],'once'=>($purchase['once']??false)===true,
+            ]);
+            $op = $saved['op'];
+            $p['version'] = $saved['version'];
+        }
         if ($op!==null) {
             $old = $this->link($id,$data,$op,$p['version']??null);
             $buyer = $old['author'];
