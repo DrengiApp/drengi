@@ -121,11 +121,15 @@ final class TelegramDialogTest extends TestCase
         $this->tap($menu,'Валюта:');
         $this->tap($menu,'GEL');
         $first = $this->send(['voice'=>['file_id'=>'demo']]);
+        self::assertStringContainsString('Распознано · «20 замороженное»',$this->messages[$first]['text']);
+        self::assertStringNotContainsString('замороженное',json_encode($this->chat->dialog(),JSON_UNESCAPED_UNICODE));
         self::assertStringContainsString('20 лари',$this->messages[$first]['text']);
         $apply = $this->key($first,'Применить');
         $second = $this->send('не, это евро с карты');
         self::assertNotSame($first,$second);
         self::assertSame([],$this->messages[$first]['reply_markup']['inline_keyboard']);
+        self::assertStringContainsString('Распознано · «20 замороженное»',$this->messages[$first]['text']);
+        self::assertStringNotContainsString('Распознано',$this->messages[$second]['text']);
         self::assertStringContainsString('Основная карта',$this->messages[$second]['text']);
         self::assertStringContainsString('Мороженое',$this->messages[$second]['text']);
         $third = $this->send('всё-таки наличными',$second);

@@ -21,6 +21,11 @@ final class TelegramScreen
         return mb_strlen($text)>$limit ? '…'.mb_substr($text,1-$limit) : $text;
     }
 
+    public static function heard(string $text): string
+    {
+        return 'Распознано · «'.self::clean($text,300).'»';
+    }
+
     public static function render(array &$state, string $text, array $rows): array
     {
         $state['keys'] = $keyboard = [];

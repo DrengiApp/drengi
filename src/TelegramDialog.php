@@ -299,7 +299,7 @@ final class TelegramDialog
                     if ($field==='note') return compact('stamp','text');
                     if ($field) $text = 'Измени только поле '.$field.' на следующее значение. '.$text;
                     $patch = TelegramIntent::suggest($client,$text,$choices,$draft,$now);
-                    return compact('stamp','patch');
+                    return compact('stamp','patch')+['heard'=>isset($event['voice']) ? $text : null];
                 } catch (Problem $e) {
                     return ['stamp'=>$stamp,'error'=>$e->getMessage()];
                 }
@@ -313,6 +313,8 @@ final class TelegramDialog
             return $this->input($value);
         }
         $next = $this->form->revise($d,$result['patch']);
-        return $this->editor($next,true,isset($d['op']) ? 'Предлагаю исправить запись' : 'Проверь, правильно ли я понял');
+        $lead = isset($d['op']) ? 'Предлагаю исправить запись' : 'Проверь, правильно ли я понял';
+        if (isset($result['heard'])) $lead .= "\n".TelegramScreen::heard($result['heard']);
+        return $this->editor($next,true,$lead);
     }
 }
