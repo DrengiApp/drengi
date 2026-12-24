@@ -177,10 +177,13 @@ final class TableExportTest extends TestCase
         foreach ([['01-31','food','-1000'],['03-01','milk','-625'],['03-10','wage','5000']] as $i=>[$day,$ref,$minor]) {
             $edit->run('save',['request'=>'11223344-aaaa-bbbb-cccc-aabbccddeef'.$i,'lines'=>[[
                 'when'=>'2020-'.$day.' 16:00:00','account'=>'bank','asset'=>'eur','kind'=>$minor<0?'expense':'income',
-                'ref'=>$ref,'minor'=>$minor,
+                'ref'=>$ref,'minor'=>$minor,'tags'=>$ref==='milk'?['t1','t2']:[],
             ]]]);
         }
         $q=['view'=>'report','from'=>'2020-01-20','to'=>'2020-03-12','target'=>'eur','step'=>'month'];
+        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t1','t2']");
+        self::assertSame(10.0,(float)$this->table($q+['layout'=>'visual','exceptions'=>'exclude'])[0]['Итого']);
+        self::assertSame(6.25,(float)$this->table($q+['layout'=>'visual','exceptions'=>'only'])[0]['Итого']);
         foreach (['csv','xlsx','ods'] as $format) {
             $query=compact('format')+$q;
             $visual=$this->table($query+['layout'=>'visual']);

@@ -262,6 +262,36 @@ final class LedgerTest extends TestCase
         self::assertNull($default());
     }
 
+    public function testReportExceptionsFollowIndividualLinesAndBulkSelection(): void
+    {
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $q=$day+['target'=>'eur','tree'=>true,'exceptions'=>'exclude'];
+        $receipt=$this->write(['lines'=>[
+            ['tags'=>[]]+$this->line('bank','-120'),
+            ['tags'=>['t1','t2']]+$this->line('bank','-5000'),
+        ]]);
+        $this->write(['lines'=>[['tags'=>['t2']]+$this->line('bank','4500','eur','income','wage')]]);
+        $before=$this->read->summary($day);
+        $balances=Reports::balances($this->db,$day['to'],'Europe/Berlin');
+        self::assertArrayNotHasKey('excluded',$this->read->report($q));
+        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t1','t2']");
+        $report=$this->read->report($q);
+        self::assertSame('-5000',$report['excluded']['expense']);
+        self::assertSame('4500',$report['excluded']['income']);
+        self::assertSame(['-120'],array_column($report['groups'],'minor'));
+        self::assertSame(['-120'],array_column($report['tree'],'minor'));
+        self::assertSame([true,false],array_column($this->read->journal($q)['ops'][0],'matched'));
+        self::assertSame('5120',array_column($this->read->journal($day)['totals'],'outgoing','kind')['expense']);
+        self::assertSame('5120',$this->read->statement($day+['account'=>'bank'])['totals'][0]['outgoing']);
+        self::assertSame($before,$this->read->summary($day));
+        self::assertEqualsCanonicalizing($balances,Reports::balances($this->db,$day['to'],'Europe/Berlin'));
+        $only=$this->read->report(['exceptions'=>'only']+$q);
+        self::assertSame('-5000',array_column($only['groups'],'minor','kind')['expense']);
+        self::assertArrayNotHasKey('excluded',$only);
+        $this->batch(['filter'=>$day+['exceptions'=>'exclude'],'field'=>'comment','value'=>'Обычное']);
+        self::assertSame(['Обычное',''],array_column($this->read->lines($receipt['op']),'note'));
+    }
+
     public function testMissingPriceForFeeOnNeutralTransfer(): void
     {
         $this->write(['lines'=>[$this->line('bank','-800','gel','transfer',null),
@@ -269,6 +299,14 @@ final class LedgerTest extends TestCase
         $missing=$this->read->report(['from'=>'2020-02-29','to'=>'2020-02-29'])['missing'];
         self::assertSame('gel',$missing[0]['asset']);
         self::assertSame(1,$missing[0]['n']);
+        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t1']");
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $report=$this->read->report($day+['exceptions'=>'exclude']);
+        self::assertSame(['expense'=>null],$report['excluded']);
+        self::assertSame([],$report['missing']);
+        self::assertSame([],$report['groups']);
+        $lines=$this->read->journal($day+['exceptions'=>'exclude'])['ops'][0];
+        self::assertSame([true,true,false],array_column($lines,'matched'));
     }
 
     public function testOpeningBalancesAreAtomicAndSeparateFromIncome(): void

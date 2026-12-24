@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
+import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import BookId from './BookId.vue'
@@ -27,6 +27,8 @@ const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
 const name=ref(''),bookId=ref(''),category=ref('')
+const tags=computed(()=>list('tag')),exceptionTags=ref<string[]>([])
+let previousExceptionTags:string[]=[]
 let previous='',previousId='',previousFee:string|null=null,request=requestKey()
 function back(){
   last.value=screen.value
@@ -46,6 +48,8 @@ function properties(){
   previousId=bookId.value=viewer.bookId
   previousFee=book.fee_category
   category.value=previousFee||''
+  previousExceptionTags=book.exception_tags
+  exceptionTags.value=previousExceptionTags.slice()
   request=requestKey()
   screen.value='properties'
 }
@@ -54,10 +58,13 @@ async function save(){
   error.value='';busy.value=true
   try{
     const feeCategory=category.value||null
+    const selected=new Set(exceptionTags.value)
+    const tagsChanged=selected.size!==previousExceptionTags.length||previousExceptionTags.some(id=>!selected.has(id))
     await api('renameBook',request({name:name.value,previous,bookId:bookId.value,previousId,
-      ...(feeCategory===previousFee?{}:{feeCategory,previousFee})}))
+      ...(feeCategory===previousFee?{}:{feeCategory,previousFee}),
+      ...(tagsChanged?{exceptionTags:exceptionTags.value,previousExceptionTags}:{})}))
     await bootstrap()
-    if(feeCategory!==previousFee)changes.value++
+    if(feeCategory!==previousFee||tagsChanged)changes.value++
     back()
     toast('Настройки бюджета сохранены')
   }catch(e){error.value=(e as Error).message}
@@ -177,6 +184,20 @@ async function save(){
         <Picker v-model="category" :options="list('category')" label="Категория комиссии по умолчанию"
           empty="Не выбрана" :disabled="busy"/>
         <small v-if="category && archivedBy.has(category)" class="warn">Категория в архиве. Выбери другую.</small>
+      </div>
+      <div class="field">
+        <span>Теги исключительных операций</span>
+        <div v-if="exceptionTags.length" class="flex wrap">
+          <button v-for="id in exceptionTags" :key="id" class="chip" type="button" :disabled="busy"
+            :aria-label="'Снять тег «'+path(id)+'»'" @click="exceptionTags=exceptionTags.filter(t=>t!==id)">
+            {{path(id)}}{{archivedBy.has(id)?' · архив':''}} <Icon name="close" :size="13"/>
+          </button>
+          <button v-if="exceptionTags.length>1" type="button" class="link muted" :disabled="busy" @click="exceptionTags=[]">Снять все</button>
+        </div>
+        <Picker v-if="tags.length" v-model:selection="exceptionTags" :options="tags" :disabled="busy"
+          label="Теги исключительных операций" placeholder="Выбрать тег" glyph="tag"/>
+        <small v-else>Сначала добавь тег в разделе «Справочники».</small>
+        <small>Сводка за месяц и отчёты по умолчанию исключают доходы и расходы с любым из выбранных тегов.</small>
       </div>
       <Notice :error="error"/>
       <button type="submit" class="primary" :disabled="busy">Сохранить</button>

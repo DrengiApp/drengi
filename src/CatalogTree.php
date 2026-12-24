@@ -7,6 +7,16 @@ use Doctrine\DBAL\Connection;
 
 final class CatalogTree
 {
+    // Archive previews use the staged objects table. Keep the names as they were at the time of the edit.
+    public static function exceptionTags(Connection $db, mixed $ids): array
+    {
+        $tags=$ids ? $db->fetchAllKeyValue("SELECT id,name FROM objects WHERE kind='tag'") : [];
+        Problem::check(is_array($ids) && array_is_list($ids)
+            && array_all($ids,static fn($id)=>is_string($id) && isset($tags[$id]))
+            && count(array_unique($ids))===count($ids), 'Проверь теги исключительных операций.');
+        return ['ids'=>$ids,'name'=>$ids ? implode(', ',array_map(static fn($id)=>$tags[$id],$ids)) : 'Не выбраны'];
+    }
+
     public static function deleteItem(Connection $db, string $kind, string $id): void
     {
         $count = $kind==='asset' ? $db->executeStatement('DELETE FROM assets WHERE id=?',[$id])
@@ -37,6 +47,8 @@ final class CatalogTree
             $blocked = match (true) {
                 (bool)$db->fetchOne('SELECT 1 FROM objects WHERE parent=?',[$id]) => 'Есть вложенные элементы.',
                 (bool)$db->fetchOne('SELECT 1 FROM books WHERE fee_category=?',[$id]) => 'Это категория комиссии бюджета.',
+                $kind==='tag' && $db->fetchOne('SELECT 1 FROM books WHERE ?=ANY(exception_tags)',[$id]) =>
+                    'Сначала убери тег из исключительных операций в свойствах бюджета.',
                 default => null,
             };
         }

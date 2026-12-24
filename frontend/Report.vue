@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,toRef,watch} from 'vue'
-import {addDays,closePeriod,displayAsset,formatDay,hidden,iso,label,path,period,prefs,unitOptions,units,zone,type Go,type Filters as Query} from './model'
-import {useFilters} from './useFilters'
+import {addDays,closePeriod,displayAsset,exceptionTags,formatDay,hidden,iso,label,path,period,prefs,unitOptions,units,zone,type Go,type Filters as Query} from './model'
+import {exceptionLabels,useFilters} from './useFilters'
 import {useData} from './useData'
 import {share,ratio} from './money'
 import RateMode from './RateMode.vue'
@@ -10,6 +10,7 @@ import BulkActions from './BulkActions.vue'
 import TableExport from './TableExport.vue'
 import Picker from './Picker.vue'
 import Money from './Money.vue'
+import ExcludedAmount from './ExcludedAmount.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 const p=defineProps<{go:Go;initial?:Partial<Query>}>()
@@ -19,6 +20,9 @@ watch(currentRates,v=>prefs.reportCurrent=v)
 const choice=ref(target||'')
 const f=ref<Query>({...period(),...initial})
 const filters=useFilters(f)
+const include=ref(false)
+const canExclude=computed(()=>exceptionTags.value.length>0&&!f.value.exceptions&&!exceptionTags.value.includes(f.value.tag||''))
+const exceptions=computed<Query['exceptions']>(()=>canExclude.value&&!include.value?'exclude':f.value.exceptions)
 const currency=computed(()=>displayAsset(choice.value||prefs.reportUnit))
 function selectCurrency(id:string){choice.value='';prefs.reportUnit=id}
 const step=computed(()=>{
@@ -26,9 +30,12 @@ const step=computed(()=>{
   return span>1096?'year':span>=42?'month':'day'
 })
 const query=computed(()=>filters.value.value?{
-  ...filters.value.value,step:step.value,tree:true,target:currency.value,mode:currentRates.value?'current':'historical'
+  ...filters.value.value,exceptions:exceptions.value,step:step.value,tree:true,target:currency.value,mode:currentRates.value?'current':'historical'
 } as const:null)
 const {data,loading,error}=useData('report',()=>query.value,95)
+const excluded=computed(()=>data.value?.excluded)
+// Don't add a visible filter to the journal when the report left nothing out.
+const selection=computed(()=>data.value&&!excluded.value?f.value.exceptions:exceptions.value)
 const mode=ref<'expense'|'income'>('expense')
 const byAccount=toRef(prefs,'reportByAccount')
 const selected=ref('')
@@ -108,14 +115,22 @@ const current=computed(()=>breakdown.value.bars.find(b=>b.k===selected.value)||
   breakdown.value.bars.findLast(b=>b.expense||b.income))
 const stepTitle=computed(()=>({day:'По дням',month:'По месяцам',year:'По годам'})[step.value])
 const total=computed(()=>breakdown.value.totals)
+const fullDifference=computed(()=>{
+  const amounts=excluded.value
+  if(!amounts||amounts.income===null||amounts.expense===null||data.value?.missing.length)return null
+  return total.value.income-total.value.expense+BigInt(amounts.income||0)+BigInt(amounts.expense||0)
+})
 const limit=ref(10)
 watch([mode,byAccount,f],()=>{limit.value=10;expanded.value.clear()},{deep:true})
-function journal(q:Partial<Query>={}){p.go('journal',{...f.value,...q,target:currency.value,mode:currentRates.value?'current':'historical'})}
+function open(page:'journal'|'report',q:Partial<Query>){
+  p.go(page,{...f.value,exceptions:selection.value,...q,target:currency.value,mode:currentRates.value?'current':'historical'})
+}
+function journal(q:Partial<Query>={}){open('journal',q)}
 function openItem(id:string,direct=false){
   if(byAccount.value)journal({account:id,kind:mode.value})
   else journal({ref:id,kind:mode.value,exactRef:direct})
 }
-function reset(){f.value=period()}
+function reset(){include.value=false;f.value=period()}
 </script>
 <template>
   <section class="workspace" :aria-busy="loading">
@@ -125,13 +140,15 @@ function reset(){f.value=period()}
         <template #actions>
           <button class="link muted" @click="reset">Сбросить</button>
           <button class="link" @click="journal()">В журнал<Icon name="next" :size="15"/></button>
-          <TableExport view="report" :query="query&&{...query,byAccount}" :data="data" :loading="loading" :error="filters.error||error"/>
-          <BulkActions :filter="filters.value" :disabled="loading||(!data?.groups.length&&!data?.missing.length)"/>
+          <TableExport view="report" :query="query&&{...query,exceptions:selection,byAccount}" :data="data" :loading="loading" :error="filters.error||error"/>
+          <BulkActions :filter="filters.value&&{...filters.value,exceptions:selection}" :disabled="loading||(!data?.groups.length&&!data?.missing.length)"/>
         </template>
         <Picker :model-value="currency" @pick="selectCurrency" :options="unitOptions" label="Валюта отчёта" small/>
         <RateMode v-model="currentRates"/>
+        <label v-if="canExclude&&(excluded||include)" class="inline"><input type="checkbox" v-model="include">Учитывать исключительные операции</label>
       </Filters>
-      <Notice :error="filters.error||error" :empty="!data?.groups.length&&!data?.missing.length" :loading="loading"/>
+      <button v-if="f.exceptions" class="chip" @click="delete f.exceptions">{{exceptionLabels[f.exceptions]}}<Icon name="close" :size="13"/></button>
+      <Notice :error="filters.error||error" :empty="!data?.groups.length&&!data?.missing.length&&!excluded" :loading="loading"/>
       <details v-if="data?.missing.length" class="missing">
         <summary>Неполный итог · нет курса {{data.missing.map(r=>units[r.asset].code).join(', ')}}</summary>
         <div v-for="m of data.missing" :key="m.asset" class="between wrap">
@@ -141,15 +158,21 @@ function reset(){f.value=period()}
       </details>
 
     </div>
-    <template v-if="data?.groups.length">
+    <template v-if="data?.groups.length||excluded">
       <div class="stats">
-        <button class="panel" v-for="(name,k) of {expense:'Расходы',income:'Доходы'}" :key="k" @click="journal({kind:k})">
-          <span class="inline"><Icon :name="k" :class="k==='expense'?'negative':'positive'"/>{{name}}</span>
-          <Money :asset="currency" :n="total[k]"/>
-        </button>
+        <div class="panel" v-for="(name,k) of {expense:'Расходы',income:'Доходы'}" :key="k">
+          <button class="stat-main" @click="journal({kind:k})">
+            <span class="inline"><Icon :name="k" :class="k==='expense'?'negative':'positive'"/>{{name}}</span>
+            <Money :asset="currency" :n="total[k]"/>
+          </button>
+          <ExcludedAmount :asset="currency" :n="excluded?.[k]" @click="open('report',{exceptions:'only'})"/>
+        </div>
         <div class="panel">
           <span class="inline"><Icon name="graph" class="accent"/>Разница</span>
           <Money :class="total.income<total.expense?'negative':'positive'" :asset="currency" :n="total.income-total.expense" signed/>
+          <small v-if="excluded">С учётом всех <Money v-if="fullDifference!==null" :asset="currency" :n="fullDifference" signed/>
+            <span v-else class="incomplete">· нет курса</span>
+          </small>
         </div>
       </div>
       <section class="panel chart" v-if="current">

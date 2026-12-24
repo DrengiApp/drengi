@@ -124,6 +124,9 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .month-name .icon {color:var(--muted)}
 .month-teaser .iconbtn {width:29px;height:29px;min-height:29px}
 .month-info {display:grid;gap:4px;width:100%;margin-top:11px}
+.month-main {display:grid;gap:4px;min-width:0}
+.excluded-amount {font-size:.837rem;color:var(--muted);min-height:26px;text-decoration:underline dotted;text-underline-offset:4px}
+.excluded-amount:hover {color:var(--mint-text)}
 .month-info .between {gap:3px}
 .incomplete {color:var(--gold)}
 .month-teaser .featured {font-size:clamp(1.17rem,1.44vw,1.5rem);letter-spacing:-.028em}
@@ -530,8 +533,10 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .report-head :is(.period,.filters):last-child {margin-bottom:0}
 .stats {display:grid;gap:var(--gap);grid-template-columns:repeat(3,minmax(0,1fr))}
 .stats>.panel {display:flex;flex-direction:column;align-items:start;gap:10px;overflow:auto}
+.stat-main {display:flex;flex-direction:inherit;align-items:inherit;justify-content:inherit;gap:inherit;width:100%}
 .stats .inline {font-size:.94rem;color:var(--muted);font-weight:500}
 .stats .money {font-weight:610;font-size:clamp(1.13rem,1.9vw,1.9rem);letter-spacing:-.025em}
+.stats :is(small,.excluded-amount) .money {font-size:inherit;font-weight:550;letter-spacing:normal}
 .net-change {margin-bottom:8px;color:var(--ink);font-size:.97rem}
 .legend,.legend-foot {color:var(--muted);font-size:.86rem}
 .legend span,.readout .link:not(:last-child) {display:flex;align-items:center;gap:7px}
@@ -578,7 +583,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .balance-row:hover,.group-row:hover,.stmt-row:not(.headings):hover,.rank-row:hover {background:var(--layer)}
   .link:not(:disabled,:has(>input:disabled)):hover,.more-link:enabled:hover,.date-button:hover {text-decoration:underline;text-underline-offset:3px}
   .primary:not(:disabled):hover {filter:brightness(1.08)}
-  .month-teaser:hover,.picker:not(:disabled):hover,.stats button:hover {border-color:var(--muted)}
+  .month-teaser:hover,.picker:not(:disabled):hover,.stats>.panel:has(button:hover) {border-color:var(--muted)}
 }
 @media (max-width:1190px) {
   :root {font-size:14px;--gap:14px}
@@ -726,7 +731,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .summary-table :is(td,th) {padding:8px}
   .stats {grid-template-columns:repeat(2,minmax(0,1fr))}
   .stats>.panel {padding:12px;gap:6px}
-  .stats>.panel:last-child {grid-column:span 2;flex-direction:row;justify-content:space-between;align-items:center}
+  .stats>.panel:last-child {grid-column:span 2;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap}
+  .stats>.panel:last-child small {flex-basis:100%;text-align:right}
   .stats .money {font-size:1.19rem}
   .plot {height:142px;gap:0}
   .bars {gap:0}
@@ -770,7 +776,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .date-numeric {display:block}
 }
 @media (max-width:390px) {
-  .stats>.panel {grid-column:span 2;flex-direction:row;justify-content:space-between;align-items:center}
+  .stats>.panel {grid-column:span 2;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap}
+  .stats .excluded-amount {margin-left:auto}
   .stats .money {text-align:right}
   .brand {gap:5px;font-size:1.25rem}
   .brand img {width:27px;height:27px}

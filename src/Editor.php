@@ -69,17 +69,22 @@ final class Editor
             $result = null;
         } elseif ($objectSettings) {
             [$op,$before,$result] = CatalogTree::edit($this->db,$data,self::text($data['name']??'',64));
+        } elseif ($action === 'settings' && array_key_exists('exceptionTags',$data)) {
+            $op = 'book-exception-tags';
+            $current = json_decode($this->db->fetchOne('SELECT array_to_json(exception_tags) FROM books'));
+            Problem::check(($data['previousExceptionTags']??null)===$current, 'Теги исключительных операций уже изменены. Обнови страницу.',409);
+            $before = CatalogTree::exceptionTags($this->db,$current);
+            $result = CatalogTree::exceptionTags($this->db,$data['exceptionTags']);
+            Problem::check($before!==$result, 'Теги исключительных операций не изменились.');
+            if (array_key_exists('feeCategory',$data)) {
+                [$old,$new]=$this->feeCategory($data);
+                $this->record('book-fee-category','settings',$old,$new,'',null,'');
+            }
+            $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb)))
+                WHERE book=current_setting('drengi.book')",[json_encode($result['ids'],JSON_THROW_ON_ERROR)]);
         } elseif ($action === 'settings' && array_key_exists('feeCategory',$data)) {
             $op = 'book-fee-category';
-            $current = $this->db->fetchOne('SELECT fee_category FROM books');
-            Problem::check(($data['previous']??null)===$current, 'Категория комиссии уже изменена. Обнови страницу.',409);
-            $next = $data['feeCategory'];
-            $categories = $this->db->fetchAllKeyValue("SELECT id,name FROM objects WHERE kind='category'");
-            Problem::check($next===null || (is_string($next) && isset($categories[$next])), 'Выбери категорию расхода.');
-            Problem::check($next!==$current, 'Категория комиссии не изменилась.');
-            $before = ['id'=>$current,'name'=>$current===null?'Не выбрана':$categories[$current]];
-            $result = ['id'=>$next,'name'=>$next===null?'Не выбрана':$categories[$next]];
-            $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')",[$next]);
+            [$before,$result] = $this->feeCategory($data);
         } elseif ($action === 'settings') {
             [$op,$before,$result] = $this->settings($data,$reason);
         } elseif ($action === 'move') {
@@ -304,6 +309,20 @@ final class Editor
             Problem::check(is_string($preferred) && isset($assets[$preferred]) && (!$allowed || in_array($preferred,$allowed,true)
                 || in_array($assets[$preferred]?'crypto':'fiat',$allowed,true)), 'Валюта по умолчанию должна быть разрешена.');
         }
+    }
+
+    private function feeCategory(array $data): array
+    {
+        $current = $this->db->fetchOne('SELECT fee_category FROM books');
+        Problem::check(($data['previous']??null)===$current, 'Категория комиссии уже изменена. Обнови страницу.',409);
+        $next = $data['feeCategory'];
+        $categories = $this->db->fetchAllKeyValue("SELECT id,name FROM objects WHERE kind='category'");
+        Problem::check($next===null || (is_string($next) && isset($categories[$next])), 'Выбери категорию расхода.');
+        Problem::check($next!==$current, 'Категория комиссии не изменилась.');
+        $before = ['id'=>$current,'name'=>$current===null?'Не выбрана':$categories[$current]];
+        $result = ['id'=>$next,'name'=>$next===null?'Не выбрана':$categories[$next]];
+        $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')",[$next]);
+        return [$before,$result];
     }
 
     private function settings(array $data, string $reason): array

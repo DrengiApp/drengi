@@ -29,7 +29,7 @@ const kind=computed<ObjKind|'asset'>(()=>p.item?('kind' in p.item?p.item.kind:'a
 const duplicate=computed(()=>{
   const f=filter.value
   if(!f||field.value!=='asset'||!f.asset||f.from!=='1900-01-01'||f.to<today.value||
-    f.min||f.max||f.ref||f.account||f.tag||f.kind||f.author||f.text?.trim())return
+    f.min||f.max||f.ref||f.account||f.tag||f.exceptions||f.kind||f.author||f.text?.trim())return
   const a=units.value[f.asset]
   return a&&!a.main?a:undefined
 })

@@ -26,6 +26,10 @@ final readonly class CatalogMerge
         Problem::check($id!==$target,'Выбери два разных элемента.');
         if ($from['kind']==='asset') return $this->currencies($from,$to,$apply);
         $db=$this->db;
+        if ($from['kind']==='tag') {
+            Problem::check(!$db->fetchOne('SELECT 1 FROM books WHERE ?=ANY(exception_tags) OR ?=ANY(exception_tags)',[$id,$target]),
+                'Перед объединением убери выбранные теги из исключительных операций в свойствах бюджета.');
+        }
         Problem::check($from['debt']===$to['debt'] && ($from['kind']!=='folder'||$from['excluded']===$to['excluded']),
             'Выбери элемент того же раздела.');
         Problem::check(!$db->fetchOne('WITH RECURSIVE branch AS (

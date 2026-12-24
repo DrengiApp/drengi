@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 final readonly class Reports
 {
     private const PAGE = 60;
+    private const EXCEPTIONAL = "(kind IN ('expense','income') AND tags && (SELECT exception_tags FROM books))";
 
     public const HAS_RATES = <<<'SQL'
         EXISTS(SELECT 1 FROM manual_rates WHERE asset=assets.id)
@@ -98,8 +99,10 @@ final readonly class Reports
     public function catalog(): array
     {
         $db = $this->db;
-        $book = $db->fetchAssociative('SELECT *, EXISTS(SELECT FROM book_copies) AS can_undo FROM books');
+        $book = $db->fetchAssociative('SELECT *, array_to_json(exception_tags) AS exception_tags,
+            EXISTS(SELECT FROM book_copies) AS can_undo FROM books');
         Problem::check((bool)$book, 'Личный архив ещё не загружен.', 409);
+        $book['exception_tags'] = json_decode($book['exception_tags']);
         unset($book['archive_id']);
         $objects = $db->fetchAllAssociative('SELECT id,kind,name,parent,position,hidden,debt,excluded,icon,
             preferred,array_to_json(allowed) AS allowed,through,assigned_to FROM objects ORDER BY position,id');
@@ -216,6 +219,10 @@ final readonly class Reports
         if (($q['tag']??'')!=='') {
             $parts[] = ':tag = ANY(tags)';
             $p['tag'] = $q['tag'];
+        }
+        if (isset($q['exceptions'])) {
+            Problem::check(in_array($q['exceptions'],['exclude','only'],true),'Проверь фильтр исключительных операций.');
+            $parts[] = ($q['exceptions']==='exclude'?'NOT ':'').self::EXCEPTIONAL;
         }
         $text = trim($q['text']??'');
         if ($text !== '') {
@@ -511,11 +518,14 @@ final readonly class Reports
     }
 
     // Export and screen share the same grouping, conversion and treatment of neutral transfers.
-    public function reportRows(array $q): iterable
+    public function reportRows(array $q, bool $separate=false): iterable
     {
+        // The screen also needs excluded amounts, valued once with the same rates as the visible rows.
+        if ($separate) unset($q['exceptions']);
         [$where,$p] = $this->filter($q);
         $step = ['day'=>10, 'month'=>7, 'year'=>4][$q['step']??'month']??7;
-        return Rates::reportRows($this->db,$where,$p,$this->zone,$step,$q['target'],$q['mode']??'historical');
+        return Rates::reportRows($this->db,$where,$p,$this->zone,$step,$q['target'],$q['mode']??'historical',
+            $separate ? self::EXCEPTIONAL : 'false');
     }
 
     public function report(array $q): array
@@ -524,9 +534,16 @@ final readonly class Reports
         $asset=$q['asset']??'';
         $q['target']??=$asset!=='' ? $asset : $this->db->fetchOne('SELECT id FROM assets WHERE main');
         $mode=$q['mode']??'historical';
-        $groups=$missing=[];
+        $groups=$missing=$excluded=[];
         $trade=false;
-        foreach ($this->reportRows($q) as $row) {
+        foreach ($this->reportRows($q,($q['exceptions']??null)==='exclude') as $row) {
+            if ($row['exceptional']) {
+                $kind=$row['kind'];
+                $excluded+=[$kind=>'0'];
+                $excluded[$kind]=$row['missing']!==null || $excluded[$kind]===null ? null : bcadd($excluded[$kind],$row['minor'],0);
+                continue;
+            }
+            unset($row['exceptional']);
             if ($row['missing']!==null) {
                 $id=$row['missing'];
                 $m=$missing[$id]??$row;
@@ -539,6 +556,7 @@ final readonly class Reports
             $groups[]=$row;
         }
         $result=['groups'=>$groups,'missing'=>array_values($missing),'trade'=>$trade,'target'=>$q['target'],'mode'=>$mode];
+        if ($excluded) $result['excluded']=$excluded;
         if (!empty($q['tree'])) $result['tree']=$this->tree($result['groups'],$q['ref']??'');
         return $result;
     }

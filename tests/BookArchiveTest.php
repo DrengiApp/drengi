@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{ApiKeys, ApiV1, BookArchive, BookData, Budgets, Database, Editor, Problem, SnapshotFixture};
+use Drengi\{ApiKeys, ApiV1, BookArchive, BookData, Budgets, BulkEdit, CatalogTree, Database, Editor, Problem, Reports, SnapshotFixture};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
@@ -54,7 +54,7 @@ final class BookArchiveTest extends TestCase
             $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table ORDER BY $order");
         }
         $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
-        $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,imported_through,controls,movements FROM books');
+        $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,exception_tags,imported_through,controls,movements FROM books');
         return $result;
     }
 
@@ -147,7 +147,7 @@ final class BookArchiveTest extends TestCase
         $db = $this->db;
         $db->executeStatement("UPDATE book_members SET timezone='device'");
         $db->executeStatement("UPDATE objects SET through='2020-01-01T12:03:04Z' WHERE id='cash'");
-        $db->executeStatement("UPDATE books SET fee_category='fee'");
+        $db->executeStatement("UPDATE books SET fee_category='fee',exception_tags=ARRAY['t2','t1']");
         $db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub','2024-10-01',0.011123456789012345)");
         $db->executeStatement("INSERT INTO rate_rules VALUES ('personal','rub','2024-10-01','peg','eur',0.012345678901234567)");
         (new Editor($db,'Europe/Berlin'))->run('save',['request'=>'dca9e3eb-554e-4c97-8075-e52b6685a217','lines'=>[
@@ -168,6 +168,7 @@ final class BookArchiveTest extends TestCase
         self::assertTrue($this->load($review['confirm'])['applied']);
         self::assertNotSame($generation,$db->fetchOne('SELECT generation FROM books'));
         self::assertSame(4,$db->fetchOne('SELECT controls FROM books'));
+        self::assertSame('{}',$db->fetchOne('SELECT exception_tags FROM books'));
         self::assertSame('srcu7',$db->fetchOne("SELECT author FROM entries WHERE op='p102'"));
         self::assertSame('{t8}',$db->fetchOne("SELECT tags FROM entries WHERE op='p102'"));
         self::assertSame(6875,(int)$db->fetchOne("SELECT sum(minor) FROM entries WHERE account='10'"));
@@ -231,7 +232,9 @@ final class BookArchiveTest extends TestCase
         }
         $zip->addFromString('manifest.json',json_encode($meta));
         $zip->close();
+        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t1']");
         $this->load($this->load()['confirm']);
+        self::assertSame('{}',$this->db->fetchOne('SELECT exception_tags FROM books'));
         self::assertSame('Asia/Tokyo',$this->db->fetchOne('SELECT timezone FROM book_members'));
         $files=$this->contents($this->archive->export());
         self::assertStringContainsString('"through":"2024-03-31T20:59:59Z"',$files['objects.jsonl']);
@@ -417,6 +420,77 @@ final class BookArchiveTest extends TestCase
         $this->expectException(Problem::class);
         $this->expectExceptionCode(409);
         $this->load($preview['confirm']);
+    }
+
+    public function testBookSettingsAreReplayedTogetherAndArchived(): void
+    {
+        $editor=new Editor($this->db,'UTC');
+        $read=new Reports($this->db,'UTC');
+        $save=fn($tags,$previous=[])=>$editor->run('settings',['exceptionTags'=>$tags,'previousExceptionTags'=>$previous,
+            'request'=>$this->db->fetchOne('SELECT gen_random_uuid()')]);
+        self::assertSame([],$read->catalog()['book']['exception_tags']);
+        foreach (['t1',['food'],['t1','t1'],['missing'],[null]] as $invalid) {
+            try {
+                $save($invalid);
+                self::fail('Некорректный выбор тегов принят.');
+            } catch (Problem $e) {
+                self::assertSame(422,$e->getCode());
+            }
+        }
+        $tags=['t2','t1'];
+        $q=['request'=>'cb2c9c44-3275-4efe-aab2-a5c997858238','feeCategory'=>'fee','previous'=>null,
+            'exceptionTags'=>$tags,'previousExceptionTags'=>[]];
+        $editor->run('settings',$q);
+        self::assertTrue($editor->run('settings',$q)['replayed']);
+        self::assertSame(2,$read->history([])['changeCount']);
+        try {
+            $save([]);
+            self::fail('Устаревший выбор тегов принят.');
+        } catch (Problem $e) {
+            self::assertSame(409,$e->getCode());
+        }
+        file_put_contents($this->path,$this->archive->export());
+        $save([],$tags);
+        $this->load($this->load()['confirm']);
+        $book=$read->catalog()['book'];
+        self::assertSame($tags,$book['exception_tags']);
+        self::assertSame('fee',$book['fee_category']);
+        $history=$read->history(['op'=>'book-exception-tags'])['changes'][0];
+        self::assertSame([],$history['prior']->ids);
+        self::assertSame('Зимняя поездка, Поездка',$history['result']->name);
+    }
+
+    public function testExceptionTagCannotDisappearOrAbsorbAnotherTag(): void
+    {
+        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t2']");
+        $this->db->executeStatement("UPDATE objects SET parent=NULL,hidden=true WHERE id='t2'");
+        $tag=['kind'=>'tag','id'=>'t2'];
+        self::assertNotNull(CatalogTree::removal($this->db,$tag)['blocked']);
+        $bulk=new BulkEdit($this->db,'UTC');
+        foreach ([['t1','t2'],['t2','t1']] as [$merge,$value]) {
+            try {
+                $bulk->preview(['field'=>'tag','merge'=>$merge,'value'=>$value]);
+                self::fail('Разрешено объединение с тегом исключительных операций.');
+            } catch (Problem $e) {
+                self::assertStringContainsString('исключительных операций',$e->getMessage());
+            }
+        }
+        $this->db->executeStatement("UPDATE books SET exception_tags='{}'");
+        self::assertNull(CatalogTree::removal($this->db,$tag)['blocked']);
+    }
+
+    public function testExceptionTagsMustBelongToImportedCatalog(): void
+    {
+        $files=$this->contents($this->archive->export());
+        $meta=json_decode($files['manifest.json'],true);
+        $meta['settings']['exception_tags']=['t1','food'];
+        $zip=new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $zip->addFromString('manifest.json',json_encode($meta));
+        $zip->close();
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('теги исключительных операций');
+        $this->load();
     }
 
     public function testArchiveIgnoresRetiredFeeAccount(): void

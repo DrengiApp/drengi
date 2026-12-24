@@ -4,7 +4,7 @@ import {today,day,entryKind,formatDay,kinds,pages,period,mainAsset,prefs,unitOpt
 import Picker from './Picker.vue'
 import RateMode from './RateMode.vue'
 import {useData} from './useData'
-import {hasFilters,useFilters} from './useFilters'
+import {exceptionLabels,hasFilters,useFilters} from './useFilters'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
 import Pager from './Pager.vue'
@@ -84,6 +84,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
       <RateMode v-if="filter.target" v-model="current"/>
     </Filters>
     <button v-if="filter.exactRef" @click="filter.exactRef=false" class="chip">Только сама статья<Icon name="close" :size="13"/></button>
+    <button v-if="filter.exceptions" @click="delete filter.exceptions" class="chip">{{exceptionLabels[filter.exceptions]}}<Icon name="close" :size="13"/></button>
     <button v-if="filtered" @click="reset" class="chip">Сбросить фильтры<Icon name="close" :size="13"/></button>
     <Notice :loading="loading" :empty="!previous && !data?.total" :error="clean.error||error"/>
     <template v-if="!clean.error && data">

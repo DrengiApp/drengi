@@ -331,8 +331,10 @@ class BookData
             $db->executeStatement("INSERT INTO public.$table(book,$cols)
                 SELECT current_setting('drengi.book'),$cols FROM pg_temp.$table$order");
         }
-        $db->executeStatement("UPDATE public.books SET imported_through=?,movements=?,controls=?,fee_category=?",
-            [$settings['imported_through'],$settings['movements'],$settings['controls'],$settings['fee_category']]);
+        $db->executeStatement("UPDATE public.books SET imported_through=?,movements=?,controls=?,fee_category=?,
+            exception_tags=ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb)))",
+            [$settings['imported_through'],$settings['movements'],$settings['controls'],$settings['fee_category'],
+                json_encode($settings['exception_tags']??[],JSON_THROW_ON_ERROR)]);
         $db->executeStatement('SET CONSTRAINTS ALL IMMEDIATE');
     }
 }

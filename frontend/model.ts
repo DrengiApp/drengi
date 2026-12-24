@@ -35,8 +35,9 @@ export type Totals = {asset:string;incoming:string;outgoing:string}
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string}
 export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
-export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string}
-export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical'}
+export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string
+  excluded?:Partial<Record<'expense'|'income',string|null>>}
+export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'}
 export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;
   canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
@@ -59,10 +60,11 @@ export type InviteInfo = {book:string;name:string;profile:string|null;assigned:b
 export type Catalog = {revision:number;ratesVersion:string;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
-  book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;imported_through:string|null;movements:number;controls:number};
+  book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;frequent:{account:string;asset:string;ref:string;kind:Kind;n:number}[]}
 
 export const state = shallowRef<Catalog>()
+export const exceptionTags=computed(()=>state.value?.book.exception_tags||[])
 export const account = shallowRef<User>()
 export const books = shallowRef<Overview['books']>([])
 export const local = location.protocol==='http:' && location.hostname==='127.0.0.1'

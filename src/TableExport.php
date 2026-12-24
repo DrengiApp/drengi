@@ -342,6 +342,7 @@ final readonly class TableExport
             if (($q[$key]??'')!=='') $filters[$label] = $this->path($q[$key]);
         }
         if (!empty($q['exactRef']) && isset($filters['Статья'])) $filters['Статья'] .= ' (без вложенных)';
+        if (isset($q['exceptions'])) $filters['Исключительные операции']=$q['exceptions']==='only'?'Только они':'Исключены';
         if (!empty($q['kind'])) $filters['Вид операции'] = self::KINDS[$q['kind']];
         if (($q['asset']??'')!=='') $filters['Валюта платежа'] = $this->assets[$q['asset']]['label'];
         if (trim($q['text']??'')!=='') $filters['Поиск'] = trim($q['text']);

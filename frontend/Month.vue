@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import {computed} from 'vue'
-import {hidden,mainAsset,period,prefs,today, type Go} from './model'
+import {exceptionTags,hidden,mainAsset,period,prefs,today, type Go} from './model'
 import {share} from './money'
 import {useData} from './useData'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
-defineProps<{go:Go}>()
-const {data,error}=useData('report',()=>prefs.monthFolded?null:{...period(),step:'day',target:mainAsset.value})
+import ExcludedAmount from './ExcludedAmount.vue'
+const p=defineProps<{go:Go}>()
+const {data,error}=useData('report',()=>prefs.monthFolded?null:{...period(),step:'day',target:mainAsset.value,
+  exceptions:exceptionTags.value.length?'exclude':undefined})
+function report(only=false){p.go('report',{target:mainAsset.value,mode:'historical',exceptions:only?'only':undefined})}
 const title=computed(()=>new Date(today.value+'T12:00Z').toLocaleDateString('ru',{month:'long',timeZone:'UTC'}))
 const figures=computed(()=>{
   const days=Array<bigint>(Number(today.value.slice(-2))).fill(0n)
@@ -30,16 +33,22 @@ const figures=computed(()=>{
       <button class="iconbtn" aria-label="Убрать сводку за месяц" title="Убрать сводку за месяц" @click="prefs.month=false"><Icon name="close" :size="16"/></button>
     </div>
     <template v-if="!prefs.monthFolded">
-      <button v-if="data" class="month-info" @click="go('report',{target:mainAsset,mode:'historical'})" aria-label="Отчёт за месяц">
-        <span class="between">Расходы<Icon name="expense" :size="15"/></span>
-        <Money class="featured" :asset="mainAsset" :n="figures.expense"/>
-        <span class="mini-chart" aria-hidden="true" v-if="!hidden">
-          <i v-for="(y,i) in figures.days" :key="i" :style="{height:y+'%'}"></i>
-        </span>
-        <span class="income-line">Доходы</span>
-        <Money :asset="mainAsset" :n="figures.income" class="positive"/>
+      <div v-if="data" class="month-info">
+        <button class="month-main" @click="report()" aria-label="Отчёт за месяц">
+          <span class="between">Расходы<Icon name="expense" :size="15"/></span>
+          <Money class="featured" :asset="mainAsset" :n="figures.expense"/>
+          <span class="mini-chart" aria-hidden="true" v-if="!hidden">
+            <i v-for="(y,i) in figures.days" :key="i" :style="{height:y+'%'}"></i>
+          </span>
+        </button>
+        <ExcludedAmount :asset="mainAsset" :n="data.excluded?.expense" @click="report(true)"/>
+        <button class="month-main income-line" @click="report()">
+          Доходы
+          <Money :asset="mainAsset" :n="figures.income" class="positive"/>
+        </button>
+        <ExcludedAmount :asset="mainAsset" :n="data.excluded?.income" @click="report(true)"/>
         <small v-if="data.missing.length" class="incomplete">Учтены не все валюты</small>
-      </button>
+      </div>
       <small v-else-if="error">{{error}}</small>
     </template>
   </section>

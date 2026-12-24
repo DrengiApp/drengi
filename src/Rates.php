@@ -168,12 +168,13 @@ final class Rates
             SQL;
     }
 
-    public static function reportRows(Connection $db,string $where,array $params,string $zone,int $step,string $target,string $mode): iterable
+    public static function reportRows(Connection $db,string $where,array $params,string $zone,int $step,string $target,string $mode,
+                                      string $exceptional): iterable
     {
         self::target($db,$target);
         $local="timezone(".$db->quote($zone).",moment)";
         $params['target']=$target;
-        $rows="SELECT op,kind,account,ref,asset,minor,($local)::date AS day FROM entries WHERE $where";
+        $rows="SELECT op,kind,account,ref,asset,minor,($local)::date AS day,$exceptional AS exceptional FROM entries WHERE $where";
         $sql=self::valued($db,$zone,$mode,$rows).<<<'SQL'
             , neutral AS (
               -- Both sides of an internal transfer cancel even without a price. A single filtered side does not.
@@ -184,9 +185,9 @@ final class Rates
                 trim_scale(sum(converted))::text AS minor,count(*) AS n,
                 CASE WHEN converted IS NULL THEN missing_asset END AS missing,
                 bool_or(asset<>:target AND (source='trade' OR target_source='trade')) AS trade,
-                min(quote_day) AS first,max(quote_day) AS last
+                min(quote_day) AS first,max(quote_day) AS last,exceptional
             FROM valued LEFT JOIN neutral z USING(op,day,asset,kind) WHERE z.op IS NULL
-            GROUP BY 1,2,3,4,7 ORDER BY 2
+            GROUP BY 1,2,3,4,7,exceptional ORDER BY 2
             SQL;
         return $db->iterateAssociative($sql,$params+['step'=>$step]);
     }

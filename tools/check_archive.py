@@ -96,6 +96,9 @@ def check(path, number):
                 if section == 'objects':
                     ref = meta['settings'].get('fee_category')
                     require(ref is None or isinstance(ref, str) and objects.get(ref) == 'category')
+                    tags = meta['settings'].get('exception_tags', [])
+                    require(isinstance(tags, list) and all(isinstance(t, str) and objects.get(t) == 'tag' for t in tags)
+                            and len(tags) == len(set(tags)))
                     require(all(target in authors and target not in assignments for target in assignments.values()))
                 elif section == 'users':
                     require(has_member and users == authors.keys())

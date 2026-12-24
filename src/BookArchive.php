@@ -26,7 +26,10 @@ final readonly class BookArchive
     public function export(bool $operations=false): string
     {
         if ($operations) return $this->pack([],operations:true);
-        return $this->pack($this->db->fetchAssociative('SELECT name,'.self::SETTINGS.' FROM public.books'));
+        $settings=$this->db->fetchAssociative('SELECT name,'.self::SETTINGS.',array_to_json(exception_tags) AS exception_tags FROM public.books');
+        $settings['exception_tags']=json_decode($settings['exception_tags']);
+        if (!$settings['exception_tags']) unset($settings['exception_tags']);
+        return $this->pack($settings);
     }
 
     private static function sections(string $format=self::FORMAT): array
@@ -277,6 +280,7 @@ final readonly class BookArchive
             }
         }
         $controls = $data->check($native,$settings['fee_category']??null,$legacy,$partial);
+        if (array_key_exists('exception_tags',$settings)) CatalogTree::exceptionTags($this->db,$settings['exception_tags']);
         return [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$meta['origin']??null];
     }
 

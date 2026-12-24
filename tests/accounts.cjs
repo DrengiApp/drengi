@@ -161,6 +161,7 @@ async function apiKeys(owner,bob,home,member,ownerPass,bobPass){
   await api(bob,'createApiKey',{...member,owner:member.member,name:'Тест',generation:randomUUID()},409)
   await api(bob,'createServiceAccount',{...member,name:'Чеки'},403)
   await api(bob,'settings',{...member,request:randomUUID(),feeCategory:'fee',previous:null},403)
+  await api(bob,'settings',{...member,request:randomUUID(),exceptionTags:['t1'],previousExceptionTags:[]},403)
   await api(bob,'renameBook',{...member,request:randomUUID(),name:'Другое',feeCategory:'fee',previousFee:null},403)
   await api(owner,'createServiceAccount',{...home,name:' '},422)
   await api(owner,'createServiceAccount',{...home,name:'Чеки',generation:randomUUID()},409)
@@ -526,6 +527,77 @@ async function bookAddresses(owner,identity){
   assert.equal((await catalog(owner,'summer')).viewer.bookId,book)
   assert.equal((await api(owner,'session')).books.find(b=>b.book===book).ids[0],book)
   console.log('OK budget ID, canonical and historical links, concurrent rename, ID lock and single write across addresses')
+}
+
+async function exceptionalOperations(pg,identity){
+  const {book}=await api(pg,'createBook',{identity,name:'Повседневные расходы',profile:'Автор'})
+  const ctx=context(await catalog(pg,book))
+  const names=['Ремонт','Премия'], tags=[]
+  for(const name of names)tags.push((await api(pg,'add',{...ctx,kind:'tag',name,request:randomUUID()})).op)
+  const when=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'})+' 12:00:00'
+  const expense={when,asset:'eur',account:'cash',kind:'expense',ref:'food'}
+  const income={...expense,kind:'income',ref:'income'}
+  await api(pg,'save',{...ctx,request:randomUUID(),lines:[
+    {...expense,minor:'-1100'},{...expense,minor:'-3000',tags:[tags[0]]},{...expense,minor:'-5000',tags}]})
+  await api(pg,'save',{...ctx,request:randomUUID(),lines:[
+    {...income,minor:'4000',note:'Оклад'},{...income,minor:'13000',tags:[tags[1]]}]})
+  await pg.goto(base+'?book='+book+'#report')
+  const month=pg.locator('.month-teaser'), stats=pg.locator('.stats')
+  const total=(el,sum)=>el.locator('.money').first().filter({hasText:sum}).waitFor()
+  const include=field(pg,'Учитывать исключительные операции')
+  await total(month,'91,00')
+  await total(stats,'91,00')
+  await click(pg.locator('.report-head'),'Фильтры')
+  assert.equal(await include.count(),0)
+  assert.equal(await pg.locator('.excluded-amount').count(),0)
+  await click(pg,'Настройки')
+  await click(pg,'Свойства бюджета')
+  for(const name of names)await select(pg,'Теги исключительных операций',name)
+  await click(pg,'Сохранить')
+  await button(pg,'Свойства бюджета').waitFor()
+  await close(pg)
+  for(const el of [month,stats]){
+    await total(el,'11,00')
+    assert.match(await el.innerText(),/40,00/)
+    assert.deepEqual((await el.locator('.excluded-amount').allInnerTexts()).map(s=>s.match(/\d+,\d+/)?.[0]),['80,00','130,00'])
+  }
+  assert.match(await stats.locator('small').innerText(),/79,00/)
+  await month.locator('.excluded-amount').last().click()
+  await total(stats,'80,00')
+  await click(pg,'Только исключительные операции')
+  await total(stats,'11,00')
+  await click(pg.locator('.report-head'),'Тег · Все теги')
+  await pg.getByRole('combobox').fill('Ремонт')
+  await pg.keyboard.press('Enter')
+  await total(stats,'80,00')
+  assert.equal(await include.count(),0)
+  await click(pg,'Сбросить')
+  await total(stats,'11,00')
+  await layout(pg)
+  await click(pg,'Светлая тема')
+  await pg.setViewportSize({width:375,height:812})
+  await layout(pg)
+  await fill(pg.locator('.report-head'),'Поиск','Оклад')
+  await total(stats,/^0,00/)
+  assert.equal(await stats.locator('.excluded-amount').count(),0)
+  assert.equal(await include.count(),0)
+  await click(pg,'Сбросить')
+  await include.check()
+  await total(stats,'91,00')
+  assert.match(await stats.innerText(),/170,00/)
+  assert.equal(await stats.locator('.excluded-amount').count(),0)
+  await click(pg,'Сбросить')
+  await total(stats,'11,00')
+  assert.ok(!await include.isChecked())
+  await stats.locator('.excluded-amount').first().click()
+  await total(stats,'80,00')
+  await stats.locator('.stat-main').first().click()
+  const journal=pg.locator('.journal:visible')
+  await journal.locator('.journal-totals').filter({hasText:'80,00'}).waitFor()
+  await click(journal,'Сбросить фильтры')
+  await journal.locator('.journal-totals').filter({hasText:'91,00'}).waitFor()
+  await click(pg,'Тёмная тема')
+  console.log('OK multiple exception tags, split receipt, monthly totals, temporary report override and journal drill-down')
 }
 
 async function trialBook(owner,identity,bookId){
@@ -1573,6 +1645,7 @@ async function test(browser){
   // The rights scenario turned off its temporary 2FA, which rotated this session.
   await api(owner,'reauthenticate',{identity:id,currentPassword:ownerPass,passwordOnly:true})
   await bookAddresses(owner,id)
+  await exceptionalOperations(owner,id)
   const signedOut=await page(375)
   await signedOut.goto(base+'?book=family-1')
   await loginForm(signedOut,'local-owner',ownerPass)

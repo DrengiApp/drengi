@@ -285,7 +285,7 @@ final class Api
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
         if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook','export','import','convert'],true)
-            || ($action==='settings' && array_key_exists('feeCategory',$p))) {
+            || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
         $personal = $viewer['timezone'];
@@ -315,9 +315,14 @@ final class Api
         $r = new Reports($db,$zone);
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
-        // Keep category history and the name/ID change in the same book transaction.
-        if ($action==='renameBook' && array_key_exists('feeCategory',$p)) {
-            $edit('settings',['feeCategory'=>$p['feeCategory'],'previous'=>$p['previousFee']??null,'request'=>$p['request']??null]);
+        // Keep both settings under one request ID in the same transaction as the name/ID change.
+        if ($action==='renameBook') {
+            $settings=[];
+            if (array_key_exists('feeCategory',$p)) $settings=['feeCategory'=>$p['feeCategory'],'previous'=>$p['previousFee']??null];
+            if (array_key_exists('exceptionTags',$p)) {
+                $settings+=['exceptionTags'=>$p['exceptionTags'],'previousExceptionTags'=>$p['previousExceptionTags']??null];
+            }
+            if ($settings) $edit('settings',$settings+['request'=>$p['request']??null]);
         }
         if ($action==='createApiKey') {
             Problem::check(isset($p['identity']),'Обнови страницу перед созданием ключа.',409);

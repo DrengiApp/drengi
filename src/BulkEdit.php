@@ -45,7 +45,7 @@ final readonly class BulkEdit
                 && in_array($field,['folder','account','category','source','tag','asset'],true));
         } else {
             Problem::check(array_key_exists($field,self::FIELDS) && isset($filter['from'],$filter['to'])
-                && !array_diff(array_keys($filter),['from','to','after','account','asset','ref','exactRef','kind','tag','author','min','max','text']));
+                && !array_diff(array_keys($filter),['from','to','after','account','asset','ref','exactRef','kind','tag','exceptions','author','min','max','text']));
             foreach ($filter as $key=>$v) Problem::check($key==='exactRef'?is_bool($v):is_string($v));
         }
         $context=[$this->db->fetchOne("SELECT current_setting('drengi.book')"),$q['generation']??null,
