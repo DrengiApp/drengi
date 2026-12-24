@@ -381,7 +381,7 @@ final readonly class Budgets
                     && count($value)<=4000 && array_all($value,static fn($v)=>is_string($v) && strlen($v)<=256 && !str_contains($v,"\0")),
                 'masked','month','monthFolded','tags','debts','archive','zeros','balanceFilters','dailyFilter',
                 'dailyFollowForm','journalFilters','reportFilters','journalTotals','reportByAccount','totalOpen',
-                'balanceConvert','reportCurrent','statementCurrent' => is_bool($value),
+                'balanceConvert','reportCurrent','statementCurrent','receiptAuto' => is_bool($value),
                 default => false,
             };
             Problem::check($valid,'Проверь личные настройки бюджета.');

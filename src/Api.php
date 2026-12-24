@@ -9,6 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
+        'addReceipt','changeReceipt',
         'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
@@ -348,6 +349,7 @@ final class Api
         }
         if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download($viewer['bookId']);
         $r = new Reports($db,$zone);
+        $receipts = new Receipts($db,$zone,$viewer['member'],$viewer['name']);
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
         // Keep both settings under one request ID in the same transaction as the name/ID change.
@@ -364,7 +366,12 @@ final class Api
             $accounts->requireRecent($p,allowPassword:true);
         }
         $result = match ($action) {
-            'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version')],
+            'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
+                'receiptCount'=>$receipts->count()],
+            'receipts' => $receipts->listing($p),
+            'receipt' => $receipts->show($p['id']??''),
+            'addReceipt' => $receipts->add($p),
+            'changeReceipt' => $receipts->change($p),
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
             'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),
             'peopleTotals' => $budgets->peopleTotals(),
@@ -390,6 +397,7 @@ final class Api
             'deleteBook' => $budgets->deleteBook($p,$accounts,$this->confirmationKey($request,'deleteBook')),
             'myTimezone' => $this->myTimezone($db,$p,$viewer['timezone']),
             'ratesVersion' => ['ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
+                'receiptCount'=>$receipts->count(),
                 'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title'],
                 'bookId'=>$viewer['bookId']],
             'journal' => $r->journal($p),
@@ -406,7 +414,8 @@ final class Api
             'report' => $r->report($p)+['snapshot'=>$r->priceSnapshot()],
             'history' => $r->history($p),
             'removalCheck' => CatalogTree::removal($db,$p),
-            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false),
+            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false)+[
+                'receipt'=>$db->fetchOne('SELECT id FROM receipts WHERE op=?',[$p['op']])?:null],
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
             'save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon' => $edit($action,$p),
             default => throw new Problem('Команда не найдена.',404),

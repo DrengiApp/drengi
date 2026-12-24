@@ -1,0 +1,184 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{Budgets,Database,Editor,ImportDuplicates,Problem,ReceiptWorker,Receipts,Reports,TransactionFile};
+use PHPUnit\Framework\TestCase;
+
+final class ReceiptLedgerTest extends TestCase
+{
+    private Connection $db;
+    private Reports $read;
+    private Receipts $inbox;
+
+    protected function setUp(): void
+    {
+        $this->db = Database::open();
+        self::assertSame('drengi_test',$this->db->fetchOne('SELECT current_database()'));
+        $this->db->beginTransaction();
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
+        $this->read = new Reports($this->db,'Europe/Berlin');
+        $this->inbox = new Receipts($this->db,'Europe/Berlin','me','Покупатель');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
+    }
+
+    private function id(): string
+    {
+        return $this->db->fetchOne('SELECT gen_random_uuid()');
+    }
+
+    private function add(int $number=1, array $extra=[]): array
+    {
+        $source = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic='.str_pad((string)$number,32,'0',STR_PAD_LEFT)
+            .'&crtd=2026-03-0'.$number.'T10:20:30+01:00&prc=5';
+        return $this->inbox->add($extra+['request'=>$this->id(),'source'=>$source,'account'=>'bank']);
+    }
+
+    private function process(string $id, array $extra=[]): array
+    {
+        $worker = new ReceiptWorker($this->db,static fn($qr)=>$extra+[
+            'issuerTaxNumber'=>'00000000','iic'=>$qr['query']['iic'],'totalPrice'=>5,'seller'=>['name'=>'Demo'],
+            'paymentMethod'=>[['typeCode'=>'CARD','amount'=>5]],
+            'items'=>[['name'=>'Banane','priceAfterVat'=>3,'quantity'=>1.7,'unit'=>'kg'],
+                ['name'=>'Kefir','priceAfterVat'=>2],['name'=>'Gift','priceAfterVat'=>0]]]);
+        self::assertTrue($worker->process());
+        $review = $this->inbox->show($id);
+        self::assertFalse($review['receipt']['pending'],$review['receipt']['issue']);
+        return $review;
+    }
+
+    private function confirm(array $row): array
+    {
+        $data = $row['data'];
+        $data['items'][0] += ['ref'=>'food','template'=>'Бананы, ___ кг'];
+        $data['items'][1] += ['ref'=>'hobby','template'=>'Кефир','skip'=>true];
+        $data['items'][2] += ['ref'=>'hobby','template'=>'Подарок'];
+        return ['action'=>'confirm','id'=>$row['id'],'version'=>$row['revision'],'data'=>$data];
+    }
+
+    public function testOneDebitUntilAllItemsAreReviewedAndRulesApplyNextTime(): void
+    {
+        $id = $this->add()['receipt']['id'];
+        self::assertSame($id,$this->add()['receipt']['id']);
+        $row = $this->process($id)['receipt'];
+        self::assertSame('',$row['issue']);
+        self::assertSame(1,$this->inbox->count());
+        $op = $row['op'];
+        $before = $this->read->lines($op);
+        self::assertSame(['-500'],array_column($before,'minor'));
+        self::assertSame('uncategorized',$before[0]['ref']);
+        self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
+        $p = $this->confirm($row);
+        $draft = $this->inbox->change(['action'=>'draft']+$p)['receipt'];
+        self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
+        $p['version'] = $draft['revision'];
+        $done = $this->inbox->change($p)['receipt'];
+        self::assertSame('0',$done['data']['items'][2]['minor']);
+        self::assertSame($op,$this->inbox->change($p)['receipt']['op']);
+        self::assertSame(0,$this->inbox->count());
+        self::assertSame(2,$this->db->fetchOne('SELECT count(*) FROM history WHERE op=?',[$op]));
+        $lines = $this->read->lines($op);
+        self::assertSame(['-300','-200'],array_column($lines,'minor'));
+        self::assertSame(['Бананы, 1,7 кг','Кефир'],array_column($lines,'note'));
+
+        $file = new TransactionFile();
+        $file->first = $file->last = strtotime($before[0]['moment']);
+        $duplicates = new ImportDuplicates($this->db,$file,'UTC','UTC');
+        self::assertNotNull($duplicates->check($before,'1',null,null));
+        $next = $this->process($this->add(2,['account'=>''])['receipt']['id'])['receipt'];
+        self::assertSame('bank',$next['data']['account']);
+        self::assertSame('Бананы, ___ кг',$next['data']['items'][0]['template']);
+        self::assertArrayNotHasKey('ref',$next['data']['items'][1]);
+        self::assertSame('hobby',$next['data']['items'][2]['ref']);
+        self::assertFalse($next['completed']);
+        $this->db->fetchOne("SELECT set_config('drengi.book','other',true)");
+        self::assertSame(0,$this->inbox->count());
+        self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
+    }
+
+    public function testExistingExpenseAndReviewByAnotherMember(): void
+    {
+        $line = ['kind'=>'expense','when'=>'2026-03-01 10:20:30','minor'=>'-500','account'=>'bank',
+            'asset'=>'eur','tags'=>['t1'],'note'=>'Закупка'];
+        $original = (new Editor($this->db,'Europe/Berlin'))->run('save',['request'=>$this->id(),'lines'=>[$line]]);
+        $id = $this->add()['receipt']['id'];
+        $review = $this->process($id);
+        self::assertNull($review['receipt']['op']);
+        self::assertSame($original['op'],$review['matches'][0]['op']);
+        $row = $this->inbox->change(['id'=>$id,'version'=>$review['receipt']['revision'],'action'=>'link',
+            'op'=>$original['op'],'opVersion'=>$original['version']])['receipt'];
+        $this->db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        $other = new Receipts($this->db,'UTC','u2','Участник');
+        self::assertSame([],$other->listing(['mine'=>true])['rows']);
+        $result = $other->change($this->confirm($row))['receipt'];
+        $lines = $this->read->lines($original['op']);
+        self::assertSame(['me','me'],array_column($lines,'author'));
+        self::assertSame([['t1'],['t1']],array_column($lines,'tags'));
+        self::assertStringContainsString('Закупка',$lines[0]['note']);
+        self::assertSame('u2',$this->db->fetchOne('SELECT actor_id FROM history ORDER BY version DESC LIMIT 1'));
+        $other->change(['action'=>'delete','id'=>$id,'version'=>$result['revision']]);
+        self::assertSame($lines,$this->read->lines($original['op']));
+    }
+
+    public function testReconciliationIsNeverOverriddenAndMixedTenderWaits(): void
+    {
+        $this->db->executeStatement("UPDATE objects SET through='2026-03-01 10:00:00Z' WHERE id='bank'");
+        $row = $this->process($this->add()['receipt']['id'])['receipt'];
+        self::assertNull($row['op']);
+        self::assertStringContainsString('Период закрыт',$row['issue']);
+        try {
+            $this->inbox->change($this->confirm($row));
+            self::fail('Сверка должна защищать счёт');
+        } catch (Problem $error) {
+            self::assertSame('account_reconciled',$error->fields['code']);
+        }
+        self::assertSame(0,$this->read->version());
+        $this->db->executeStatement("UPDATE objects SET through=NULL WHERE id='bank'");
+        self::assertTrue($this->inbox->change($this->confirm($row))['receipt']['completed']);
+        $mixed = $this->process($this->add(2)['receipt']['id'],['paymentMethod'=>[
+            ['typeCode'=>'BANKNOTE','amount'=>2],['typeCode'=>'CARD','amount'=>3]]])['receipt'];
+        self::assertNull($mixed['op']);
+        self::assertStringContainsString('Несколько способов',$mixed['issue']);
+        (new Budgets($this->db))->preferences(['values'=>['receiptAuto'=>false]]);
+        self::assertNull($this->process($this->add(3)['receipt']['id'])['receipt']['op']);
+    }
+
+    public function testStaleResponseCannotRecreateDeletedReceipt(): void
+    {
+        $receipt = $this->add()['receipt'];
+        $worker = new ReceiptWorker($this->db,function ($qr) use ($receipt) {
+            $this->inbox->change(['id'=>$receipt['id'],'version'=>1,'action'=>'delete']);
+            return ['issuerTaxNumber'=>'00000000','iic'=>$qr['query']['iic'],'totalPrice'=>5];
+        });
+        self::assertTrue($worker->process());
+        self::assertSame(0,$this->inbox->count());
+        self::assertSame(0,$this->read->version());
+    }
+
+    public function testAttachedExpenseCannotBeOverwrittenAfterEditOrDeletion(): void
+    {
+        $editor = new Editor($this->db,'Europe/Berlin');
+        $line = ['kind'=>'expense','when'=>'2026-03-01 10:20:30','minor'=>'-500','account'=>'bank','asset'=>'eur'];
+        $original = $editor->run('save',['request'=>$this->id(),'lines'=>[$line]]);
+        $id = $this->add(1,$original)['receipt']['id'];
+        $row = $this->process($id)['receipt'];
+        self::assertSame($original['op'],$row['op']);
+        $edit = $editor->run('save',['request'=>$this->id(),'lines'=>[['note'=>'Изменено']+$line]]+$original);
+        try {
+            $this->inbox->change($this->confirm($row));
+            self::fail('Старая версия перезаписала правку');
+        } catch (Problem $error) {
+            self::assertSame(409,$error->getCode());
+        }
+        $editor->run('void',['request'=>$this->id(),'reason'=>'Повтор']+$edit);
+        $this->inbox->change(['id'=>$id,'version'=>$row['revision'],'action'=>'retry']);
+        $again = $this->process($id)['receipt'];
+        self::assertSame($original['op'],$again['op']);
+        self::assertSame([],$this->read->lines($original['op']));
+        self::assertNotSame('',$again['issue']);
+    }
+}

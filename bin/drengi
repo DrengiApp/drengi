@@ -82,7 +82,7 @@ prepare() {
   migrate
 }
 start() {
-  compose up -d --no-build --wait app
+  compose up -d --no-build --wait app receipts
   if [[ $DRENGI_DATABASE == drengi && ${DRENGI_TELEGRAM:-on} != off ]]; then
     compose up -d --no-build --wait telegram
   elif [[ $DRENGI_DATABASE == drengi ]]; then

@@ -13,7 +13,7 @@ use Symfony\Component\Console\Input\{InputArgument,InputInterface};
 use Symfony\Component\Console\Output\OutputInterface;
 
 require dirname(__DIR__).'/vendor/autoload.php';
-$db = Database::open(($argv[1]??'')!=='telegram', ($argv[1]??'')==='rates');
+$db = Database::open(!in_array($argv[1]??'',['telegram','receipts'],true), ($argv[1]??'')==='rates');
 $config = new ConfigurationArray([
     'migrations_paths' => ['Drengi\Migrations' => dirname(__DIR__).'/migrations'],
     'all_or_nothing' => true,
@@ -22,6 +22,8 @@ $factory = DependencyFactory::fromConnection($config, new ExistingConnection($db
 $app = new Application('Drengi', trim(file_get_contents(dirname(__DIR__).'/VERSION')));
 $app->addCommand(new MigrateCommand($factory));
 $app->addCommand(new Drengi\RateCommand($db));
+$app->addCommand((new Command('receipts'))->setDescription('Обрабатывать очередь чеков.')
+    ->setCode(static fn():int=>(new Drengi\ReceiptWorker($db))->run()));
 $app->addCommand((new Command('telegram'))->setDescription('Принимать обновления подключённого бота.')
     ->setCode(static fn():int=>(new Drengi\TelegramWorker($db,
         new Drengi\TelegramSettings($db,Drengi\Installation::secretKey('telegram')),

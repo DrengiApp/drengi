@@ -1,0 +1,158 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+final readonly class Receipts
+{
+    public function __construct(private Connection $db, private string $zone, private string $member, private string $actor) {}
+
+    private function ledger(string $zone): ReceiptLedger
+    {
+        return new ReceiptLedger($this->db,$zone,$this->member,$this->actor);
+    }
+
+    public function count(): int
+    {
+        return (int)$this->db->fetchOne('SELECT count(*) FROM receipts WHERE NOT completed');
+    }
+
+    public function listing(array $p): array
+    {
+        $filter = !empty($p['completed']) ? 'completed' : 'NOT completed';
+        if (!empty($p['mine'])) $filter .= " AND buyer=current_setting('drengi.member')";
+        $offset = $p['offset']??0;
+        Problem::check(is_int($offset) && $offset>=0);
+        $rows = $this->db->fetchAllAssociative("SELECT id,created,buyer,op,completed,issue,revision,
+            due IS NOT NULL AS pending, data->>'seller' AS seller, data->>'when' AS \"when\",
+            data->>'currency' AS currency, data->>'total' AS total,data->>'account' AS account,
+            jsonb_array_length(data->'items') AS items, data->>'ai'='true' AS ai,
+            CASE WHEN op IS NOT NULL THEN EXISTS(SELECT FROM entries e WHERE e.op=r.op) END AS posted
+            FROM receipts r WHERE $filter ORDER BY created DESC,id LIMIT 51 OFFSET ?",[$offset]);
+        return ['rows'=>array_slice($rows,0,50),'more'=>count($rows)>50,'count'=>$this->count()];
+    }
+
+    private function row(string $id): array
+    {
+        Problem::check(preg_match(Editor::REQUEST_ID,$id)===1,'Проверь чек.');
+        $row = $this->db->fetchAssociative('SELECT id,created,buyer,source,fiscal,op,op_version,revision,
+            completed,issue,data,due IS NOT NULL AS pending FROM receipts WHERE id=?',[$id]);
+        Problem::check((bool)$row,'Чек удалён или отсутствует.',404);
+        $row['data'] = json_decode($row['data'],true,48,JSON_THROW_ON_ERROR);
+        return $row;
+    }
+
+    public function show(string $id): array
+    {
+        $row = $this->row($id);
+        $data = &$row['data'];
+        $ledger = $this->ledger($data['zone']);
+        $matches = [];
+        $original = null;
+        if (!$row['completed']) {
+            if (empty($data['draft'])) $ledger->suggest($data);
+            if ($row['op']) {
+                try {
+                    $original = $ledger->original($row['op']);
+                    if ($original['version']!==$row['op_version']) $row['issue'] = 'Проверь новую версию привязанного расхода.';
+                    (new PostingRules($this->db,$data['zone']))->check([$original],[]);
+                } catch (Problem $e) {
+                    $row['issue'] = $e->getMessage();
+                }
+            } else {
+                $matches = $ledger->matches($data);
+            }
+        }
+        return ['receipt'=>$row,'matches'=>$matches,'original'=>$original,'count'=>$this->count()];
+    }
+
+    private function link(string $id, array &$data, string $op, ?int $version): array
+    {
+        Problem::check(!$this->db->fetchOne('SELECT 1 FROM receipts WHERE op=? AND id<>?',[$op,$id]),
+            'К расходу уже прикреплён другой чек.',409);
+        $old = $this->ledger($data['zone'])->original($op);
+        Problem::check($version===$old['version'],'Расход изменился. Открой его заново.',409);
+        foreach (['account','asset','when','debit'] as $key) $data[$key] = $old[$key];
+        if (empty($data['currency'])) $data['currency'] = $old['currency'];
+        if (($data['total']??'')==='' && $data['currency']===$old['currency']) $data['total'] = $old['debit'];
+        return $old;
+    }
+
+    public function add(array $p): array
+    {
+        $id = $p['request']??'';
+        $source = $p['source']??'';
+        $op = $p['op']??null;
+        Problem::check(is_string($id) && preg_match(Editor::REQUEST_ID,$id) && is_string($source)
+            && mb_strlen($source)<=32000 && trim($source)!=='' && !str_contains($source,"\0")
+            && ($op===null || is_string($op)),'Пришли текст чека или ссылку из QR-кода.');
+        $source = trim($source);
+        $qr = ReceiptME::read($source);
+        $fiscal = $qr['fiscal']??null;
+        $known = $this->db->fetchAssociative('SELECT id,op,source FROM receipts WHERE id=? OR fiscal=? ORDER BY id=? DESC LIMIT 1',[$id,$fiscal,$id]);
+        if ($known) {
+            Problem::check($known['id']!==$id || $source===$known['source'],'Идентификатор загрузки уже использован.',409);
+            Problem::check(!$op || $known['op']===$op,'Этот чек уже есть в бюджете. Проверь привязку.',409);
+            return $this->show($known['id'])+['duplicate'=>true];
+        }
+
+        $when = (new \DateTimeImmutable($qr['instant']??'now'))->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT);
+        $data = ['zone'=>$this->zone,'when'=>$when,'account'=>$p['account']??'','asset'=>$p['asset']??'',
+            'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??''];
+        $buyer = $this->member;
+        $version = null;
+        if ($op!==null) {
+            $old = $this->link($id,$data,$op,$p['version']??null);
+            $buyer = $old['author'];
+            $version = $old['version'];
+        }
+        ReceiptDocument::check($data);
+        $this->db->executeStatement('INSERT INTO receipts(id,buyer,source,fiscal,op,op_version,data,due)
+            VALUES(?,?,?,?,?,?,?,now())',[$id,$buyer,$source,$fiscal,$op,$version,json_encode($data,JSON_THROW_ON_ERROR)]);
+        return $this->show($id)+['duplicate'=>false];
+    }
+
+    public function change(array $p): array
+    {
+        $id = $p['id']??'';
+        $row = $this->row($id);
+        $action = $p['action']??'';
+        if ($action==='confirm' && $row['completed']) return $this->show($id);
+        Problem::check($row['revision']===($p['version']??null),'Чек уже изменился. Обнови данные перед сохранением.',409);
+        if ($action==='delete') {
+            $this->db->executeStatement('DELETE FROM receipts WHERE id=?',[$id]);
+            return ['deleted'=>true,'count'=>$this->count()];
+        }
+        Problem::check(!$row['completed'],'Чек уже разобран.',409);
+        $data = $row['data'];
+        $done = false;
+        if ($action==='retry') {
+            $this->db->executeStatement("UPDATE receipts SET due=now(),attempts=0,lease=NULL,issue='',revision=revision+1 WHERE id=?",[$id]);
+            return $this->show($id);
+        }
+        if ($action==='link') {
+            $op = $p['op']??'';
+            Problem::check(!$row['op'] || $row['op']===$op,'У чека уже есть расход.');
+            $old = $this->link($id,$data,$op,$p['opVersion']??null);
+            $row['op'] = $op;
+            $row['buyer'] = $old['author'];
+            $row['op_version'] = $old['version'];
+        } else {
+            Problem::check(in_array($action,['draft','confirm'],true) && is_array($p['data']??null));
+            $data = ReceiptDocument::edit($data,$p['data']);
+            $data['draft'] = $action==='draft';
+            if ($action==='confirm') {
+                $result = $this->ledger($data['zone'])->confirm($row,$data,($p['different']??false)===true);
+                $row['op'] = $result['op']??null;
+                $row['op_version'] = $result['version']??null;
+                $done = true;
+            }
+        }
+        $this->db->executeStatement("UPDATE receipts SET data=?,op=?,op_version=?,buyer=?,completed=?,revision=revision+1,
+            due=NULL,lease=NULL,issue='' WHERE id=?",
+            [json_encode($data,JSON_THROW_ON_ERROR),$row['op'],$row['op_version'],$row['buyer'],(int)$done,$id]);
+        return $this->show($id);
+    }
+}

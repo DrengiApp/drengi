@@ -20,6 +20,9 @@ final class ImportDuplicates
         if ($file->first>$file->last) return;
         $sql = <<<'SQL'
             SELECT extract(epoch FROM min(moment))::bigint AS at,
+                CASE WHEN count(*)>1 AND bool_and(kind='expense') AND count(DISTINCT (account,asset))=1
+                    AND EXISTS(SELECT FROM receipts r WHERE r.op=entries.op)
+                    THEN sum(minor)::text END AS receipt,
                 json_agg(json_build_array(kind,account,asset,minor::text)) AS parts
             FROM entries WHERE op IN (
                 SELECT op FROM entries WHERE moment BETWEEN to_timestamp(?) AND to_timestamp(?) AND kind<>'opening'
@@ -28,8 +31,12 @@ final class ImportDuplicates
         $first = $file->walls ? min($file->first,min($file->walls)-86400) : $file->first;
         $last = $file->walls ? max($file->last,max($file->walls)+86400) : $file->last;
         foreach ($db->iterateAssociative($sql,[$first-self::SECONDS,$last+self::SECONDS]) as $r) {
-            $key = self::key(json_decode($r['parts'],true,8,JSON_THROW_ON_ERROR));
-            $this->budget[$key][] = (int)$r['at'];
+            $parts = json_decode($r['parts'],true,8,JSON_THROW_ON_ERROR);
+            $this->budget[self::key($parts)][] = (int)$r['at'];
+            if ($r['receipt']!==null) {
+                $parts[0][3] = $r['receipt'];
+                $this->budget[self::key([$parts[0]])][] = (int)$r['at'];
+            }
         }
     }
 

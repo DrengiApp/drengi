@@ -43,7 +43,7 @@ services:
     volumes:
       - socket:/var/run/postgresql:ro
     restart: unless-stopped
-  telegram:
+  telegram: &worker
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     command: ["php", "bin/console", "telegram"]
     user: "33:33"
@@ -61,6 +61,9 @@ services:
     volumes:
       - socket:/var/run/postgresql:ro
     restart: unless-stopped
+  receipts:
+    <<: *worker
+    command: ["php", "bin/console", "receipts"]
   rates:
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     profiles: [prices]
