@@ -47,6 +47,7 @@ final readonly class Receipts
     public function show(string $id): array
     {
         $row = $this->row($id);
+        $row['files'] = (new ReceiptFiles($this->db))->listing($id);
         $data = &$row['data'];
         $ledger = $this->ledger($data['zone']);
         $matches = [];
@@ -80,20 +81,24 @@ final readonly class Receipts
         return $old;
     }
 
-    public function add(array $p): array
+    public function add(array $p, array $files=[]): array
     {
         $id = $p['request']??'';
         $source = $p['source']??'';
         $op = $p['op']??null;
         Problem::check(is_string($id) && preg_match(Editor::REQUEST_ID,$id) && is_string($source)
-            && mb_strlen($source)<=32000 && trim($source)!=='' && !str_contains($source,"\0")
+            && mb_strlen($source)<=32000 && (trim($source)!=='' || $files) && !str_contains($source,"\0")
             && ($op===null || is_string($op)),'Пришли текст чека или ссылку из QR-кода.');
         $source = trim($source);
+        $files = ReceiptFiles::prepare($files);
+        $digest = $files ? hash('sha256',implode('',array_column($files,'checksum'))) : null;
         $qr = ReceiptME::read($source);
         $fiscal = $qr['fiscal']??null;
-        $known = $this->db->fetchAssociative('SELECT id,op,source FROM receipts WHERE id=? OR fiscal=? ORDER BY id=? DESC LIMIT 1',[$id,$fiscal,$id]);
+        $known = $this->db->fetchAssociative('SELECT id,op,source,digest FROM receipts
+            WHERE id=? OR fiscal=? OR digest=? ORDER BY id=? DESC LIMIT 1',[$id,$fiscal,$digest,$id]);
         if ($known) {
-            Problem::check($known['id']!==$id || $source===$known['source'],'Идентификатор загрузки уже использован.',409);
+            Problem::check($known['id']!==$id || ($source===$known['source'] && $known['digest']===$digest),
+                'Идентификатор загрузки уже использован.',409);
             Problem::check(!$op || $known['op']===$op,'Этот чек уже есть в бюджете. Проверь привязку.',409);
             return $this->show($known['id'])+['duplicate'=>true];
         }
@@ -109,8 +114,9 @@ final readonly class Receipts
             $version = $old['version'];
         }
         ReceiptDocument::check($data);
-        $this->db->executeStatement('INSERT INTO receipts(id,buyer,source,fiscal,op,op_version,data,due)
-            VALUES(?,?,?,?,?,?,?,now())',[$id,$buyer,$source,$fiscal,$op,$version,json_encode($data,JSON_THROW_ON_ERROR)]);
+        $this->db->executeStatement('INSERT INTO receipts(id,buyer,source,fiscal,digest,op,op_version,data,due)
+            VALUES(?,?,?,?,?,?,?,?,now())',[$id,$buyer,$source,$fiscal,$digest,$op,$version,json_encode($data,JSON_THROW_ON_ERROR)]);
+        (new ReceiptFiles($this->db))->save($id,$files);
         return $this->show($id)+['duplicate'=>false];
     }
 
@@ -122,6 +128,7 @@ final readonly class Receipts
         if ($action==='confirm' && $row['completed']) return $this->show($id);
         Problem::check($row['revision']===($p['version']??null),'Чек уже изменился. Обнови данные перед сохранением.',409);
         if ($action==='delete') {
+            (new ReceiptFiles($this->db))->remove($id);
             $this->db->executeStatement('DELETE FROM receipts WHERE id=?',[$id]);
             return ['deleted'=>true,'count'=>$this->count()];
         }

@@ -16,7 +16,9 @@ final readonly class Installation
         // Release the account lock before counting entries or contacting Telegram. RLS enforces access again.
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
         if ($action==='installationStats') {
-            $out = $this->db->fetchAssociative('SELECT * FROM installation_stats');
+            $out = $this->db->fetchAssociative("SELECT *,pg_total_relation_size('public.receipts')
+                +pg_total_relation_size('public.receipt_rules')+pg_total_relation_size('public.receipt_files') AS receipts
+                FROM installation_stats");
             if ($out) $out['invites'] += $this->db->fetchOne('SELECT count(*) FROM installation_invites WHERE expires>now()');
         } elseif (in_array($action,['installationInvites','createInstallationInvite','revokeInstallationInvite'],true)) {
             $out = $this->db->transactional(fn()=>(new InstallationInvites($this->db))->manage($action,$p));

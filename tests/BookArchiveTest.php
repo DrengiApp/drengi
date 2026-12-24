@@ -51,7 +51,8 @@ final class BookArchiveTest extends TestCase
             $order = match ($table) {
                 'history'=>'version', 'manual_rates','rate_rules'=>'asset,day', 'book_sources'=>'section,key', default=>'id',
             };
-            $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table ORDER BY $order");
+            $where = $table==='receipt_files' ? ' WHERE NOT previous' : '';
+            $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table$where ORDER BY $order");
         }
         $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
         $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,exception_tags,imported_through,controls,movements FROM books');
@@ -140,6 +141,42 @@ final class BookArchiveTest extends TestCase
         self::assertSame([],$accounts->overview()['books']);
         $db->fetchOne("SELECT set_config('drengi.book','other',true)");
         self::assertSame('Чужая книга',$db->fetchOne("SELECT name FROM objects WHERE id='secret'"));
+    }
+
+    public function testReceiptOriginalsInFullAndSeparateArchivesAndRollback(): void
+    {
+        $inbox = new Drengi\Receipts($this->db,'UTC','me','Demo');
+        $files = new Drengi\ReceiptFiles($this->db);
+        $png = (new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer(240)))->writeString('Example');
+        $pages = [$png,"%PDF-1.6\n%%EOF"];
+        $add = fn()=>$inbox->add(['request'=>$this->db->fetchOne('SELECT gen_random_uuid()')],$pages);
+        $receipt = $add()['receipt'];
+        self::assertSame($receipt['id'],$add()['receipt']['id']);
+        self::assertSame(['image/png','application/pdf'],array_column($receipt['files'],'mime'));
+        $photo = $receipt['files'][0]['id'];
+        $batch = $files->export(array_key_first($files->batches()))->getContent();
+        $full = $this->archive->export();
+        $meta = $this->archive->export(originals:false);
+        file_put_contents($this->path,$meta);
+        $preview = $this->load();
+        self::assertStringContainsString('оригиналов',implode(' ',$preview['warnings']));
+        $this->load($preview['confirm']);
+        self::assertFalse($files->listing($receipt['id'])[0]['stored']);
+        $this->load($this->load(null,true)['confirm'],true);
+        self::assertSame($png,$files->content($photo));
+        $this->load($this->load(null,true)['confirm'],true);
+        self::assertFalse($files->listing($receipt['id'])[0]['stored']);
+        file_put_contents($this->path,$batch);
+        $zip = new UploadedFile($this->path,'receipts.zip',test:true);
+        self::assertSame(2,$files->restore($zip)['added']);
+        self::assertSame(0,$files->restore($zip)['added']);
+        self::assertSame($png,$files->content($photo));
+        file_put_contents($this->path,$full);
+        $this->load($this->load()['confirm']);
+        self::assertSame($png,$files->content($photo));
+        $this->db->fetchOne("SELECT set_config('drengi.book','other',true)");
+        $this->expectException(Problem::class);
+        $files->content($photo);
     }
 
     public function testRoundTripAndUndo(): void

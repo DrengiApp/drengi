@@ -19,6 +19,7 @@ class BookData
         'book_sources'=>'section,key,fields',
         'receipts'=>'id,created,buyer,source,fiscal,digest,evidence,data,op,revision,completed,issue',
         'receipt_rules'=>'id,shop,name,unit,ref,template',
+        'receipt_files'=>'id,receipt,page,mime,bytes,checksum',
     ];
     private array $batch = [];
     private int $bytes = 0;
@@ -50,6 +51,14 @@ class BookData
         Problem::check(is_bool($row['member']) && is_string($row['id']) && is_string($row['name']), 'Проверь профиль участника.');
         $this->db->executeStatement('INSERT INTO pg_temp.archive_users VALUES (?,?,?)',
             [$row['id'],$row['name'],(int)$row['member']]);
+    }
+
+    public function receiptFile(array $file, ?string $bytes): void
+    {
+        if ($bytes!==null) ReceiptFiles::validate($file,$bytes);
+        $this->db->executeStatement("INSERT INTO pg_temp.receipt_files(id,receipt,page,mime,bytes,checksum,payload)
+            VALUES(?,?,?,?,?,?,decode(?,'base64'))",[$file['id'],$file['receipt'],$file['page'],$file['mime'],
+                $file['bytes'],$file['checksum'],$bytes!==null ? base64_encode($bytes) : null]);
     }
 
     public function add(string $table, array $row): void
@@ -160,6 +169,9 @@ class BookData
         if (!$native) $this->add('objects',['id'=>'me','kind'=>'author','name'=>'Вы · Дреньги','position'=>1]);
         $this->flush();
         $db = $this->db;
+        Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.receipt_files f LEFT JOIN pg_temp.receipts r ON r.id=f.receipt
+            GROUP BY r.id HAVING r.id IS NULL OR min(page)<>1 OR max(page)<>count(*) OR sum(bytes)>?",[ReceiptFiles::BATCH]),
+            'Проверь комплект файлов чека.');
         if (!$native) {
             $db->executeStatement("UPDATE pg_temp.assets a SET instrument=i.id FROM instruments i
                 WHERE (i.legacy=a.code OR (a.code='GRAM' AND i.id='native:ton')) AND a.crypto=(i.kind IN ('native','token'))");
@@ -341,13 +353,20 @@ class BookData
         $db->executeStatement('DELETE FROM public.book_sources');
         $db->executeStatement('DELETE FROM public.receipts');
         $db->executeStatement('DELETE FROM public.receipt_rules');
-        $this->install($settings,$native);
+        // The rollback ZIP contains file metadata. Swap originals in place, without a second copy in PHP.
+        if (!$undo) $db->executeStatement('DELETE FROM public.receipt_files WHERE previous');
+        $db->executeStatement('UPDATE public.receipt_files SET previous=NOT previous');
+        $this->install($settings,$native,$undo);
     }
 
-    public function install(array $settings, bool $native): void
+    public function install(array $settings, bool $native, bool $undo=false): void
     {
         $db = $this->db;
         foreach (self::COLUMNS as $table=>$cols) {
+            if ($table==='receipt_files') {
+                if ($undo) continue;
+                $cols .= ',payload';
+            }
             $order = match ($table) {
                 'entries' => $native ? ' ORDER BY id' : ' ORDER BY wall,id',
                 'history' => ' ORDER BY version',

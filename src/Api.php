@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'addReceipt','changeReceipt',
+        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles',
         'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
@@ -177,7 +177,7 @@ final class Api
     public function call(Request $request, string $action): Response
     {
         try {
-            $upload = in_array($action,['import','convert','append'],true);
+            $upload = in_array($action,['import','convert','append','uploadReceipt','restoreReceiptFiles'],true);
             $server = (bool)getenv('DRENGI_ORIGIN');
             Problem::check($this->validHost($request) && $request->headers->get('origin')===$this->origin() &&
                 !preg_match('/^Bearer\b/i',$request->headers->get('Authorization','')) &&
@@ -311,7 +311,7 @@ final class Api
     {
         $viewer = $budgets->viewer($p);
         if ($action==='oauthPreview') return (new OAuth($this->origin()))->preview($p['oauth'],$viewer);
-        $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable'],true);
+        $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable','receiptFile','exportReceiptFiles'],true);
         if ((isset($p['generation']) || $requireContext)
             && ($p['generation']??null)!==$viewer['generation']) {
             throw new Problem('Данные бюджета заменены. Перезагрузи страницу.',409,['replaced'=>true]);
@@ -320,7 +320,8 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook','export','import','convert','budgetAi','saveBudgetAi'],true)
+        if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook',
+            'export','import','convert','budgetAi','saveBudgetAi','receiptBatches','exportReceiptFiles','restoreReceiptFiles'],true)
             || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
@@ -350,6 +351,10 @@ final class Api
         if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download($viewer['bookId']);
         $r = new Reports($db,$zone);
         $receipts = new Receipts($db,$zone,$viewer['member'],$viewer['name']);
+        $media = new ReceiptFiles($db);
+        if ($action==='receiptFile') return $media->download($p['id']??'');
+        if ($action==='exportReceiptFiles') return $media->export($p['token']??'');
+        if ($action==='uploadReceipt' && isset($p['version'])) $p['version'] = (int)$p['version'];
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
         // Keep both settings under one request ID in the same transaction as the name/ID change.
@@ -371,6 +376,9 @@ final class Api
             'receipts' => $receipts->listing($p),
             'receipt' => $receipts->show($p['id']??''),
             'addReceipt' => $receipts->add($p),
+            'uploadReceipt' => $receipts->add($p,$request->files->all('pages')),
+            'receiptBatches' => ['batches'=>array_values($media->batches()),'fits'=>$media->fits()],
+            'restoreReceiptFiles' => $media->restore($request->files->get('file')),
             'changeReceipt' => $receipts->change($p),
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
             'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),

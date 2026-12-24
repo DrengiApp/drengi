@@ -24,19 +24,19 @@ final readonly class BookArchive
     public function __construct(private Connection $db, private string $zone='UTC') {}
 
     /** Export only the selected book, never access rights, sessions, request IDs or global prices. */
-    public function export(bool $operations=false): string
+    public function export(bool $operations=false, bool $originals=true): string
     {
         if ($operations) return $this->pack([],operations:true);
         $settings=$this->db->fetchAssociative('SELECT name,'.self::SETTINGS.',array_to_json(exception_tags) AS exception_tags FROM public.books');
         $settings['exception_tags']=json_decode($settings['exception_tags']);
         if (!$settings['exception_tags']) unset($settings['exception_tags']);
-        return $this->pack($settings);
+        return $this->pack($settings,originals:$originals);
     }
 
     private static function sections(string $format=self::FORMAT): array
     {
         $tables = BookData::COLUMNS;
-        if ($format!==self::RECEIPTS) unset($tables['receipts'],$tables['receipt_rules']);
+        if ($format!==self::RECEIPTS) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
         if ($format==='drengi-book/1') {
             unset($tables['book_sources']);
             $tables['history'] = str_replace('actor_id,','',$tables['history']);
@@ -53,7 +53,7 @@ final readonly class BookArchive
         };
     }
 
-    private function pack(array $settings, bool $converted=false, bool $operations=false): string
+    private function pack(array $settings, bool $converted=false, bool $operations=false, bool $originals=false): string
     {
         // During replacement the temporary tables already shadow the live budget.
         $schema = $converted ? 'pg_temp' : 'public';
@@ -65,6 +65,8 @@ final readonly class BookArchive
                 'SELECT EXISTS(SELECT FROM public.receipts) OR EXISTS(SELECT FROM public.receipt_rules)')
                 ? self::RECEIPTS : self::FORMAT;
             $meta = ['format'=>$format,'settings'=>$settings];
+            $media = new ReceiptFiles($this->db);
+            $originals = $originals && $format===self::RECEIPTS && $media->fits();
             if ($operations) $meta = ['format'=>self::TRANSACTIONS];
             elseif (!$converted) $meta['origin'] = $this->db->fetchOne('SELECT archive_id FROM public.books');
             Problem::check($path && $zip->open($path,ZipArchive::OVERWRITE)===true, 'Не удалось создать архив.',500);
@@ -72,6 +74,7 @@ final readonly class BookArchive
             foreach ($operations ? self::TRANSACTION_SECTIONS : self::sections($format) as $table=>$cols) {
                 $name = self::section($table);
                 $fields = preg_replace('/\b(wall|moment|minor|factor|eur)\b/','$1::text AS $1',$cols);
+                if ($table==='receipt_files') $fields .= ',payload IS NOT NULL AS stored';
                 if ($table==='objects') {
                     $fields = str_replace('through', "to_char(through AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS through", $fields);
                 }
@@ -94,8 +97,21 @@ final readonly class BookArchive
                             ) SELECT id FROM used)
                         SQL,
                 };
+                if ($table==='receipt_files') $where=' WHERE NOT previous';
                 $sql = "SELECT row_to_json(r) FROM (SELECT $fields FROM $schema.$table$where ORDER BY $sort) r";
                 foreach ($this->db->iterateColumn($sql) as $row) {
+                    if ($table==='receipt_files') {
+                        $file = json_decode($row,true,8,JSON_THROW_ON_ERROR);
+                        $file['path'] = null;
+                        if ($originals && $file['stored']) {
+                            $file['path'] = ReceiptFiles::path($file);
+                            Problem::check($zip->addFromString($file['path'],$media->content($file['id'])),
+                                'Не удалось сохранить оригинал чека.');
+                            $total += $file['bytes'];
+                        }
+                        unset($file['stored']);
+                        $row = json_encode($file,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
+                    }
                     if ($table==='icons') {
                         $icon = json_decode($row,true,8,JSON_THROW_ON_ERROR);
                         $id = $icon['id'];
@@ -117,6 +133,7 @@ final readonly class BookArchive
                 Problem::check(fflush($fp) && $zip->addFile(stream_get_meta_data($fp)['uri'],"$name.jsonl"),
                     'Не удалось добавить файл в архив.',500);
             }
+            Problem::check($zip->numFiles<8192,'Слишком много вложений для одного архива.');
             Problem::check($zip->addFromString('manifest.json',json_encode($meta,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) && $zip->close(),
                 'Не удалось сохранить архив.',500);
             clearstatcache(true,$path);
@@ -156,6 +173,7 @@ final readonly class BookArchive
             $hash = hash_init('sha256');
             $rows = 0;
             $names = explode(',',!$legacy && $table==='icons' ? 'id,path,sha256' : $cols);
+            if ($table==='receipt_files') $names[] = 'path';
             try {
                 while (($line=fgets($stream,8388610))!==false) {
                     hash_update($hash,$line);
@@ -180,6 +198,16 @@ final readonly class BookArchive
                         Problem::check($png && strlen($png)<=524288 && hash('sha256',$png)===$row->sha256,
                             'Не совпала контрольная сумма PNG.');
                         $data->add('icons',['id'=>$row->id,'png'=>base64_encode($png)]);
+                    } elseif ($table==='receipt_files') {
+                        $path = ReceiptFiles::path((array)$row);
+                        $bytes = null;
+                        if ($row->path!==null) {
+                            Problem::check($row->path===$path && isset($files[$prefix.$path]),'Не найден файл чека.');
+                            unset($files[$prefix.$path]);
+                            $bytes = $zip->getFromName($prefix.$path,ReceiptFiles::MAX+1);
+                            Problem::check(is_string($bytes),'Не удалось прочитать файл чека.');
+                        }
+                        $data->receiptFile((array)$row,$bytes);
                     } elseif ($table==='archive_users') {
                         $data->user((array)$row);
                     } elseif ($table==='book_sources') {
@@ -267,6 +295,9 @@ final readonly class BookArchive
                 $legacy = $meta['format']==='drengi-book/1';
                 $format = $partial ? 'Операции Drengi' : ($undo ? 'Предыдущая копия' : 'Архив Drengi');
                 $settings = self::native($zip,$prefix,$meta,$data,$names,$partial);
+                if (!$undo && $this->db->fetchOne('SELECT 1 FROM pg_temp.receipt_files WHERE payload IS NULL')) {
+                    $warnings[] = 'Часть оригиналов чеков хранится отдельно. После переноса загрузи архивы вложений.';
+                }
                 if ($legacy) $replacementWarnings[] = 'Архив первой версии. Название бюджета и настройки участников останутся местными.';
                 $native = true;
             } else {
@@ -382,7 +413,7 @@ final readonly class BookArchive
                 } else {
                     $map = $data->separateGhosts($same,$historical);
                     if (isset($self)) $self['id'] = $map[$self['id']]??$self['id'];
-                    $data->replace($this->export(),$settings,$native,$undo);
+                    $data->replace($this->export(originals:false),$settings,$native,$undo);
                 }
                 if (isset($self)) {
                     $viewer = $budgets->viewer([]);
@@ -395,7 +426,7 @@ final readonly class BookArchive
                     }
                 }
                 // Reject a book that would make the next export (including undo) impossible before commit.
-                $this->export();
+                $this->export(originals:false);
             }
             return compact('format','before','after','warnings','replacementWarnings','replaceError','authors',
                 'confirm','createConfirm','createdBook','applied','canConvert');

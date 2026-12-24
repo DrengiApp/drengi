@@ -50,7 +50,7 @@ export type InstallationRights = {version:string;users:{id:string;login:string;t
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
-  books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number}
+  books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number;receipts:number}
 export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
 export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration}

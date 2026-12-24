@@ -9,13 +9,14 @@ const host=location.host
 const totals={users:['Пользователи','people'],books:['Бюджеты','wallet'],accounts:['Счета','bank'],operations:['Операции','sheet']}
 const access={sessions:'Действующие сеансы',services:'Сервисные аккаунты',keys:'API-ключи',invites:'Активные приглашения'}
 const storage=computed(()=>{
-  const {journal,history,archives,rates,bytes}=props.stats
+  const {journal,history,archives,rates,receipts,bytes}=props.stats
   return [
     {label:'Журнал',size:journal,color:'var(--mint-text)'},
     {label:'История правок',size:history,color:'var(--sky)'},
+    {label:'Чеки и оригиналы',size:receipts,color:'var(--red)'},
     {label:'Архивы и импорт',size:archives,color:'var(--lilac)'},
     {label:'Курсы',size:rates,color:'var(--gold)'},
-    {label:'Прочее',size:Math.max(0,bytes-journal-history-archives-rates),color:'var(--dim)'}
+    {label:'Прочее',size:Math.max(0,bytes-journal-history-archives-rates-receipts),color:'var(--dim)'}
   ]
 })
 function size(bytes:number){
