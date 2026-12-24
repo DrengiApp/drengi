@@ -1309,6 +1309,7 @@ async function test(browser){
   const mcpBook=await api(owner,'createBook',{identity:id,name:'Ассистент',profile:'Автор'})
   const mcpContext=context(await catalog(owner,mcpBook.book))
   await require('./mcp.cjs').writes(base,mcpContext,(action,data)=>api(owner,action,{...mcpContext,identity:id,...data}))
+  await require('./oauth.cjs')({base,pg:await page(320),api,layout,click,fill,ownerPass,id,book:mcpBook.book})
   await api(bob,'profile',{...member,target:'me',name:'Подмена'},403)
   const directory=await api(bob,'people',member)
   assert.ok(!JSON.stringify(directory).includes('local-owner')&&!JSON.stringify(directory).includes(id))

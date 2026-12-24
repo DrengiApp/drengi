@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey'];
+        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -47,6 +47,12 @@ final class Api
             return new Response('',403);
         }
         return Mcp::serve($request,$this->origin(),$budget);
+    }
+
+    public function oauth(Request $request, string $endpoint, string $budget=''): Response
+    {
+        if (!$this->validHost($request)) return new Response('',403);
+        return (new OAuth($this->origin()))->serve($request,$endpoint,$budget);
     }
 
     public function v1(Request $request, string $resource, string $budget='', ?string $id=null): Response
@@ -281,6 +287,10 @@ final class Api
                 $res->headers->clearCookie($this->cookie(),$server?'/':'/api',null,$server,true,'strict');
                 return $res;
             }
+            if ($action==='oauthPreview' || $action==='oauthApprove') {
+                $p['oauth'] = (new OAuth($this->origin()))->consent($p['ticket']??null);
+                $p['book'] = $p['oauth']['book'];
+            }
             $book = $p['book']??null;
             Problem::check(is_string($book) && $book!=='' && strlen($book)<=128 && !str_contains($book,"\0"),'Недоступный бюджет.',403);
             $out = Database::inBook($db,$book,
@@ -299,6 +309,7 @@ final class Api
     private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|Response
     {
         $viewer = $budgets->viewer($p);
+        if ($action==='oauthPreview') return (new OAuth($this->origin()))->preview($p['oauth'],$viewer);
         $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable'],true);
         if ((isset($p['generation']) || $requireContext)
             && ($p['generation']??null)!==$viewer['generation']) {
@@ -348,7 +359,7 @@ final class Api
             }
             if ($settings) $edit('settings',$settings+['request'=>$p['request']??null]);
         }
-        if ($action==='createApiKey' || $action==='saveBudgetAi') {
+        if (in_array($action,['createApiKey','saveBudgetAi','oauthApprove'],true)) {
             Problem::check(isset($p['identity']),'Обнови страницу перед изменением настроек ключа.',409);
             $accounts->requireRecent($p,allowPassword:true);
         }
@@ -363,6 +374,7 @@ final class Api
                 'mcp'=>$this->origin().'/mcp/'.rawurlencode($viewer['bookId']),
                 'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookId']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
+            'oauthApprove' => (new OAuth($this->origin()))->approve($db,$p,$viewer),
             'revokeApiKey' => (new ApiKeys($db))->revoke($p),
             'profile' => $budgets->profile($p,$viewer),
             'assignAuthor' => $budgets->assignAuthor($p,$viewer),

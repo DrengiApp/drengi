@@ -20,7 +20,8 @@ final readonly class Mcp implements ToolHandlerInterface
 
     public static function serve(Request $request, string $origin, string $budget): Response
     {
-        if ($request->query->count()) return new Response('',400);
+        $resource = $origin.'/mcp/'.$budget;
+        if ($request->getRequestUri()!=='/mcp/'.$budget) return new Response('',400);
         try {
             $db = Database::open();
             $keys = new ApiKeys($db);
@@ -28,7 +29,7 @@ final readonly class Mcp implements ToolHandlerInterface
             // Authenticate again inside the tool's transaction, after acquiring any book lock.
             // Exceptions must leave that transaction before the SDK turns them into tool results.
             $inBook = static fn(bool $write, \Closure $action)=>Database::inBook($db,$budget,
-                static fn()=>$action(new ApiV1($db,$origin,$keys->authenticate($auth)),$db),$write);
+                static fn()=>$action(new ApiV1($db,$origin,$keys->authenticate($auth,$resource)),$db),$write);
             $permissions = $inBook(false,static fn(ApiV1 $api)=>$api->read('root',null,[])['permissions']);
             if ($request->getRealMethod()!=='POST') return new Response('',405,['Allow'=>'POST']);
             if ($request->getContentTypeFormat()!=='json') return new Response('',415);
@@ -43,12 +44,14 @@ final readonly class Mcp implements ToolHandlerInterface
             $headers = array_intersect_key($request->headers->all(),array_flip([
                 'accept','content-type','origin','mcp-protocol-version','mcp-method','mcp-name',
             ]));
-            $http = new ServerRequest('POST',$origin.'/mcp/'.$budget,$headers,$request->getContent());
+            $http = new ServerRequest('POST',$resource,$headers,$request->getContent());
             $result = $builder->build()->run(new StreamableHttpTransport($http,
                 middleware:[new DnsRebindingProtectionMiddleware([parse_url($origin,PHP_URL_HOST)])]));
             return new Response((string)$result->getBody(),$result->getStatusCode(),$result->getHeaders());
         } catch (Problem $e) {
-            return new Response('',$e->getCode(),$e->getCode()===401 ? ['WWW-Authenticate'=>'Bearer'] : []);
+            $challenge = 'Bearer resource_metadata="'.$origin.'/.well-known/oauth-protected-resource/mcp/'.$budget.'", scope="mcp"';
+            if ($request->headers->has('Authorization')) $challenge .= ', error="invalid_token"';
+            return new Response('',$e->getCode(),$e->getCode()===401 ? ['WWW-Authenticate'=>$challenge] : []);
         } catch (\Throwable $e) {
             error_log('Drengi MCP: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
             return new Response('',500);

@@ -45,6 +45,7 @@ async function copy(what:keyof typeof addresses|'secret'){
       <small>Передавай ключ в заголовке <code>Authorization: Bearer &lt;ключ&gt;</code>. Не добавляй его в адрес.</small>
     </template>
     <small v-else>GET к корню API покажет владельца, права и ссылки на данные.</small>
+    <small v-if="!secret">Для MCP с OAuth скопируй адрес MCP в клиент. Войди в Дреньги и выбери права подключения. Создавать ключ вручную не нужно.</small>
     <small class="mint" role="status">{{message}}</small>
   </div>
 </template>

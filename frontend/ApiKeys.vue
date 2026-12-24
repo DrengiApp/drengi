@@ -3,6 +3,7 @@ import {computed,ref,useId} from 'vue'
 import {account,api,Failure,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
 import ApiConnection from './ApiConnection.vue'
 import Credentials from './Credentials.vue'
+import KeyRights,{actions,canMerge,catalogActions,scopes} from './KeyRights.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -17,17 +18,9 @@ const titles={issue:'Новый API-ключ',ready:'Ключ создан',revo
 const screen=ref<keyof typeof titles>()
 const reauth=ref<{passwordOnly:boolean}>()
 const id=useId(),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
-const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 const scope=ref<ApiKey['scope']>('identity')
-const actions={create:'Создавать',update:'Редактировать',void:'Отменять'}
-const catalogActions={create:'Добавлять',update:'Редактировать',delete:'Удалять'}
-const canMerge=(rights:ApiKey['catalogWrites'])=>rights.includes('create')&&rights.includes('delete')
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
-function resetRights(){
-  writes.value=[]
-  catalogWrites.value=[]
-}
 function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites']){
   const list=[]
   if(ops.length)list.push('Операции — '+ops.map(r=>actions[r].toLowerCase()).join(', '))
@@ -54,7 +47,8 @@ function back(){
 function issue(){
   name.value=''
   scope.value='identity'
-  resetRights()
+  writes.value=[]
+  catalogWrites.value=[]
   show('issue')
 }
 async function create(){
@@ -100,6 +94,7 @@ async function revoke(){
             <strong :id="id+key.id">{{key.name}}</strong>
             <small>от {{new Date(key.created*1000).toLocaleDateString('ru',{timeZone:zone})}}</small>
           </span>
+          <small v-if="key.redirect&&key.expires">MCP · <bdi>{{key.redirect}}</bdi> · {{key.expires*1000>Date.now()?'до':'истёк'}} {{timestamp(key.expires)}}</small>
           <small>{{scopes[key.scope]}}</small>
           <small>{{summary(key.writes,key.catalogWrites)}}</small>
           <small v-if="key.lastUsed!==null" class="usage">
@@ -143,38 +138,7 @@ async function revoke(){
       <label class="field">Название ключа
         <input v-model.trim="name" name="keyName" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
       </label>
-      <fieldset class="scopes" :disabled="busy">
-        <legend>Что разрешить читать</legend>
-        <label v-for="(label,value) in scopes" :key="value" class="flex" :for="id+value">
-          <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="resetRights">
-          {{label}}
-        </label>
-      </fieldset>
-      <template v-if="scope!=='identity'">
-        <fieldset class="scopes rights" :disabled="busy">
-          <legend>Операции</legend>
-          <template v-for="(label,value) in actions" :key="value">
-            <label v-if="scope==='ledger'||value==='create'" class="flex">
-              <input type="checkbox" name="writes" v-model="writes" :value="value" :aria-label="label+' операции'">
-              {{label}}
-            </label>
-          </template>
-          <small v-if="writes.includes('update')||writes.includes('void')">Права действуют и для операций других участников.</small>
-          <small v-else-if="scope!=='ledger'">Для правки и отмены нужен доступ ко всему учёту.</small>
-        </fieldset>
-        <fieldset class="scopes rights" :disabled="busy">
-          <legend>Справочники</legend>
-          <label v-for="(label,value) in catalogActions" :key="value" class="flex">
-            <input type="checkbox" name="catalogWrites" v-model="catalogWrites" :value="value" :aria-label="label+' элементы справочников'">
-            {{label}}
-          </label>
-          <small aria-live="polite">Счета, категории, источники доходов, валюты и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту и ограничения счетов.</template>
-            <template v-if="catalogWrites.includes('delete')"> Неиспользуемые элементы можно удалить навсегда.</template>
-            <strong v-if="canMerge(catalogWrites)"> Добавление и удаление вместе разрешают объединять дубли. Во всех операциях ссылки на дубль заменятся, сам дубль удалится.</strong>
-          </small>
-        </fieldset>
-      </template>
-      <small v-if="!writes.length&&!catalogWrites.length">Ключ сможет только читать данные.</small>
+      <KeyRights v-model:scope="scope" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
       <button type="submit" class="primary" :disabled="busy">Создать ключ</button>
     </form>
     <Notice :error="error"/>
@@ -192,10 +156,4 @@ async function revoke(){
 [role=status]:empty {position:absolute}
 .people-list .link {min-height:40px}
 form.stack {gap:11px;overflow-wrap:anywhere}
-.scopes legend {font-weight:600}
-.scopes label {min-height:44px;cursor:pointer;gap:10px}
-.rights {display:flex;flex-wrap:wrap;column-gap:9px}
-.rights label {gap:6px}
-.rights small {flex-basis:100%}
-.scopes input[type=radio] {width:1.2rem;height:1.2rem}
 </style>

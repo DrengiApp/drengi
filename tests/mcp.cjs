@@ -99,6 +99,7 @@ module.exports=async function testMcp(base,member,token,browser){
   console.log('OK MCP: protocol negotiation, budget isolation, permissions, catalogs, balances, reports and cursor paging')
 }
 
+module.exports.client=client
 module.exports.writes=async function testMcpWrites(base,member,browser){
   const url=base+'mcp/'+member.book
   async function connect(options){

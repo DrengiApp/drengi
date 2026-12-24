@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {nextTick,ref,watch} from 'vue'
 import {account,api,asof,books,bootstrap,changes,dark,day,hidden,inviteToken,iso,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
-  local,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
+  local,oauthTicket,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
 import Setup from './Setup.vue'
 import TelegramReturn from './TelegramReturn.vue'
+import OAuthConsent from './OAuthConsent.vue'
 import Books from './Books.vue'
 import People from './People.vue'
 import Settings from './Settings.vue'
@@ -127,7 +128,7 @@ async function exit(){
     await api('logout')
   }catch(e){problem.value=(e as Error).message}
 }
-if(!telegramCallback)bootstrap().then(openSettings)
+if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
 </script>
 <template>
   <template v-if="!locked && !replaced && state">
@@ -209,7 +210,7 @@ if(!telegramCallback)bootstrap().then(openSettings)
     <section class="panel">
       <div class="between">
         <span class="brand"><img src="./mark.svg" alt="">Дреньги</span>
-        <button v-if="setupZones||telegramCallback" class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark">
+        <button v-if="setupZones||telegramCallback||oauthTicket!==null" class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark">
           <Icon :name="dark?'sun':'moon'"/>
         </button>
       </div>
@@ -219,6 +220,7 @@ if(!telegramCallback)bootstrap().then(openSettings)
         <button class="primary" @click="reload">Перезагрузить страницу</button>
       </template>
       <TelegramReturn v-else-if="telegramCallback" :callback="telegramCallback"/>
+      <OAuthConsent v-else-if="oauthTicket!==null" :ticket="oauthTicket"/>
       <Setup v-else-if="setupZones"/>
       <Access v-else-if="locked||account && inviteToken!==null"/>
       <template v-else-if="account && (unavailable||!books.length)">

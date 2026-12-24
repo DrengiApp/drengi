@@ -18,9 +18,12 @@ final class ApiKeys
             array_to_json(catalog_writes) AS "catalogWrites",floor(extract(epoch FROM created_at))::bigint AS created,
             floor(extract(epoch FROM last_used_at))::bigint AS "lastUsed",
             CASE WHEN created_at<tracked_since AND (last_used_at IS NULL OR last_used_at<tracked_since)
-                THEN floor(extract(epoch FROM tracked_since))::bigint END AS "trackedSince"
-            FROM api_keys WHERE member=? ORDER BY created_at DESC,id',[$owner]);
+                THEN floor(extract(epoch FROM tracked_since))::bigint END AS "trackedSince",
+            g.redirect_uri AS redirect,floor(extract(epoch FROM g.expires))::bigint AS expires
+            FROM api_keys LEFT JOIN oauth_grants g ON g.key_id=id WHERE member=? ORDER BY created_at DESC,id',[$owner]);
         foreach ($keys as &$key) {
+            if ($key['redirect']===null) unset($key['redirect'],$key['expires']);
+            else $key['redirect'] = parse_url($key['redirect'],PHP_URL_HOST);
             $key['writes'] = json_decode($key['writes']);
             $key['catalogWrites'] = json_decode($key['catalogWrites']);
         }
@@ -69,12 +72,17 @@ final class ApiKeys
     }
 
     /** Inside Database::inBook, with an empty book only for discovery. Never use a browser session. */
-    public function authenticate(string $authorization): array
+    public function authenticate(string $authorization, ?string $resource=null): array
     {
         $this->usedDigest = null;
         $error = 'Укажи действующий API-ключ для этого бюджета.';
-        Problem::check(preg_match('/^(?i:Bearer) +(drg_[a-f0-9]{64})$/D',$authorization,$match)===1,$error,401);
+        Problem::check(preg_match('/^(?i:Bearer) +((?:drg|dga)_[a-f0-9]{64})$/D',$authorization,$match)===1,$error,401);
         $digest = hash('sha256',$match[1]);
+        if (str_starts_with($match[1],'dga_')) {
+            Problem::check($resource!==null,$error,401);
+            $digest = $this->db->fetchOne('SELECT oauth_key(?,?)',[$digest,$resource]);
+            Problem::check((bool)$digest,$error,401);
+        }
         $this->db->fetchOne("SELECT set_config('drengi.api_key',?,true)",[$digest]);
         $identity = $this->db->fetchAssociative('SELECT * FROM api_identity');
         Problem::check((bool)$identity,$error,401);

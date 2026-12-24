@@ -62,9 +62,12 @@ export const registration=ref<Registration>('invite')
 type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;ids:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
+  redirect?:string;expires?:number
   scope:'identity'|'catalog'|'balances'|'ledger'
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;mcp:string;keys:ApiKey[]}
+export type OAuthRequest = {client:string;redirect:string;deny:string;offline:boolean;refresh:boolean;budget:string;profile:string
+  context:{member:string;access:string;generation:string}}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
 export type Catalog = {revision:number;ratesVersion:string;
@@ -84,6 +87,8 @@ export const currencyList=[{id:'eur',name:'€',keywords:'EUR'},{id:'usd',name:'
   {id:'btc',name:'₿',keywords:'BTC'},{id:'eurmtl',name:'EURMTL'}]
 export const telegramCallback=location.pathname==='/auth/telegram'?new URLSearchParams(location.search):null
 if(telegramCallback)history.replaceState(null,'','/')
+export const oauthTicket=new URLSearchParams(location.hash.slice(1)).get('oauth')
+if(oauthTicket!==null)history.replaceState(null,'','/')
 export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invite')
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
@@ -365,6 +370,7 @@ export type ActiveSession = {id:string;created:number;expires:number;current:boo
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
+  oauthPreview:OAuthRequest; oauthApprove:{redirect:string}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
   telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;otp:boolean;name:string;username:string;login:string|null}
@@ -437,7 +443,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
-    'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete',
+    'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
     'installationInvites','createInstallationInvite','revokeInstallationInvite',
     'telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)

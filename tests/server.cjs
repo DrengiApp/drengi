@@ -140,6 +140,10 @@ async function main(){
   await post('/api/session',{},403,{'X-Forwarded-Proto':'http'})
   await post('/api/v1',{},403,{host:'other.test'})
   await post('/api/v1',{},403,{'X-Forwarded-Proto':'http'})
+  for(const path of ['/mcp/family-home','/oauth/register','/oauth/token']){
+    await post(path,{},403,{host:'other.test'})
+    await post(path,{},403,{'X-Forwarded-Proto':'http'})
+  }
   for(let i=0;i<5;i++)await post('/api/setup',{code:'wrong'},403)
   await post('/api/setup',{code:initial},403)
   const expired=code(server('code'))
@@ -249,6 +253,7 @@ async function main(){
     await page.getByText('Адреса API',{exact:true}).click()
     const endpoint=origin+'/api/v1/budgets/family-home'
     await page.getByText(endpoint,{exact:true}).waitFor()
+    await page.getByText(origin+'/mcp/family-home',{exact:true}).waitFor()
     await click('Создать ключ')
     await input('keyName','Проверка HTTPS')
     await page.getByRole('radio',{name:/Весь учёт/}).check()
@@ -265,6 +270,18 @@ async function main(){
     const result=await page.evaluate(async ()=>{
       const token=document.querySelector('code.api-value').textContent
       const options={credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+token}}
+      const mcp='/mcp/family-home'
+      const challenge=await fetch(mcp,{method:'POST'})
+      const metadata=location.origin+'/.well-known/oauth-protected-resource'+mcp
+      if(challenge.status!==401||!challenge.headers.get('www-authenticate')?.includes(metadata))throw new Error('Missing OAuth challenge')
+      const resource=await (await fetch(metadata)).json()
+      const server=await (await fetch('/.well-known/oauth-authorization-server')).json()
+      if(resource.resource!==location.origin+mcp||resource.authorization_servers[0]!==location.origin||
+        server.issuer!==location.origin||server.token_endpoint!==location.origin+'/oauth/token')throw new Error('Unexpected OAuth origin')
+      const list=await fetch(mcp,{...options,method:'POST',headers:{...options.headers,'Content-Type':'application/json',
+        Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})})
+      if(!(await list.json()).result.tools.some(t=>t.name==='create_catalog_item'))throw new Error('Missing MCP catalog tool')
       const root=await (await fetch('/api/v1/',options)).json()
       const spec=await (await fetch(root.links.openapi,{credentials:'omit'})).json()
       if(new URL(root.links.budget).origin!==location.origin)throw new Error('Unexpected API origin')
