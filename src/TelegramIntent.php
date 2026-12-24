@@ -57,6 +57,11 @@ final class TelegramIntent
         if ($patch['kind']==='keep') unset($patch['kind']);
         $kind = $patch['kind']??$draft['kind']??null;
         Problem::check(in_array($kind,['expense','income','transfer','exchange'],true),$error);
+        // A missing model match must not silently turn an explicit card payment into default cash (or vice versa).
+        if (!$draft && $kind!=='transfer' && $patch['account']===null
+            && preg_match('/\b(?:(?:с|на|по)\s+(?:банковск\p{L}+\s+)?карт[ыуе]|картой|наличными|наличкой|налом)\b/iu',$text)) {
+            $patch['account'] = 0;
+        }
         foreach (self::LISTS as $field=>$list) {
             if ($patch[$field]===null) continue;
             $n = $patch[$field];
