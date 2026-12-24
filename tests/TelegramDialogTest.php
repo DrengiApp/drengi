@@ -605,6 +605,62 @@ final class TelegramDialogTest extends TestCase
         self::assertSame([],$this->chat->dialog());
     }
 
+    public function testReceiptAlbumKeepsPurchaseAcrossUpdatesAndBudgetSwitch(): void
+    {
+        $id = $this->send('20 замороженное');
+        $this->tap($id,'Применить');
+        $saved = $this->chat->receipt($id);
+        $this->consent('other',true);
+        $this->chat->setMain(array_find_key($this->chat->books(),static fn($b)=>$b['book']==='other'));
+        $this->chat->remember([]);
+        $photo = static fn($n,$extra=[])=>['update_id'=>$n,'message'=>['chat'=>['id'=>1234,'type'=>'private'],
+            'from'=>['id'=>1234,'is_bot'=>false],'date'=>time(),'message_id'=>$n,'media_group_id'=>'album',
+            'photo'=>[['file_id'=>'small'],['file_id'=>'page'.$n]]]+$extra];
+        $batch = [$photo(51,['reply_to_message'=>['message_id'=>$id,'from'=>['id'=>100]]])];
+        $downloads = $replies = [];
+        $http = static function ($url,$fields) use (&$batch,&$downloads,&$replies) {
+            $method = basename($url);
+            if ($method==='file.png') {
+                return [200,base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')];
+            }
+            if ($method==='getFile') $downloads[] = $fields['file_id'];
+            if ($method==='sendMessage') $replies[] = $fields['text'];
+            $response = match ($method) {
+                'getUpdates'=>$batch,
+                'getFile'=>['file_path'=>'photos/file.png'],
+                'sendMessage'=>['message_id'=>55],
+            };
+            return [200,json_encode(['ok'=>true,'result'=>$response])];
+        };
+        $worker = new TelegramWorker($this->db,$this->settings,$this->ai,$http);
+        $worker->poll();
+        $batch = [$photo(52)];
+        $worker->poll();
+        self::assertSame([],$downloads);
+        $this->db->executeStatement("UPDATE telegram_albums SET updated=clock_timestamp()-interval '4 seconds'");
+        $worker->poll();
+        $worker->poll();
+        self::assertSame(['page51','page52'],$downloads);
+        self::assertCount(1,$replies);
+        self::assertStringContainsString('Чек прикреплён к расходу · Личный бюджет',$replies[0]);
+        Database::inBook($this->db,'personal',static function ($db) use ($saved) {
+            self::assertSame([$saved['op']],$db->fetchFirstColumn('SELECT op FROM receipts'));
+            self::assertSame([1,2],$db->fetchFirstColumn('SELECT page FROM receipt_files ORDER BY page'));
+        },true);
+        Database::inBook($this->db,'other',static fn($db)=>self::assertSame(0,$db->fetchOne('SELECT count(*) FROM receipts')),true);
+    }
+
+    public function testNoReceiptIfAccessRevokedDuringDownload(): void
+    {
+        $event = ['pages'=>[['file_id'=>'image']],'id'=>20,'date'=>time()];
+        $input = fn()=>new TelegramDialog($this->db,$this->chat,$this->ai,$event);
+        $download = $input()->respond();
+        $result = $download(static fn()=>'',static fn()=>'%PDF-1.6');
+        $this->consent('personal',false);
+        $input()->respond($result);
+        Database::inBook($this->db,'personal',static fn($db)=>self::assertSame(0,$db->fetchOne('SELECT count(*) FROM receipts')),true);
+    }
+
     public function testPollingIgnoresStrangersAndRetriesDeliveryWithoutReposting(): void
     {
         $message = static fn($chat,$id,$body)=>['update_id'=>$id,'message'=>['chat'=>['id'=>$chat,'type'=>'private'],

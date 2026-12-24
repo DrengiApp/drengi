@@ -54,21 +54,24 @@ final readonly class TelegramWorker
         $this->db->fetchOne("SELECT set_config('drengi.bot',?,false)",[$bot]);
         $this->deliver($bot,$version,$api);
         if (!$this->current($bot,$version)) return true;
-        $updates = $api->call('getUpdates',['timeout'=>20,'limit'=>10,'offset'=>$this->offset(),
-            'allowed_updates'=>['message','callback_query','my_chat_member']]);
+        $album = $this->db->fetchOne("SELECT event FROM telegram_albums
+            WHERE updated<=clock_timestamp()-interval '3 seconds' ORDER BY updated LIMIT 1");
+        $updates = $album ? [null] : $api->call('getUpdates',[
+            'timeout'=>$this->db->fetchOne('SELECT 1 FROM telegram_albums') ? 3 : 20,
+            'limit'=>10,'offset'=>$this->offset(),'allowed_updates'=>['message','callback_query','my_chat_member']]);
         Problem::check(is_array($updates) && array_is_list($updates),'Некорректный ответ Telegram.',502);
         foreach ($updates as $update) {
             $id = $update['update_id']??null;
-            Problem::check(is_int($id) && $id>=0,'Telegram не вернул номер обновления.',502);
-            $event = TelegramChat::incoming($bot,$update);
+            Problem::check($album || (is_int($id) && $id>=0),'Telegram не вернул номер обновления.',502);
+            $event = $album ? ['collected'=>true]+json_decode($album,true,16,JSON_THROW_ON_ERROR) : TelegramChat::incoming($bot,$update);
             $process = function (?array $inference=null) use ($id,$event,$bot,$version) {
                 return $this->db->transactional(function () use ($id,$event,$bot,$version,$inference) {
                     if (!$this->current($bot,$version)) return false;
-                    if ($id<$this->offset()) return true;
+                    if ($id!==null && $id<$this->offset()) return true;
                     if ($event) {
                         $chat = new TelegramChat($this->db,$bot,$event['chat']);
                         $chat->scope();
-                        if (!$inference) $chat->contact($event);
+                        if (!$inference && $id!==null) $chat->contact($event);
                         $dialog = new TelegramDialog($this->db,$chat,$this->ai,$event,$this->provider);
                         $out = $dialog->respond($inference);
                         if ($out instanceof \Closure) return $out;
@@ -78,13 +81,18 @@ final readonly class TelegramWorker
                                 [$bot,$chat->chat,self::stamp($dialog->books),json_encode($out,JSON_THROW_ON_ERROR)]);
                         }
                     }
+                    if ($id===null) {
+                        $this->db->executeStatement('DELETE FROM telegram_albums WHERE chat_id=? AND album=?',
+                            [$event['chat'],$event['album']]);
+                        return true;
+                    }
                     $this->db->executeStatement('INSERT INTO telegram_offsets(bot_id,next_update,updated) VALUES (?,?,now())
                         ON CONFLICT(bot_id) DO UPDATE SET next_update=excluded.next_update,updated=now()',[$bot,$id+1]);
                     return true;
                 });
             };
             $result = $process();
-            while ($result instanceof \Closure) $result = $process($result($api->voice(...)));
+            while ($result instanceof \Closure) $result = $process($result($api->voice(...),$api->attachment(...)));
             if (!$result) break;
             $this->deliver($bot,$version,$api);
         }

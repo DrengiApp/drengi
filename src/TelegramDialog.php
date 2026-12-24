@@ -18,11 +18,11 @@ final class TelegramDialog
     public function __construct(private Connection $db, private TelegramChat $chat, private AiSettings $ai,
         private array $event, private ?\Closure $provider=null) {}
 
-    /** A closure is a request for speech/text processing, never a request to write an operation. */
+    /** A closure performs external I/O outside the transaction. Recheck access on return. */
     public function respond(?array $inference=null): array|\Closure
     {
         $e = $this->event;
-        if (!isset($e['text']) && !isset($e['voice']) && !isset($e['callback'])) return [];
+        if (!isset($e['text']) && !isset($e['voice']) && !isset($e['callback']) && !isset($e['pages'])) return [];
         $actor = $this->chat->actor();
         if (!$actor || ($e['date']??PHP_INT_MAX)<$actor['linked']) return [];
         $this->books = $this->chat->books();
@@ -53,6 +53,7 @@ final class TelegramDialog
         $receipt = null;
         $new = false;
         $text = $e['text']??'';
+        if (isset($e['pages']) || ReceiptME::read($text)) return $this->receiveReceipt($inference);
         $command = explode(' ',$text,2)[0];
         $saved = in_array($e['data']??null,['edit','new'],true);
         $deleting = ($this->state['input']??null)==='reason';
@@ -133,6 +134,61 @@ final class TelegramDialog
                 $this->chat->defaults($this->access,$this->form->defaults());
             }
             return $this->act($action,$new,$receipt,$inference);
+        },true,$book['member']);
+    }
+
+    private function receiveReceipt(?array $inference): array|\Closure
+    {
+        $e = $this->event;
+        $link = null;
+        if (isset($e['reply'])) {
+            $link = $this->chat->receipt($e['reply']);
+            Problem::check($link!==null,'Ответь на сообщение бота с записанным расходом.');
+            $this->access = $link['access_id'];
+        } elseif (isset($e['access'])) {
+            $this->access = $e['access'];
+        } else {
+            Problem::check($this->valid(),self::EXPIRED);
+        }
+        $book = $this->books[$this->access??'']??null;
+        Problem::check($book && !$book['excluded'] && $e['date']>=$book['enabled']
+            && ($e['permission']??$book['permission'])===$book['permission'],'Проверь доступ к бюджету чека.');
+        $ambiguous = !$link && !isset($e['access'],$e['collected']) && !isset($this->state['access'])
+            && !$book['favorite'] && count(array_filter($this->books,static fn($b)=>!$b['excluded']))>1;
+        if (isset($e['album']) && empty($e['collected'])) {
+            $this->chat->album($e,$ambiguous ? null : $this->access,$book['permission']);
+            return [];
+        }
+        Problem::check(!$ambiguous,'Выбери бюджет через /menu и отправь чек ещё раз.');
+        Problem::check(empty($e['invalid']),'Раздели альбом по покупкам и отправь заново.');
+        $stamp = [$this->access,$book['permission'],$link];
+        if ($inference===null && !empty($e['pages'])) {
+            return static function (\Closure $voice, \Closure $download) use ($e,$stamp) {
+                $files = [];
+                $bytes = 0;
+                try {
+                    foreach ($e['pages'] as $page) {
+                        $file = $download($page);
+                        $bytes += strlen($file);
+                        Problem::check($bytes<=ReceiptFiles::BATCH,'Уменьши альбом до 40 МиБ.');
+                        $files[] = $file;
+                    }
+                    return compact('files','stamp');
+                } catch (Problem $failure) {
+                    return ['error'=>$failure->getMessage(),'stamp'=>$stamp];
+                }
+            };
+        }
+        Problem::check(!$inference || $stamp===$inference['stamp'],'Доступ или расход изменился. Пришли чек заново.');
+        if (isset($inference['error'])) throw new Problem($inference['error']);
+        return Database::inBook($this->db,$book['book'],function () use ($e,$book,$link,$inference) {
+            $this->chat->lock($this->access,$book['permission']);
+            $inbox = new Receipts($this->db,$book['zone'],$book['member'],$book['profile'].' · Telegram');
+            $request = $this->db->fetchOne('SELECT gen_random_uuid()');
+            $result = $inbox->add(['request'=>$request,'source'=>$e['text']??'',
+                'account'=>$book['default_account']??$book['web_account']??'']+($link??[]),$inference['files']??[]);
+            $lead = $result['duplicate'] ? 'Чек уже есть' : ($link ? 'Чек прикреплён к расходу' : 'Чек принят');
+            return [$this->reply(['text'=>$lead.' · '.$book['name'].'. Открой «Чеки» в Дреньгах для проверки.'])];
         },true,$book['member']);
     }
 

@@ -40,6 +40,16 @@ final readonly class TelegramChat
         }
         if (is_string($message['text']??null)) $event['text'] = trim($message['text']);
         elseif (isset($message['voice']['file_id'])) $event['voice'] = $message['voice'];
+        else {
+            $photo = $message['photo']??[];
+            $file = $photo ? end($photo) : ($message['document']??null);
+            if (is_string($file['file_id']??null) && ($photo || in_array($file['mime_type']??'',
+                ['image/jpeg','image/webp','image/png','application/pdf'],true))) {
+                $event['pages'] = [array_intersect_key($file,['file_id'=>1,'file_size'=>1])];
+                if (isset($message['media_group_id'])) $event['album'] = (string)$message['media_group_id'];
+                if (ReceiptME::read($message['caption']??'')) $event['text'] = $message['caption'];
+            }
+        }
         return $event;
     }
 
@@ -91,6 +101,26 @@ final readonly class TelegramChat
     public function receipt(int $id): ?array
     {
         return $this->db->fetchAssociative('SELECT access_id,op,version FROM telegram_receipts WHERE message_id=?',[$id]) ?: null;
+    }
+
+    /** Buffer only file references. Telegram can deliver one album in several getUpdates calls. */
+    public function album(array $event, ?string $access, ?string $permission): void
+    {
+        $album = $event['album'];
+        $old = $this->db->fetchOne('SELECT event FROM telegram_albums WHERE chat_id=? AND album=?',[$this->chat,$album]);
+        if ($old) {
+            $first = json_decode($old,true,16,JSON_THROW_ON_ERROR);
+            if (isset($event['reply']) && ($first['reply']??null)!==$event['reply']) $first['invalid'] = true;
+            if (count($first['pages'])<20) $first['pages'][] = $event['pages'][0];
+            else $first['invalid'] = true;
+            $event = $first;
+        } else {
+            Problem::check($access && $permission,'Выбери бюджет и отправь альбом ещё раз.');
+            $event += compact('access','permission');
+        }
+        $this->db->executeStatement('INSERT INTO telegram_albums(bot_id,chat_id,album,access_id,event)
+            VALUES(?,?,?,?,?) ON CONFLICT(bot_id,chat_id,album) DO UPDATE SET event=excluded.event,updated=clock_timestamp()',
+            [$this->bot,$this->chat,$album,$event['access'],json_encode($event,JSON_THROW_ON_ERROR)]);
     }
 
     public function posted(int $message, string $access, array $result): void

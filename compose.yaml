@@ -45,7 +45,7 @@ services:
     restart: unless-stopped
   telegram: &worker
     image: ${DRENGI_IMAGE:-drengi-local:dev}
-    command: ["php", "bin/console", "telegram"]
+    command: ["php", "-d", "memory_limit=512M", "bin/console", "telegram"]
     user: "33:33"
     init: true
     environment:

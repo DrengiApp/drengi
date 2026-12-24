@@ -14,7 +14,8 @@ final readonly class TelegramApi
     {
         $curl = curl_init($url);
         curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',
-            CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>($fields['timeout']??0)+15,CURLOPT_MAXFILESIZE=>self::LIMIT]);
+            CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>($fields['timeout']??0)+15,
+            CURLOPT_MAXFILESIZE=>$fields===null ? ReceiptFiles::MAX : self::LIMIT]);
         if ($fields!==null) {
             curl_setopt_array($curl,[CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
                 CURLOPT_POSTFIELDS=>json_encode($fields,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
@@ -47,14 +48,26 @@ final readonly class TelegramApi
     {
         $limit = 'Нужно голосовое сообщение до 2 минут и 5 МБ.';
         Problem::check(is_string($voice['file_id']??null) && ($voice['duration']??0)<=120 && ($voice['file_size']??0)<=self::LIMIT,$limit);
-        $file = $this->call('getFile',['file_id'=>$voice['file_id']]);
+        $body = $this->file($voice,self::LIMIT,$limit);
+        Problem::check(str_starts_with($body,'OggS'),'Не удалось получить голосовое сообщение.');
+        return $body;
+    }
+
+    public function attachment(array $file): string
+    {
+        return $this->file($file,ReceiptFiles::MAX,'Файл чека должен быть не больше 16 МиБ.');
+    }
+
+    private function file(array $input, int $max, string $limit): string
+    {
+        Problem::check(is_string($input['file_id']??null) && ($input['file_size']??0)<=$max,$limit);
+        $file = $this->call('getFile',['file_id'=>$input['file_id']]);
         $path = $file['file_path']??null;
-        Problem::check(($file['file_size']??0)<=self::LIMIT,$limit);
+        Problem::check(($file['file_size']??0)<=$max,$limit);
         Problem::check(is_string($path) && preg_match('~^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.[A-Za-z0-9]+$~D',$path),
-            'Telegram не вернул голосовое сообщение.');
+            'Telegram не вернул файл.');
         [$code,$body] = ($this->http)('https://api.telegram.org/file/bot'.$this->token.'/'.$path,null);
-        Problem::check($code===200 && is_string($body) && strlen($body)<=self::LIMIT && str_starts_with($body,'OggS'),
-            'Не удалось получить голосовое сообщение.');
+        Problem::check($code===200 && is_string($body) && strlen($body)<=$max,'Не удалось получить файл Telegram.');
         return $body;
     }
 }
