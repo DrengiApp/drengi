@@ -2,14 +2,14 @@
 import {nextTick,reactive,ref,watch} from 'vue'
 import {api,currencyList,dark,Failure,openNewAccount,zoneOptions} from './model'
 import Credentials from './Credentials.vue'
-import BookLogin from './BookLogin.vue'
+import BookId from './BookId.vue'
 import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 
 const heading=ref<HTMLHeadingElement>(), codeInput=ref<HTMLInputElement>()
 const code=ref(''), budget=ref(false), busy=ref(false), complete=ref(false)
 const error=ref(''), badCode=ref(false)
-const fields=reactive({name:'Личный бюджет',bookLogin:'',profile:'',firstAccount:'Наличные',main:'eur',timezone:'device'})
+const fields=reactive({name:'Личный бюджет',bookId:'',profile:'',firstAccount:'Наличные',main:'eur',timezone:'device'})
 let credentials:{login:string;password:string}
 watch(budget,second=>{
   document.title=(second?'Первый бюджет':'Аккаунт владельца')+' · Настройка Дренег'
@@ -28,7 +28,7 @@ async function save(){
   error.value='';busy.value=true
   try{
     const result=await api('setup',{...credentials,...fields,code:code.value.replace(/[\s-]/g,''),theme:dark.value?'dark':'light'})
-    openNewAccount(result.book)
+    openNewAccount(fields.bookId||result.book)
   }catch(e){
     if(e instanceof Failure){
       complete.value=e.status===410
@@ -74,7 +74,7 @@ async function save(){
         <label for="setup-budget">Название бюджета</label>
         <input id="setup-budget" name="budget" v-model="fields.name" required maxlength="80" pattern=".*\S.*" autocomplete="off" enterkeyhint="next">
       </div>
-      <BookLogin v-model="fields.bookLogin" :busy="busy"/>
+      <BookId v-model="fields.bookId" :busy="busy"/>
       <div class="field">
         <label for="setup-profile">Моё имя в бюджете</label>
         <small id="profile-help">Это имя увидят другие участники бюджета.</small>

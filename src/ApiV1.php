@@ -75,7 +75,7 @@ final class ApiV1
 
     private function url(string $resource, ?string $id=null, array $query=[]): string
     {
-        $path = strtr(self::PATHS[$resource],['{budget}'=>rawurlencode($this->identity['login']??$this->identity['book']),
+        $path = strtr(self::PATHS[$resource],['{budget}'=>rawurlencode($this->identity['bookId']),
             '{id}'=>rawurlencode($id??'')]);
         return $this->origin.$path.($query ? '?'.http_build_query($query,'','&',PHP_QUERY_RFC3986) : '');
     }
@@ -84,7 +84,7 @@ final class ApiV1
     {
         $i = $this->identity;
         $self = $this->url($resource);
-        $budget = ['id'=>$i['book'],'name'=>$i['budget'],'login'=>$i['login']];
+        $budget = ['id'=>$i['bookId'],'name'=>$i['budget']];
         $link = $budget+['links'=>['self'=>$this->url('budget')]];
         $links = ['self'=>$self,'root'=>$this->url('root'),'openapi'=>$this->url('openapi')];
         if ($resource==='budgets') return ['items'=>[$link],'links'=>$links];

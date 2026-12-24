@@ -45,7 +45,7 @@ type Registration = 'invite'|'telegram'|'open'
 export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;enabled:boolean;registration:Registration}
 export const telegramLogin=ref(false)
 export const registration=ref<Registration>('invite')
-type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;logins:string[]}[];setup?:boolean;zones?:string[]}
+type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;ids:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   scope:'identity'|'catalog'|'balances'|'ledger'
@@ -55,7 +55,7 @@ export type Invitation = {id:string;target:string|null;name:string|null;expires:
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean}
 export type Catalog = {revision:number;ratesVersion:string;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
-    bookLogin:string|null;loginLocked:boolean};
+    bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;frequent:{account:string;asset:string;ref:string;kind:Kind;n:number}[]}
 
@@ -133,8 +133,8 @@ export const ratesVersion = ref('')
 export const notice = ref('')
 const requested=new URLSearchParams(location.search).get('book')
 let book=requested||'personal'
-export const findBook=(address:string)=>books.value.find(b=>b.book===address||b.logins.includes(address.toLowerCase()))
-export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:findBook(id)?.logins[0]??id})
+export const findBook=(address:string,list=books.value)=>list.find(b=>b.ids.includes(address.toLowerCase()))
+export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:findBook(id)?.ids[0]??id.toLowerCase()})
 export function openNewAccount(book?:string){
   // Only the transition from successful registration carries the offer. No account data in the URL.
   history.replaceState({offerOtp:true},'',book?bookUrl(book):'/')
@@ -363,7 +363,7 @@ type Answers = {
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:Blob; convert:Blob; exportTable:Blob; import:ArchivePreview; append:ImportPreview|ImportResult
-  ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string;bookLogin:string|null}
+  ratesVersion:{ratesVersion:string;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
   myTimezone:{timezone:string}
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
@@ -459,7 +459,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     if(answer.authors.length>1){
       try { sessionStorage.setItem('drengi:imported',answer.createdBook||book) } catch { /* Storage is optional. */ }
     }
-    if(answer.createdBook)location.assign(bookUrl(answer.createdBook))
+    if(answer.createdBook)location.assign(bookUrl(data instanceof FormData && data.get('bookId') || answer.createdBook))
     else{
       sync.postMessage({replaced:book,generation:context?.generation})
       location.reload()
@@ -571,13 +571,10 @@ export async function bootstrap() {
     if(!state.value){
       try { localStorage.setItem('drengi:lastBook:'+account.value.id,next.book.book) } catch { /* Optional. */ }
     }
-    if(next.viewer.bookLogin || (!requested && (book!=='personal'||books.value.length>1))){
-      const url=new URL(location.href)
-      const address=next.viewer.bookLogin??book
-      if(url.searchParams.get('book')!==address){
-        url.searchParams.set('book',address)
-        history.replaceState(history.state,'',url)
-      }
+    const url=new URL(location.href)
+    if(url.searchParams.get('book')!==next.viewer.bookId){
+      url.searchParams.set('book',next.viewer.bookId)
+      history.replaceState(history.state,'',url)
     }
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
     state.value=next;ratesVersion.value=next.ratesVersion;locked.value=false

@@ -5,15 +5,15 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Picker from './Picker.vue'
 import Notice from './Notice.vue'
-import BookLogin from './BookLogin.vue'
+import BookId from './BookId.vue'
 
 const p=defineProps<{draft?:boolean}>()
 const emit=defineEmits<{close:[]}>()
 const form=ref(false), busy=ref(false), error=ref(''), listError=ref('')
-const name=ref(''), bookLogin=ref(''), profile=ref(''), main=ref('eur')
+const name=ref(''), bookId=ref(''), profile=ref(''), main=ref('eur')
 const created=ref('')
 function open(){
-  name.value=bookLogin.value=error.value=''
+  name.value=bookId.value=error.value=''
   form.value=true
 }
 async function refresh(){
@@ -32,8 +32,8 @@ async function save(){
   if(busy.value)return
   error.value='';busy.value=true
   try{
-    const result=await api('createBook',{name:name.value,bookLogin:bookLogin.value,profile:profile.value,main:main.value})
-    if(!p.draft){await choose(result.book);return}
+    const result=await api('createBook',{name:name.value,bookId:bookId.value,profile:profile.value,main:main.value})
+    if(!p.draft){await choose(bookId.value||result.book);return}
     created.value=result.book;profile.value=''
     form.value=false;await refresh()
   }catch(e){error.value=(e as Error).message}
@@ -65,7 +65,7 @@ async function save(){
       <label class="field">Название бюджета
         <input name="budget" required maxlength="80" v-model="name" autocomplete="off" placeholder="Например, Семья">
       </label>
-      <BookLogin v-model="bookLogin" :busy="busy"/>
+      <BookId v-model="bookId" :busy="busy"/>
       <label class="field">Моё имя в новом бюджете
         <input name="nickname" required maxlength="80" v-model="profile" autocomplete="nickname">
       </label>

@@ -149,7 +149,7 @@ async function main(){
   await post('/api/setup',{code:expired},403)
   const credentials={login:'owner',password:randomUUID()}
   await post('/api/setup',{...credentials,code:valid,name:'Home',profile:'Test',firstAccount:'Cash',timezone:'invalid'},422)
-  await post('/api/setup',{...credentials,code:valid,name:'Home',profile:'Test',firstAccount:'Cash',bookLogin:'a/b'},422)
+  await post('/api/setup',{...credentials,code:valid,name:'Home',profile:'Test',firstAccount:'Cash',bookId:'a/b'},422)
   assert.equal(sql('SELECT count(*) FROM books'),'0')
   assert.equal(sql('SELECT count(*) FROM app_users'),'0')
   assert.equal(sql('SELECT count(*) FROM sessions'),'0')
@@ -204,7 +204,7 @@ async function main(){
     await input('new-password',credentials.password)
     await click('Настроить бюджет')
     await input('budget','Семья')
-    await input('bookLogin','family-home')
+    await input('bookId','family-home')
     await input('profile','Автор')
     await input('firstAccount','Кошелёк')
     await pick('Основная валюта','USD')
@@ -299,11 +299,11 @@ async function main(){
       const plan=await (await fetch(preview,options)).json()
       const kept=await change(plan.actions.merge,{targetId:target.id,previewToken:plan.previewToken},200)
       const moved=await (await fetch(tx.links.self,options)).json()
-      return [root.links.budget,root.role,root.key.scope,data.id,data.login,data.name,data.member.name,data.key.name,data.timezone,
+      return [root.links.budget,root.role,root.key.scope,data.id,data.name,data.member.name,data.key.name,data.timezone,
         renamed.name,updated.lines[0].tagIds[0]===tag.id,tx.lines[0].occurredAt,updated.lines[0].occurredAt,
         updated.lines[0].minor,Object.keys(updated.actions),deleted,kept.name,moved.lines[0].tagIds[0]===target.id,spec]
     })
-    assert.deepEqual(result,[endpoint,'admin','ledger',sql('SELECT book FROM books'),'family-home','Семья','Автор','Проверка HTTPS','Europe/Berlin',
+    assert.deepEqual(result,[endpoint,'admin','ledger','family-home','Семья','Автор','Проверка HTTPS','Europe/Berlin',
       'Поездка',true,'2025-10-26T00:30:00Z','2025-10-26T01:30:00Z','120',['update'],'delete','Отпуск',true,
       JSON.parse(fs.readFileSync('contracts/openapi.json','utf8'))])
     await click('Готово')
@@ -605,7 +605,7 @@ async function main(){
     assert.equal(sql(recent),'app')
     await click('Создать бюджет')
     await input('budget','Семья')
-    await input('bookLogin','family-home')
+    await input('bookId','family-home')
     await input('nickname','Автор')
     await click('Создать и открыть')
     await opened.waitFor()

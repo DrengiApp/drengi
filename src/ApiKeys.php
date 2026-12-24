@@ -82,8 +82,7 @@ final class ApiKeys
         $identity['catalogWrites'] = json_decode($identity['catalogWrites']);
         $this->db->fetchOne("SELECT set_config('drengi.book',?,true), set_config('drengi.member',?,true)",
             [$identity['book'],$identity['member']]);
-        $identity['login'] = $this->db->fetchOne("SELECT CASE WHEN slot>0 THEN address END FROM book_addresses
-            WHERE book=current_setting('drengi.book') ORDER BY slot DESC LIMIT 1");
+        $identity['bookId'] = $this->db->fetchOne('SELECT address FROM current_book_address');
         $this->usedDigest = $digest;
         return $identity;
     }

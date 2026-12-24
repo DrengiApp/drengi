@@ -6,7 +6,7 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import TransactionImport from './TransactionImport.vue'
-import BookLogin from './BookLogin.vue'
+import BookId from './BookId.vue'
 
 defineProps<{toSettings:()=>void}>()
 defineEmits<{close:[]}>()
@@ -16,8 +16,8 @@ const append=ref(false)
 const operationsFile=shallowRef<File>()
 const input=ref<HTMLInputElement>(), title=ref<HTMLElement>(), undo=ref<HTMLButtonElement>()
 const preview=shallowRef<ArchivePreview & {file:File|null}>()
-const destination=ref<'new'|'replace'>('new'), name=ref(''), bookLogin=ref(''), profile=ref('')
-const selfAuthor=ref(''), loginError=ref('')
+const destination=ref<'new'|'replace'>('new'), name=ref(''), bookId=ref(''), profile=ref('')
+const selfAuthor=ref(''), idError=ref('')
 const authors=computed(()=>preview.value?.authors.filter(a=>destination.value==='new'||a.canReplace)??[])
 const confirmed=ref(false), converted=ref(false), pending=ref(''), error=ref('')
 const rows={name:'Название',operations:'Операции',entries:'Проводки',openings:'Начальные остатки',
@@ -72,7 +72,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
   if(pending.value || (review && (!confirm || (!create && (!confirmed.value || review.replaceError)))))return
   confirmed.value=false
   pending.value=create?'Создаю бюджет…':confirm?'Заменяю данные…':file?'Проверяю файл…':'Проверяю копию…'
-  error.value=loginError.value=''
+  error.value=idError.value=''
   try{
     const body=new FormData()
     if(file){body.set('file',file);body.set('sourceZone',sourceZone.value)}
@@ -80,7 +80,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
     if(create){
       body.set('destination','new')
       body.set('name',name.value.trim())
-      body.set('bookLogin',bookLogin.value)
+      body.set('bookId',bookId.value)
       body.set('profile',profile.value.trim())
     }
     if(confirm)body.set('confirm',confirm)
@@ -89,7 +89,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
     if(result.applied)return
     if(confirm||!(file?result.createConfirm:result.confirm))throw new Failure('Проверь данные заново.')
     destination.value=file?'new':'replace'
-    bookLogin.value=''
+    bookId.value=''
     selfAuthor.value=''
     const suffix=result.after.name===result.before.name?' · Копия':''
     name.value=Array.from(result.after.name).slice(0,80-suffix.length).join('').trimEnd()+suffix
@@ -103,8 +103,8 @@ async function transfer(file:File|null,review?:ArchivePreview){
       append.value=true
       return
     }
-    if(create && e instanceof Failure && e.extras.field==='bookLogin'){
-      loginError.value=e.message
+    if(create && e instanceof Failure && e.extras.field==='bookId'){
+      idError.value=e.message
       return
     }
     if(confirm)back()
@@ -210,8 +210,8 @@ async function transfer(file:File|null,review?:ArchivePreview){
           <label class="field" :for="id+'-name'">Название нового бюджета
             <input :id="id+'-name'" name="name" v-model="name" autocomplete="off" required maxlength="80" pattern=".*\S.*" :disabled="!!pending">
           </label>
-          <BookLogin v-model="bookLogin" :busy="!!pending" @update:model-value="loginError=''"/>
-          <Notice :error="loginError"/>
+          <BookId v-model="bookId" :busy="!!pending" @update:model-value="idError=''"/>
+          <Notice :error="idError"/>
           <label class="field" :for="id+'-profile'">Моё имя в новом бюджете
             <input :id="id+'-profile'" name="profile" v-model="profile" autocomplete="nickname" required maxlength="80" pattern=".*\S.*" :disabled="!!pending">
           </label>

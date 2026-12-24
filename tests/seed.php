@@ -59,7 +59,8 @@ $db->transactional(static function ($db) {
     // Exercise the public writer with no network and no access to private books.
     $db->executeStatement('SET LOCAL ROLE nobody');
     foreach (['assets','books','entries','rate_rules','manual_rates','history','sessions','book_members','book_sources','archive_users',
-        'app_users','my_books','login_limits','resettable_otp','book_people','book_invitations','invitation_info','api_keys','api_identity','book_key_ids','book_addresses'] as $table) {
+        'app_users','my_books','login_limits','resettable_otp','book_people','book_invitations','invitation_info','api_keys','api_identity','book_key_ids','book_addresses',
+        'current_book_address'] as $table) {
         if ($db->fetchOne("SELECT has_table_privilege(current_user,?,'SELECT')",[$table])) {
             throw new RuntimeException('Rates process can read '.$table);
         }

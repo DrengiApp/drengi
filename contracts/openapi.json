@@ -1269,7 +1269,7 @@
         "name": "budget",
         "in": "path",
         "required": true,
-        "description": "Постоянный ID бюджета, его текущий или любой прежний логин",
+        "description": "Текущий или любой прежний ID бюджета. Все они работают для чтения и записи.",
         "schema": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$","maxLength":128}
       },
       "id": {
@@ -1520,18 +1520,17 @@
           "scope": {"type":"string","enum":["identity","catalog","balances","ledger"]}
         }
       },
-      "BudgetLogin": {
-        "description": "Текущий логин бюджета или null, если адрес строится по ID",
-        "type": ["string","null"],
+      "BudgetId": {
+        "description": "Текущий ID бюджета. При смене ID прежние ссылки продолжают работать.",
+        "type": "string",
         "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
       },
       "BudgetLink": {
         "type": "object",
-        "required": ["id","name","login","links"],
+        "required": ["id","name","links"],
         "properties": {
-          "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "id": {"$ref":"#/components/schemas/BudgetId"},
           "name": {"type":"string"},
-          "login": {"$ref":"#/components/schemas/BudgetLogin"},
           "links": {"$ref":"#/components/schemas/Links"}
         }
       },
@@ -1575,11 +1574,10 @@
       },
       "Budget": {
         "type": "object",
-        "required": ["id","name","login","member","role","key","permissions","links"],
+        "required": ["id","name","member","role","key","permissions","links"],
         "properties": {
-          "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "id": {"$ref":"#/components/schemas/BudgetId"},
           "name": {"type":"string"},
-          "login": {"$ref":"#/components/schemas/BudgetLogin"},
           "member": {"$ref":"#/components/schemas/Member"},
           "role": {"type":"string","enum":["admin","member"]},
           "key": {"$ref":"#/components/schemas/Key"},

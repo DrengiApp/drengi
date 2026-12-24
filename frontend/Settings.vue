@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
-import BookLogin from './BookLogin.vue'
+import BookId from './BookId.vue'
 import Credentials from './Credentials.vue'
 import DeleteBook from './DeleteBook.vue'
 import Icon from './Icon.vue'
@@ -26,8 +26,8 @@ type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
-const name=ref(''),bookLogin=ref(''),category=ref('')
-let previous='',previousLogin:string|null=null,initialLogin='',previousFee:string|null=null,request=requestKey()
+const name=ref(''),bookId=ref(''),category=ref('')
+let previous='',previousId='',previousFee:string|null=null,request=requestKey()
 function back(){
   last.value=screen.value
   screen.value='menu'
@@ -39,8 +39,7 @@ watch(management,ok=>{if(!ok && (screen.value==='installation'||screen.value==='
 function properties(){
   const {book,viewer}=state.value!
   previous=name.value=book.name
-  previousLogin=viewer.bookLogin
-  initialLogin=bookLogin.value=previousLogin??(book.book==='personal'?'personal':'')
+  previousId=bookId.value=viewer.bookId
   previousFee=book.fee_category
   category.value=previousFee||''
   request=requestKey()
@@ -51,7 +50,7 @@ async function save(){
   error.value='';busy.value=true
   try{
     const feeCategory=category.value||null
-    await api('renameBook',request({name:name.value,previous,bookLogin:bookLogin.value,previousLogin,
+    await api('renameBook',request({name:name.value,previous,bookId:bookId.value,previousId,
       ...(feeCategory===previousFee?{}:{feeCategory,previousFee})}))
     await bootstrap()
     if(feeCategory!==previousFee)changes.value++
@@ -102,7 +101,7 @@ async function save(){
       <section v-if="state" class="settings-group">
         <h3>{{admin?'Управление бюджетом':'Бюджет'}}</h3>
         <button v-if="admin" :aria-label="titles.properties" aria-describedby="properties-hint" :autofocus="last==='properties'" @click="properties">
-          <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, логин и категория комиссии</small></span><Icon name="next" :size="16"/>
+          <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, ID и категория комиссии</small></span><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="admin?titles.people:'Участники'" :aria-describedby="admin?'people-hint':undefined" :autofocus="last==='people'" @click="screen='people'">
           <Icon name="people"/><span>{{admin?'Участники и приглашения':'Участники'}}<small v-if="admin" id="people-hint">Люди и сервисные аккаунты</small></span><Icon name="next" :size="16"/>
@@ -165,7 +164,7 @@ async function save(){
       <label class="field">Название бюджета
         <input name="budget" required maxlength="80" v-model="name" autocomplete="off" autofocus :disabled="busy">
       </label>
-      <BookLogin v-model="bookLogin" :assigned="!!initialLogin" :locked="state.viewer.loginLocked" :busy="busy"/>
+      <BookId v-model="bookId" existing :locked="state.viewer.idLocked" :busy="busy"/>
       <div class="field">
         <span>Категория комиссии по умолчанию</span>
         <Picker v-model="category" :options="list('category')" label="Категория комиссии по умолчанию"

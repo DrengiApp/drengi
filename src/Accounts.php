@@ -40,10 +40,10 @@ final class Accounts
         $user = $this->current([]);
         $user['installationOwner'] = (bool)$this->db->fetchOne('SELECT 1 FROM installation_owner');
         $books = $this->db->fetchAllAssociative("SELECT book,name,profile,admin,
-            array_to_json(ARRAY(SELECT address FROM book_addresses a WHERE a.book=m.book AND slot>0 ORDER BY slot DESC)) AS logins
+            array_to_json(ARRAY(SELECT address FROM book_addresses a WHERE a.book=m.book ORDER BY slot DESC)) AS ids
             FROM my_books m
             ORDER BY book='personal' DESC,lower(name),book");
-        foreach ($books as &$book) $book['logins'] = json_decode($book['logins']);
+        foreach ($books as &$book) $book['ids'] = json_decode($book['ids']);
         return compact('user','books');
     }
 

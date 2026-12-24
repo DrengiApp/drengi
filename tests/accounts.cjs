@@ -35,7 +35,7 @@ async function api(pg,action,data={},expected=200){
 const catalog=(pg,book)=>api(pg,'catalog',{book})
 const context=({book,viewer})=>({book:book.book,generation:book.generation,member:viewer.member,access:viewer.access_id})
 const endpoint=book=>base+'api/v1/budgets/'+book
-async function checkKey(book,token,status=200){
+async function checkKey(book,token,status=200,expectedId=book){
   const res=await fetch(endpoint(book),{headers:{Authorization:'Bearer '+token}})
   assert.equal(res.status,status)
   assert.match(res.headers.get('cache-control'),/no-store/)
@@ -44,7 +44,10 @@ async function checkKey(book,token,status=200){
   if(status===401){
     assert.equal(res.headers.get('www-authenticate'),'Bearer')
     assert.equal(data.error.code,'invalid_token')
-  }else assert.equal(data.id,book)
+  }else{
+    assert.equal(data.id,expectedId)
+    assert.ok(!('login' in data))
+  }
   return data
 }
 async function keyPage(pg,book){
@@ -385,15 +388,15 @@ async function createInvite(pg,profile,hours){
 async function bookAddresses(owner,identity){
   await owner.setViewportSize({width:320,height:780})
   const name='Бюджет с адресом', first='family-1', last='family-4'
-  const login=field(owner,'Логин бюджета')
+  const idField=field(owner,'ID бюджета')
   await click(owner,/^Мои бюджеты/)
   await click(owner,'Создать бюджет')
   await fill(owner,'Название бюджета',name)
   await fill(owner,'Моё имя в новом бюджете','Автор')
-  await login.fill('a/b')
+  await idField.fill('a/b')
   await click(owner,'Создать и открыть')
-  assert.equal(await login.getAttribute('aria-invalid'),'true')
-  await login.fill('Family-1')
+  assert.equal(await idField.getAttribute('aria-invalid'),'true')
+  await idField.fill('Family-1')
   await wait(owner,base+'?book='+first)
   await layout(owner)
   await click(owner,'Создать и открыть')
@@ -402,47 +405,49 @@ async function bookAddresses(owner,identity){
   const ctx=context(await catalog(owner,first))
   assert.match(ctx.book,/^b[a-f0-9]{24}$/)
   const key=await api(owner,'createApiKey',{...ctx,identity,owner:ctx.member,scope:'catalog',name:'Адрес',catalogWrites:['create']})
-  const edit={...ctx,name,previous:name,previousLogin:first}
-  for(const bookLogin of ['','_a','проект','a/b','a'.repeat(65),ctx.book,null]){
-    await api(owner,'renameBook',{...edit,bookLogin},422)
+  const edit={...ctx,name,previous:name,previousId:first}
+  for(const bookId of ['','_a','проект','a/b','a'.repeat(65),'b'+'0'.repeat(24),null]){
+    await api(owner,'renameBook',{...edit,bookId},422)
   }
   const feeChange={feeCategory:'fee',previousFee:null,request:randomUUID()}
-  await api(owner,'renameBook',{...edit,...feeChange,bookLogin:'other',name:'Чужой ID'},409)
+  await api(owner,'renameBook',{...edit,...feeChange,bookId:'other',name:'Чужой ID'},409)
   const unchanged=await catalog(owner,first)
-  assert.deepEqual([unchanged.book.name,unchanged.viewer.bookLogin,unchanged.book.fee_category,unchanged.revision],[name,first,null,0])
+  assert.deepEqual([unchanged.book.name,unchanged.viewer.bookId,unchanged.book.fee_category,unchanged.revision],[name,first,null,0])
   assert.ok(!('fee_account' in unchanged.book))
   await api(owner,'renameBook',{...edit,...feeChange,previousFee:'food',name:'Устаревшая форма'},409)
-  await api(owner,'renameBook',{...edit,...feeChange,feeCategory:'cash',bookLogin:'invalid-category'},422)
-  await api(owner,'renameBook',{...edit,bookLogin:'FAMILY-1'})
+  await api(owner,'renameBook',{...edit,...feeChange,feeCategory:'cash',bookId:'invalid-category'},422)
+  await api(owner,'renameBook',{...edit,bookId:'FAMILY-1'})
   await click(owner,'Тёмная тема')
   await click(owner,'Настройки')
   await click(owner,'Свойства бюджета')
-  assert.equal(await login.inputValue(),first)
-  await login.fill('family_2')
+  assert.equal(await idField.inputValue(),first)
+  await idField.fill('family_2')
   await select(owner,'Категория комиссии по умолчанию','Комиссия')
   await layout(owner)
   await click(owner,'Сохранить')
   await owner.waitForURL(/book=family_2/)
   assert.equal((await catalog(owner,first)).book.fee_category,'fee')
   await close(owner)
-  const race=await Promise.all(['family-3','home'].map(bookLogin=>owner.context().request.post(base+'api/renameBook',
-    {headers,data:{...edit,book:first,previousLogin:'family_2',bookLogin}})))
+  const race=await Promise.all(['family-3','home'].map(bookId=>owner.context().request.post(base+'api/renameBook',
+    {headers,data:{...edit,book:first,previousId:'family_2',bookId}})))
   assert.deepEqual(race.map(r=>r.status()).sort(),[200,409])
-  const third=(await catalog(owner,first)).viewer.bookLogin
-  await api(owner,'renameBook',{...edit,bookLogin:last,previousLogin:third})
-  await api(owner,'renameBook',{...edit,bookLogin:first,previousLogin:last,name:'Лишняя смена'},409)
+  const third=(await catalog(owner,first)).viewer.bookId
+  await api(owner,'renameBook',{...edit,bookId:last,previousId:third})
+  await api(owner,'renameBook',{...edit,bookId:first,previousId:last,name:'Лишняя смена'},409)
   const session=await api(owner,'session')
-  await api(owner,'createBook',{identity:session.user.id,name,profile:'Автор',bookLogin:first},409)
+  await api(owner,'createBook',{identity:session.user.id,name,profile:'Автор',bookId:first},409)
   assert.equal((await api(owner,'session')).books.length,session.books.length)
   const auth={Authorization:'Bearer '+key.token}
   const read=async url=>(await fetch(url,{headers:auth,redirect:'error'})).json()
   const root=await read(base+'api/v1')
-  assert.deepEqual(root.budgets,[{id:ctx.book,name,login:last,links:{self:endpoint(last)}}])
+  assert.deepEqual(root.budgets,[{id:last,name,links:{self:endpoint(last)}}])
+  assert.equal(root.links.budget,endpoint(last))
   assert.deepEqual((await read(root.links.budgets)).items,root.budgets)
   await checkKey('personal',key.token,401)
   for(const address of [first,'family_2',third,last,ctx.book]){
     const data=await read(endpoint(address))
-    assert.deepEqual([data.id,data.login,data.links.self],[ctx.book,last,endpoint(last)])
+    assert.deepEqual([data.id,data.links.self],[last,endpoint(last)])
+    assert.ok(!('login' in data)&&!JSON.stringify(data).includes(ctx.book))
     await owner.goto(base+'?book='+address+'#journal')
     await bookPage(owner,name)
     assert.equal(owner.url(),base+'?book='+last+'#journal')
@@ -463,42 +468,51 @@ async function bookAddresses(owner,identity){
   await close(owner)
   await click(owner,'Настройки')
   await click(owner,'Свойства бюджета')
-  assert.equal(await login.inputValue(),last)
-  assert.ok(!await login.isEditable())
+  assert.equal(await idField.inputValue(),last)
+  assert.ok(!await idField.isEditable())
   await fill(owner,'Название бюджета','Новый заголовок')
   await click(owner,'Сохранить')
   await bookPage(owner,'Новый заголовок')
-  assert.equal((await catalog(owner,first)).viewer.bookLogin,last)
+  assert.equal((await catalog(owner,first)).viewer.bookId,last)
 
-  // The local ID is already a usable address. Saving the title must not register it as a new login.
+  // The local ID is already a usable address. Saving the title must leave the first choice and all three changes available.
   await owner.goto(base+'?book=personal')
   await bookPage(owner,'Личный бюджет')
   await click(owner,'Настройки')
   await click(owner,'Свойства бюджета')
-  assert.equal(await login.inputValue(),'personal')
+  assert.equal(await idField.inputValue(),'personal')
   await wait(owner,base+'?book=personal')
   await fill(owner,'Название бюджета','Дом')
   await click(owner,'Сохранить')
   await bookPage(owner,'Дом')
   const original=await catalog(owner,'personal')
-  assert.equal(original.viewer.bookLogin,null)
+  assert.equal(original.viewer.bookId,'personal')
   await click(owner,'Свойства бюджета')
-  await login.fill('start')
+  await idField.fill('start')
   await click(owner,'Сохранить')
   await owner.waitForURL(/book=start/)
   const change={...context(original),name:original.book.name,previous:original.book.name}
-  let previousLogin='start'
-  for(const bookLogin of ['next','start','final']){
-    await api(owner,'renameBook',{...change,previousLogin,bookLogin})
-    previousLogin=bookLogin
+  let previousId='start'
+  for(const bookId of ['next','personal','final']){
+    await api(owner,'renameBook',{...change,previousId,bookId})
+    previousId=bookId
   }
-  await api(owner,'renameBook',{...change,previousLogin,bookLogin:'again'},409)
+  await api(owner,'renameBook',{...change,previousId,bookId:'again'},409)
   assert.equal((await catalog(owner,'next')).book.book,'personal')
-  console.log('OK budget ID, canonical and historical links, concurrent rename, login lock and single write across addresses')
+  const {book}=await api(owner,'createBook',{identity,name,profile:'Автор'})
+  const fresh=context(await catalog(owner,book))
+  const changeId={...fresh,name,previous:name,previousId:book}
+  await api(owner,'renameBook',{...changeId,bookId:book})
+  await api(owner,'renameBook',{...changeId,bookId:'summer'})
+  await api(owner,'renameBook',{...changeId,bookId:'stale'},409)
+  await api(owner,'renameBook',{...changeId,previousId:'summer',bookId:book})
+  assert.equal((await catalog(owner,'summer')).viewer.bookId,book)
+  assert.equal((await api(owner,'session')).books.find(b=>b.book===book).ids[0],book)
+  console.log('OK budget ID, canonical and historical links, concurrent rename, ID lock and single write across addresses')
 }
 
-async function trialBook(owner,identity,bookLogin){
-  const {book}=await api(owner,'createBook',{identity,name:'Пробный',profile:'Автор',bookLogin})
+async function trialBook(owner,identity,bookId){
+  const {book}=await api(owner,'createBook',{identity,name:'Пробный',profile:'Автор',bookId})
   const ctx={...context(await catalog(owner,book)),identity}
   await api(owner,'saveOpenings',{...ctx,account:'cash',revision:0,request:randomUUID(),rows:[{asset:'eur',scale:2,minor:'10000'}]})
   const when='2026-03-01 10:00:00', asset='eur'
@@ -535,7 +549,7 @@ async function deleteBudgets(owner,other,identity,password){
   await open('trial-small')
   assert.equal(await owner.getByRole('dialog',{name:'Удалить бюджет?'}).getByRole('checkbox').count(),0)
   await click(owner,'Отмена')
-  await checkKey(ctx.book,key.token)
+  await checkKey(ctx.book,key.token,200,'trial-small')
   await click(owner,'Удалить бюджет')
   await click(owner,'Удалить')
   await wait(owner,'Бюджет «Пробный» удалён.')
@@ -869,7 +883,7 @@ async function test(browser){
   await close(owner)
   await click(owner,/^Мои бюджеты/)
   await click(owner,'Создать бюджет')
-  assert.equal(await field(owner,'Логин бюджета').inputValue(),'')
+  assert.equal(await field(owner,'ID бюджета').inputValue(),'')
   await fill(owner,'Название бюджета','Семейный тест')
   await fill(owner,'Моё имя в новом бюджете','Папа')
   await select(owner,'Основная валюта нового бюджета','USD')
@@ -885,8 +899,11 @@ async function test(browser){
   assert.equal(first.revision,0)
   await click(owner,'Настройки')
   await click(owner,'Свойства бюджета')
-  assert.equal(await field(owner,'Логин бюджета').inputValue(),'')
-  await click(owner,'Назад к настройкам')
+  assert.match(family,/^b[a-f0-9]{24}$/)
+  assert.equal(await field(owner,'ID бюджета').inputValue(),family)
+  await wait(owner,base+'?book='+family)
+  await click(owner,'Сохранить')
+  await button(owner,'Свойства бюджета').waitFor()
   assert.ok(await button(owner,'Свойства бюджета').evaluate(el=>el===document.activeElement))
   await click(owner,'Предпочтения')
   await select(owner,'Счёт по умолчанию','Карта')
@@ -1386,11 +1403,11 @@ async function test(browser){
   await field(owner,'Создать новый бюджет').check()
   await self.selectOption('srcu7')
   await fill(owner,'Название нового бюджета','Из файла')
-  await fill(owner,'Логин бюджета','personal')
+  await fill(owner,'ID бюджета','personal')
   await layout(owner)
   await click(owner,'Создать и импортировать')
-  await wait(owner,'Этот адрес уже занят. Выбери другой логин бюджета.')
-  await fill(owner,'Логин бюджета','from-file')
+  await wait(owner,'Этот ID бюджета уже занят. Выбери другой.')
+  await fill(owner,'ID бюджета','from-file')
   await click(owner,'Создать и импортировать')
   await bookPage(owner,'Из файла')
   assert.equal(new URL(owner.url()).searchParams.get('book'),'from-file')

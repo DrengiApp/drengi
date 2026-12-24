@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {api,bookUrl,Failure,openNewAccount,pages,passwordRules} from './model'
+import {api,bookUrl,Failure,findBook,openNewAccount,pages,passwordRules} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -35,7 +35,8 @@ async function leave(){
     const [book,section]=sessionStorage.getItem('drengi:telegramReturn')?.split('#')||[]
     sessionStorage.removeItem('drengi:telegramReturn')
     if(done.value && !done.value.book && choice.value!=='register'){
-      if(book && (await api('session')).books.some(b=>b.book===book||b.logins.includes(book.toLowerCase())))target=bookUrl(book)
+      const current=book && findBook(book,(await api('session')).books)
+      if(current)target=bookUrl(current.ids[0])
       if(section && (Object.hasOwn(pages,section)||section==='change-password'))target+='#'+section
     }
   }catch{ /* The default page also works without storage or a saved budget. */ }

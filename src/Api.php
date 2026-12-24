@@ -307,7 +307,7 @@ final class Api
         $r = new Reports($db,$zone);
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
-        // Keep category history and the name/login change in the same book transaction.
+        // Keep category history and the name/ID change in the same book transaction.
         if ($action==='renameBook' && array_key_exists('feeCategory',$p)) {
             $edit('settings',['feeCategory'=>$p['feeCategory'],'previous'=>$p['previousFee']??null,'request'=>$p['request']??null]);
         }
@@ -323,7 +323,7 @@ final class Api
             'createServiceAccount' => $budgets->createServiceAccount($p),
             'apiKeys' => (new ApiKeys($db))->listing($p['owner']??$viewer['member'],$viewer) + [
                 'root'=>$this->origin().ApiV1::PATHS['root'],
-                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookLogin']??$p['book']),ApiV1::PATHS['budget'])],
+                'endpoint'=>$this->origin().str_replace('{budget}',rawurlencode($viewer['bookId']),ApiV1::PATHS['budget'])],
             'createApiKey' => (new ApiKeys($db))->issue($p,$viewer),
             'revokeApiKey' => (new ApiKeys($db))->revoke($p),
             'profile' => $budgets->profile($p,$viewer),
@@ -337,7 +337,7 @@ final class Api
             'myTimezone' => $this->myTimezone($db,$p,$viewer['timezone']),
             'ratesVersion' => ['ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
                 'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title'],
-                'bookLogin'=>$viewer['bookLogin']],
+                'bookId'=>$viewer['bookId']],
             'journal' => $r->journal($p),
             'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through'])] :
                 ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone),

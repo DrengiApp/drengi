@@ -63,8 +63,8 @@ final class BookArchiveTest extends TestCase
         $db = $this->db;
         $budgets = new Budgets($db);
         $name = $db->fetchOne('SELECT name FROM books');
-        $budgets->rename(['name'=>$name,'previous'=>$name,'bookLogin'=>'family-first']);
-        $budgets->rename(['name'=>$name,'previous'=>$name,'bookLogin'=>'family-next','previousLogin'=>'family-first']);
+        $budgets->rename(['name'=>$name,'previous'=>$name,'bookId'=>'family-first','previousId'=>'personal']);
+        $budgets->rename(['name'=>$name,'previous'=>$name,'bookId'=>'family-next','previousId'=>'family-first']);
         $keys = new ApiKeys($db);
         self::assertFalse($db->fetchOne("SELECT has_column_privilege(current_user,'api_keys','digest','SELECT')"));
         $issue = static fn()=>$keys->issue(['owner'=>'me','name'=>'Integration','scope'=>'catalog',
