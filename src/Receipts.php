@@ -67,11 +67,24 @@ final readonly class Receipts
     {
         Problem::check(preg_match(Editor::REQUEST_ID,$id)===1,'Проверь чек.');
         $row = $this->db->fetchAssociative('SELECT id,created,buyer,source,fiscal,op,op_version,revision,
-            completed,issue,data,due IS NOT NULL AS pending FROM receipts WHERE id=?',[$id]);
+            completed,issue,data,evidence IS NOT NULL AS evidence,due IS NOT NULL AS pending FROM receipts WHERE id=?',[$id]);
         Problem::check((bool)$row,'Чек удалён или отсутствует.',404);
         $row['data'] = json_decode($row['data'],true,48,JSON_THROW_ON_ERROR)
             + ['when'=>'','currency'=>'','asset'=>'','account'=>'','total'=>''];
         return $row;
+    }
+
+    /** Rebuild the printed view from the saved response, without another network request. */
+    public function fiscal(string $id): array
+    {
+        $row = $this->row($id);
+        $qr = ReceiptFormat::recognize($row['data']['qr']??$row['source']);
+        Problem::check($row['evidence'] && $qr && $qr['fiscal']===$row['fiscal'],'Нет исходного фискального ответа.',404);
+        $raw = $this->db->fetchOne('SELECT evidence FROM receipts WHERE id=?',[$id]);
+        $document = $qr['format']::document($qr,json_decode($raw,true,512,JSON_THROW_ON_ERROR));
+        ReceiptDocument::check($document+['zone'=>$row['data']['zone']]);
+        return ['document'=>array_intersect_key($document,array_flip(['seller','currency','total','payments','items']))
+            + ['instant'=>$qr['instant']]];
     }
 
     public function show(string $id): array

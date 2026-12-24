@@ -404,6 +404,7 @@ final class Api
                 'receiptCount'=>$receipts->count()],
             'receipts' => $receipts->listing($p),
             'receipt' => $receipts->show($p['id']??''),
+            'fiscalReceipt' => $receipts->fiscal($p['id']??''),
             'previewReceipt' => $receipts->preview($p['data']),
             'receiptRule' => $receipts->rule($p),
             'addReceipt' => $receipts->add($p),

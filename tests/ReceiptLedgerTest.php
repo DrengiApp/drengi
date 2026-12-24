@@ -331,6 +331,15 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame('',$review['issue']);
         self::assertNotNull($review['op']);
         self::assertSame([],$review['files']);
+        self::assertTrue($review['evidence']);
+        $printed = $this->inbox->fiscal($id)['document'];
+        self::assertSame('Banane',$printed['items'][0]['name']);
+        self::assertSame('3',$printed['items'][0]['amount']);
+        $draft = $this->confirm($review);
+        $draft['action'] = 'draft';
+        $draft['data']['items'][0]['amount'] = '10';
+        $this->inbox->change($draft);
+        self::assertSame($printed,$this->inbox->fiscal($id)['document']);
         self::assertSame($id,$this->add()['receipt']['id']);
         self::assertSame($id,$photo($image(1)));
         $copy = $this->process($photo($image(1,720)))['receipt'];

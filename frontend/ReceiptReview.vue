@@ -20,6 +20,9 @@ const ask=ref<'delete'|'leave'|'retry'|'replace'>(), edit=ref<number>()
 const before=ref(''), dirty=computed(()=>data.value&&JSON.stringify(data.value)!==before.value)
 const preset=ref<ReceiptItem>()
 const file=shallowRef<File>(), picture=ref('')
+const printed=ref(false)
+const {data:response,error:printError}=useData('fiscalReceipt',()=>printed.value?{id:p.id}:null)
+const fiscal=computed(()=>response.value?.document)
 const foreign=computed(()=>!!data.value?.asset && units.value[data.value.asset]?.code!==data.value.currency)
 const when=computed({
   get:()=>data.value?.when.replace(' ','T')||'',
@@ -209,10 +212,12 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
         <small v-else>{{row.completed?'Без списания':'Деньги пока не списаны'}}</small>
         <small v-if="data.account||singlePayment">{{[singlePayment,data.account&&path(data.account)].filter(Boolean).join(' · ')}}</small>
       </div>
-      <div v-if="row.source||row.files.length" class="flex wrap">
-        <details v-if="row.source" class="source">
+      <div v-if="row.source||data.qr||row.files.length" class="flex wrap">
+        <button v-if="row.evidence" class="chip" @click="printed=true"><Icon name="sheet"/>Чек продавца</button>
+        <details v-if="row.source||data.qr" class="source">
           <summary class="micro">{{row.fiscal?'Данные QR-кода':'Исходный текст'}}</summary>
-          <p dir="auto">{{row.source}}</p>
+          <p v-if="data.qr" dir="auto">{{data.qr}}</p>
+          <p v-if="row.source!==data.qr&&row.source" dir="auto">{{row.source}}</p>
         </details>
         <button v-for="f in row.files" :key="f.id" class="chip" :disabled="busy||!f.stored" @click="source(f.id)">
           <Icon :name="f.mime==='application/pdf'?'download':'eye'" :size="15"/>
@@ -374,6 +379,30 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
   <Modal v-if="ask==='retry'" title="Распознать чек заново?" @close="ask=undefined">
     <p>Новые данные могут заменить черновик. Для чека без расхода действуют настройки автоматического списания.</p>
     <button class="primary" @click="change('retry')">Распознать заново</button>
+  </Modal>
+  <Modal v-if="printed" title="Чек продавца" wide @close="printed=false">
+    <p v-if="printError" class="warn" role="alert">{{printError}}</p>
+    <template v-else-if="fiscal">
+      <div class="between headline">
+        <h3 dir="auto">{{fiscal.seller||'Без названия'}}</h3>
+        <strong>{{price(fiscal.total,fiscal.currency)}}</strong>
+      </div>
+      <small>{{iso(fiscal.instant)}} {{fiscal.instant.slice(11,19)}} · UTC{{fiscal.instant.slice(19)}}</small>
+      <ol class="positions" role="list">
+        <li class="position" v-for="(item,i) in fiscal.items" :key="i">
+          <span class="micro muted">{{i+1}}</span>
+          <span class="field">
+            <strong dir="auto">{{item.name}}</strong>
+            <small v-if="item.quantity">{{numberText(item.quantity)}} {{item.unit}}</small>
+          </span>
+          <strong class="price">{{price(item.amount,fiscal.currency)}}</strong>
+        </li>
+      </ol>
+      <div class="between wrap" v-for="(payment,i) in fiscal.payments" :key="i">
+        <small>{{method(payment.method)}}</small><strong>{{price(payment.amount,fiscal.currency)}}</strong>
+      </div>
+    </template>
+    <p v-else role="status">Открываю исходный чек…</p>
   </Modal>
   <Modal v-if="file" title="Оригинал чека" wide @close="file=undefined;picture=''">
     <img class="original" :src="picture" alt="Чек">

@@ -32,11 +32,11 @@ export type Operation = {op:string;version:number;lines:Line[];receipt?:string|n
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
   exclude?:boolean;ai?:boolean;page?:number;origin?:number;overlap?:boolean;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
-  issuer?:string;estimated?:boolean;fold?:number;discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
+  issuer?:string;qr?:string;estimated?:boolean;fold?:number;discount?:string;debit?:string;items:ReceiptItem[];payments?:{method:string;amount:string}[];fiscalItems?:number;
   draft?:boolean;ai?:boolean;calculated?:boolean;overlap?:boolean;conflict?:boolean;unpaid?:boolean;duplicate?:string}
 type Receipt = {id:string;created:string;buyer:string;op:string|null;revision:number;completed:boolean;issue:string;pending:boolean}
 export type ReceiptRow = Receipt & {seller:string|null;when:string;currency:string;total:string;account:string;items:number;ai:boolean;posted:boolean|null}
-export type ReceiptReview = {receipt:Receipt&{op_version:number|null;source:string;fiscal:string|null;data:ReceiptData;
+export type ReceiptReview = {receipt:Receipt&{op_version:number|null;source:string;fiscal:string|null;evidence:boolean;data:ReceiptData;
   files:{id:string;page:number;mime:string;bytes:number;stored:boolean}[]};count:number;
   original:Line&{version:number;debit:string;currency:string}|null;
   matches:{op:string;moment:string;account:string;note:string;lines:number;receipt:string|null;version:number}[]}
@@ -431,6 +431,7 @@ export type ActiveSession = {id:string;created:number;expires:number;current:boo
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
   receipts:{count:number;more:boolean;rows:ReceiptRow[]};receipt:ReceiptReview
+  fiscalReceipt:{document:Pick<ReceiptData,'seller'|'currency'|'total'|'items'|'payments'>&{instant:string}}
   previewReceipt:{debit:string;amounts:string[];matches:ReceiptReview['matches']}
   receiptRule:{ref:string|null;template:string|null}
   addReceipt:ReceiptReview&{duplicate:boolean};uploadReceipt:ReceiptReview&{duplicate:boolean}
