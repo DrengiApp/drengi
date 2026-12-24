@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Drengi\{AiClient,Problem,TelegramIntent};
+use Drengi\{AiClient,Problem,TelegramIntent,TelegramSearch};
 use PHPUnit\Framework\TestCase;
 
 final class TelegramIntentTest extends TestCase
@@ -93,6 +93,34 @@ final class TelegramIntentTest extends TestCase
                 });
             self::assertSame(['kind'=>'expense'],$client->extract('test',[],[]));
         }
+    }
+
+    public function testLongPickerUsesOnlyTheQueryAndSearchesBeyondThePromptLimit(): void
+    {
+        $client = new AiClient(['token'=>'fixture']+AiClient::DEFAULTS,
+            static function ($url,$token,$body) {
+                self::assertSame('picker_search',$body['response_format']['json_schema']['name']);
+                $input = json_decode($body['messages'][1]['content'],true);
+                self::assertSame(['kind','words'],array_keys($input));
+                $groups = match ($input['words']) {
+                    ['Лев','Лия']=>[['Лев'],['Лия','Лиа']],
+                    ['Кэш. Иры']=>[['нал Ирины']],
+                };
+                return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode(compact('groups'))]]]];
+            });
+        $options = array_fill(1,64,str_repeat('я',50));
+        self::assertTrue(TelegramSearch::fitsPrompt($options));
+        self::assertFalse(TelegramSearch::fitsPrompt($options+['extra'=>'x']));
+        $options[1] .= 'я';
+        self::assertFalse(TelegramSearch::fitsPrompt($options));
+        $options[10] = 'Мои счета / Нал Иры';
+        $options[11] .= str_repeat('я',50);
+        $found = TelegramSearch::assist($client,'счёт',['Кэш. Иры'],$options);
+        self::assertSame(['10'],$found['ids']);
+        $tags = array_fill(1,300,'Другие')+['lev'=>'Семья / Лев','lia'=>'Семья / Лиа'];
+        $found = TelegramSearch::assist($client,'теги',['Лев и Лия'],$tags);
+        self::assertSame(['lev','lia'],$found['unique']);
+        self::assertSame([],TelegramSearch::find($tags+['duplicate'=>'Поездка / Лиа'],[['Лиа']])['unique']);
     }
 
     public function testCustomEndpointAndVoiceUpload(): void

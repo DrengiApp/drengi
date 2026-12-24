@@ -79,6 +79,23 @@ final class TelegramForm
         return $this->choices;
     }
 
+    /** The keyboard and search must see exactly the same selectable entries. */
+    public function options(string $field, ?array $d): array
+    {
+        $d ??= $this->defaults();
+        return match ($field) {
+            'defaultAccount','account','feeAccount'=>$this->choices['account'],
+            'toAccount'=>array_diff_key($this->choices['account'],[$d['account']=>true]),
+            'defaultAsset','asset'=>$this->allowed($d['account']),
+            'toAsset'=>$d['kind']==='exchange'
+                ? array_diff_key($this->allowed($d['account']),[$d['asset']=>true]) : $this->allowed($d['toAccount']),
+            'feeAsset'=>$this->allowed($d['feeAccount']??$d['account']),
+            'ref'=>$this->choices[$d['kind']==='income'?'source':'category'],
+            'feeRef'=>$this->choices['category'],
+            'tags'=>$this->choices['tag'],
+        };
+    }
+
     public function assetName(string $id): string
     {
         return $this->assets[$id]['name']??'—';

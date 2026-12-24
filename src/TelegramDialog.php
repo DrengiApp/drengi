@@ -77,6 +77,9 @@ final class TelegramDialog
                 Problem::check($action && $e['id']===$message,self::EXPIRED);
             } elseif (isset($this->state['input'])) {
                 $action = ['inputValue'];
+            } elseif (isset($this->state['picker']) && !str_starts_with($text,'/')) {
+                Problem::check($message && $e['id']>$message,self::EXPIRED);
+                $action = ['search'];
             } elseif (TelegramInput::confirms($text)) {
                 Problem::check($message && $e['id']>$message && in_array(['apply'],$this->state['keys']??[],true),
                     'Пока нечего подтверждать. Проверь поля последней формы или отправь /start.');
@@ -163,7 +166,7 @@ final class TelegramDialog
 
     private function editor(array $draft, bool $new=false, string $lead=''): array
     {
-        unset($this->state['input']);
+        unset($this->state['input'],$this->state['picker'],$this->state['filter']);
         $this->state['draft'] = $draft;
         $this->state['catalog'] = (new Reports($this->db,$draft['zone']))->catalogVersion();
         return $this->show(TelegramScreen::editor($this->form,$draft,$lead),$new);
@@ -196,21 +199,29 @@ final class TelegramDialog
             case 'reload':
                 return $this->editor($form->open($d['op']),false,'Текущая версия с сайта');
             case 'choose':
-                return $this->show(TelegramScreen::picker($form,$d,$arg,$action[2]??0));
+                if (!isset($action[2])) unset($this->state['filter']);
+                $this->state['picker'] = $arg;
+                return $this->picker($action[2]??0);
+            case 'search':
+                return $this->search($inference);
             case 'pick':
                 $value = $action[2];
+                Problem::check(isset($form->options($arg,$d)[$value]),'Справочник изменился. Открой список заново.');
                 if ($arg==='defaultAccount' || $arg==='defaultAsset') {
                     $values = $form->defaults();
                     $values[$arg==='defaultAccount'?'account':'asset'] = $value;
                     $b = ['default_account'=>$values['account'],'default_asset'=>$values['asset']]+$form->budget;
                     $this->form = new TelegramForm($this->db,$b);
                     $this->chat->defaults($this->access,$this->form->defaults());
+                    $this->resetForm();
                     return $this->show(TelegramScreen::settings($this->form,$this->books));
                 }
                 if ($arg==='tags') {
                     $d['tags'] = in_array($value,$d['tags'],true) ? array_values(array_diff($d['tags'],[$value])) : [...$d['tags'],$value];
+                    Problem::check(count($d['tags'])<=50,'Можно выбрать до 50 тегов.');
                     $this->state['draft'] = $d;
-                    return $this->show(TelegramScreen::picker($form,$d,$arg,$action[3]));
+                    $this->state['picker'] = $arg;
+                    return $this->picker($action[3]);
                 }
                 return $this->editor($form->revise($d,[$arg=>$value]));
             case 'input':
@@ -257,6 +268,68 @@ final class TelegramDialog
                 break;
         }
         return $this->interpret($d,$inference);
+    }
+
+    private function picker(int $page, bool $new=false, string $hint=''): array
+    {
+        $ai = (bool)$this->db->fetchOne('SELECT 1 FROM telegram_ai');
+        return $this->show(TelegramScreen::picker($this->form,$this->state['draft']??null,$this->state['picker'],
+            $page,$this->state['filter']??null,$ai,$hint),$new);
+    }
+
+    private function search(?array $result): array|\Closure
+    {
+        $field = $this->state['picker'];
+        $d = $this->state['draft']??null;
+        $options = $this->form->options($field,$d);
+        if (!$options && $result===null) return $this->picker(0,true);
+        $tags = $field==='tags';
+        $heard = $result['heard']??null;
+        $text = $this->event['text']??($heard===null ? null : rtrim($heard," .!?,"));
+        $matches = TelegramSearch::find($options,$text===null ? [] : TelegramSearch::terms($text,$tags));
+        $words = $matches['missing'];
+        $hint = $heard!==null ? TelegramScreen::heard($heard) : '';
+        if ($words || $text===null || $result!==null) {
+            [$client,$version] = $this->ai->telegram($this->provider)??[null,null];
+            $stamp = hash('sha256',serialize([$this->access,$this->state,$options,$version]));
+            Problem::check($result===null || ($client && $result['stamp']===$stamp),
+                'Во время поиска данные изменились. Открой список и повтори запрос.');
+            if (isset($result['error'])) {
+                if ($text===null) throw new Problem($result['error']);
+                $hint = trim($hint."\n".$result['error'].' Показываю совпадения по тексту.');
+            } elseif (isset($result['extra'])) {
+                $extra = $result['extra'];
+                if ($extra['ids']) {
+                    $matches['ids'] = array_merge($matches['ids'],$extra['ids']);
+                    $matches['unique'] = array_merge($matches['unique'],$extra['unique']);
+                    $matches['missing'] = $extra['missing'];
+                }
+            } elseif ($client && ($words || $text===null)) {
+                $kind = TelegramSearch::kind($field,$d);
+                $voice = $this->event['voice']??null;
+                return static function (\Closure $download) use ($client,$kind,$voice,$heard,$words,$stamp,$options) {
+                    try {
+                        if ($voice && $heard===null) {
+                            $heard = $client->transcribe($download($voice),"Поиск в списке. Поле — $kind.");
+                            return compact('stamp','heard');
+                        }
+                        $extra = TelegramSearch::assist($client,$kind,$words,$options);
+                        return compact('stamp','heard','extra');
+                    } catch (Problem $e) {
+                        return compact('stamp','heard')+['error'=>$e->getMessage()];
+                    }
+                };
+            } elseif ($text===null) {
+                throw new Problem('Напиши часть названия. Для голосового поиска разреши нейросеть в предпочтениях бюджета.');
+            }
+        }
+        if ($tags) {
+            $selected = array_values(array_unique([...$d['tags'],...$matches['unique']]));
+            Problem::check(count($selected)<=50,'Можно выбрать до 50 тегов.');
+            $this->state['draft']['tags'] = $selected;
+        }
+        $this->state['filter'] = ['ids'=>$matches['ids'],'partial'=>(bool)$matches['missing']];
+        return $this->picker(0,true,$hint);
     }
 
     private function input(string $text): array

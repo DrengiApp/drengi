@@ -279,22 +279,42 @@ final class TelegramScreen
         ],$entities];
     }
 
-    public static function picker(TelegramForm $form, ?array $d, string $field, int $page): array
+    public static function picker(TelegramForm $form, ?array $d, string $field, int $page, ?array $filter=null,
+        bool $ai=false, string $hint=''): array
     {
         $default = str_starts_with($field,'default');
         $d ??= $form->defaults();
-        $items = $form->choices();
-        [$title,$options] = match ($field) {
-            'defaultAccount','account','feeAccount'=>['💳 Выбери счёт',$items['account']],
-            'defaultAsset','asset'=>['🪙 Выбери валюту',$form->allowed($d['account'])],
-            'toAccount'=>['📥 Куда перевести?',array_diff_key($items['account'],[$d['account']=>true])],
-            'toAsset'=>['💵 Валюта зачисления',$form->allowed($d['kind']==='exchange' ? $d['account'] : $d['toAccount'])],
-            'feeAsset'=>['🪙 Валюта комиссии',$form->allowed($d['feeAccount']??$d['account'])],
-            'ref'=>$d['kind']==='income' ? ['📥 Выбери источник',$items['source']] : ['📂 Выбери категорию',$items['category']],
-            'feeRef'=>['📂 Категория комиссии',$items['category']],
-            'tags'=>['🏷️ Выбери теги',$items['tag']],
+        $options = $form->options($field,$d);
+        $title = match ($field) {
+            'defaultAccount','account','feeAccount'=>'💳 Выбери счёт',
+            'defaultAsset','asset'=>'🪙 Выбери валюту',
+            'toAccount'=>'📥 Куда перевести?',
+            'toAsset'=>'💵 Валюта зачисления',
+            'feeAsset'=>'🪙 Валюта комиссии',
+            'ref'=>$d['kind']==='income' ? '📥 Выбери источник' : '📂 Выбери категорию',
+            'feeRef'=>'📂 Категория комиссии',
+            'tags'=>'🏷️ Выбери теги',
         };
-        if ($field==='toAsset' && $d['kind']==='exchange') unset($options[$d['asset']]);
+        $text = $title."\n\n💼 ".self::title($form->budget);
+        if ($field==='tags' && $d['tags']) {
+            $text .= "\n✅ Выбрано: ".self::clean(implode(', ',array_map(static fn($id)=>$options[$id]??'архив',$d['tags'])),250);
+        }
+        if ($options) {
+            $text .= $field==='tags' ? "\n\nНажми на теги или напиши их через запятую." :
+                "\n\nНажми кнопку или напиши часть названия.";
+            if ($ai) $text .= $field==='tags' ? ' Можно перечислить через «и» или голосом.' : ' Можно и голосом.';
+            if ($ai && $field==='tags' && TelegramSearch::fitsPrompt($options)) {
+                $text .= "\nДля поиска по смыслу нейросеть получит названия тегов.";
+            }
+        } else {
+            $text .= "\nНет доступных вариантов. Проверь справочники на сайте.";
+        }
+        if ($hint!=='') $text .= "\n\n".$hint;
+        if ($filter!==null) {
+            $options = array_intersect_key($options,array_flip($filter['ids']));
+            $text .= $options ? "\n\n🔎 Найдено: ".count($options) : "\n\nНичего не нашёл. Попробуй другое название.";
+            if ($options && $filter['partial']) $text .= ' Не всё нашёл. Уточни остальные названия.';
+        }
         if (in_array($field,['asset','defaultAsset','toAsset','feeAsset'],true)) {
             foreach ($options as $id=>$name) $options[$id] = $form->assetName((string)$id);
         }
@@ -307,9 +327,8 @@ final class TelegramScreen
             };
             $rows[] = [[($on?'✅ ':'').self::clean($name,50),'pick',$field,$id,$page]];
         }
-        $text = $title."\n\n💼 ".self::title($form->budget);
-        if (!$rows) $text .= "\nНет доступных вариантов. Проверь справочники на сайте.";
         $rows = self::page($rows,$page,['choose',$field]);
+        if ($filter!==null) $rows[] = [['📋 Весь список','choose',$field]];
         $rows[] = [$field==='tags' ? ['Готово →','form','style'=>'success'] : ['← Назад',$default?'settings':'form']];
         return [$text,$rows,[self::entity('bold','',$title)]];
     }

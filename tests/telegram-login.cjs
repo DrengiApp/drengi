@@ -233,6 +233,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await grant.check()
   const ai=guest.getByLabel(/Разрешить нейросети/)
   assert.ok(!await ai.isChecked())
+  await guest.getByText(/Для поиска по небольшому списку тегов/).waitFor()
   await ai.check()
   await checkThemes(guest)
   await fits()

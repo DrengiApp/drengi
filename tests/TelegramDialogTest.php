@@ -14,6 +14,7 @@ final class TelegramDialogTest extends TestCase
     private array $messages = [];
     private int $id = 10;
     private int $calls = 0;
+    private string $voice = '20 замороженное';
     private array $grant;
 
     protected function setUp(): void
@@ -62,8 +63,22 @@ final class TelegramDialogTest extends TestCase
     private function model(string $url, string $token, array $body): array
     {
         ++$this->calls;
-        if (isset($body['file'])) return ['text'=>'20 замороженное'];
+        if (isset($body['file'])) return ['text'=>$this->voice];
         $input = json_decode($body['messages'][1]['content'],true);
+        if ($body['response_format']['json_schema']['name']==='picker_match') {
+            self::assertSame(['kind','words','options'],array_keys($input));
+            self::assertSame(range(1,count($input['options'])),array_keys($input['options']));
+            self::assertStringNotContainsString('Старая комиссия',implode(' ',$input['options']));
+            $hit = static fn($name,$score=95)=>['items'=>[array_search($name,$input['options'],true)],'confidence'=>$score];
+            $groups = match ([$input['kind'],$input['words']]) {
+                ['теги',['Лев','Лия']]=>[$hit('Поездка / Лев'),$hit('Поездка / Лиа')],
+                ['счёт',['кеш Иры']]=>[$hit('Мои счета / Нал Иры')],
+                ['категория расхода',['малако']]=>[$hit('Продукты / Молоко')],
+                ['теги',['может быть зима']]=>[$hit('Поездка / Зимняя поездка',62)],
+                ['теги',['ошибка']]=>[['items'=>[9999],'confidence'=>100]],
+            };
+            return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode(compact('groups'))]]]];
+        }
         $index = static fn($type,$match)=>array_find_key($input['catalog'][$type],static fn($name)=>str_contains($name,$match));
         $patch = match ($input['text']) {
             '20 замороженное'=>['kind'=>'expense','amount'=>'20','note'=>'мороженое','ref'=>$index('category','Кафе')],
@@ -202,6 +217,120 @@ final class TelegramDialogTest extends TestCase
         self::assertArrayNotHasKey('draft',$this->chat->dialog());
         self::assertNull($this->chat->receipt($id));
         $this->key($id,'Расход');
+    }
+
+    private function addSearchEntries(): void
+    {
+        Database::inBook($this->db,'personal',static function ($db) {
+            $db->executeStatement("INSERT INTO objects(book,id,kind,name,parent,position) VALUES
+                ('personal','lev','tag','Лев','t1',3),('personal','lia','tag','Лиа','t1',4),
+                ('personal','one','tag','Лето','t1',5),('personal','two','tag','Лето','t2',6),
+                ('personal','ira','account','Нал Иры','family',25)");
+            $db->executeStatement("INSERT INTO objects(book,id,kind,name,parent,position)
+                SELECT 'personal','x'||i,'tag','Город '||i,'t1',i+6 FROM generate_series(1,11) AS i");
+        },true);
+        $this->chat->scope();
+    }
+
+    public function testOfflineTagSearchFindsPathsAndPreservesSelectionAcrossPages(): void
+    {
+        $this->consent('personal',true,false);
+        $this->addSearchEntries();
+        $id = $this->send('/start');
+        foreach (['Расход','Теги:','Зимняя поездка'] as $label) $this->tap($id,$label);
+        self::assertStringContainsString('или напиши',$this->messages[$id]['text']);
+        self::assertStringNotContainsString('голосом',$this->messages[$id]['text']);
+        $warning = $this->send(['voice'=>['file_id'=>'demo']],$id);
+        self::assertStringContainsString('голосового поиска',$this->messages[$warning]['text']);
+        $old = $this->key($id,'Готово →');
+        $result = $this->send('лев,  ЛИА, Лев',$id);
+        self::assertSame([],$this->messages[$id]['reply_markup']['inline_keyboard']);
+        self::assertSame(0,$this->send($old));
+        $this->key($result,'✅ Поездка / Лев');
+        $this->key($result,'✅ Поездка / Лиа');
+        $ambiguous = $this->send('Лето, Лев');
+        self::assertStringContainsString('Найдено: 3',$this->messages[$ambiguous]['text']);
+        self::assertSame(['t2','lev','lia'],$this->chat->dialog()['draft']['tags']);
+        $page = $this->send('ездка / город');
+        $this->tap($page,'Ещё →');
+        $this->tap($page,'Город 11');
+        $this->key($page,'✅ Поездка / Город 11');
+        $this->tap($page,'← Ранее');
+        self::assertStringContainsString('Найдено: 11',$this->messages[$page]['text']);
+        $none = $this->send('Лев и Лия');
+        self::assertStringContainsString('Ничего не нашёл',$this->messages[$none]['text']);
+        $this->tap($none,'Весь список');
+        $this->tap($none,'Готово →');
+        self::assertSame(['t2','lev','lia','x11'],$this->chat->dialog()['draft']['tags']);
+        self::assertArrayNotHasKey('picker',$this->chat->dialog());
+        self::assertArrayNotHasKey('filter',$this->chat->dialog());
+        self::assertSame(0,$this->calls);
+    }
+
+    public function testSearchOnlyShowsAllowedChoicesAndNeedsATapForDefaults(): void
+    {
+        $this->consent('personal',true,false);
+        $id = $this->send('/settings');
+        $this->tap($id,'Счёт:');
+        $none = $this->send('Чужая книга',$id);
+        self::assertStringContainsString('Ничего не нашёл',$this->messages[$none]['text']);
+        $cash = $this->send('НАЛ');
+        $this->tap($cash,'Наличные');
+        $this->tap($cash,'Валюта:');
+        $denied = $this->send('btc');
+        self::assertStringContainsString('Ничего не нашёл',$this->messages[$denied]['text']);
+        $currency = $this->send('gel');
+        self::assertNotSame('gel',array_first($this->chat->books())['default_asset']);
+        $this->tap($currency,'лари');
+        self::assertSame('gel',array_first($this->chat->books())['default_asset']);
+        self::assertArrayNotHasKey('picker',$this->chat->dialog());
+        foreach (['Главное меню','Доход','Источник:'] as $label) $this->tap($currency,$label);
+        $source = $this->send('подар');
+        $this->tap($source,'Подарки');
+        self::assertSame('gift',$this->chat->dialog()['draft']['ref']);
+        self::assertSame(0,$this->calls);
+    }
+
+    public function testVoiceAndFuzzySearchStayInsideThePicker(): void
+    {
+        $this->addSearchEntries();
+        $id = $this->send('/start');
+        foreach (['Расход','Счёт:'] as $label) $this->tap($id,$label);
+        self::assertStringContainsString('голосом',$this->messages[$id]['text']);
+        $id = $this->send('кеш Иры');
+        $this->tap($id,'Нал Иры');
+        $this->tap($id,'Категория:');
+        $id = $this->send('малако',$id);
+        $this->tap($id,'Продукты / Молоко');
+        $this->tap($id,'Теги:');
+        $this->voice = 'Лев и Лия.';
+        $id = $this->send(['voice'=>['file_id'=>'demo']],$id);
+        self::assertStringContainsString('Распознано: «Лев и Лия.»',$this->messages[$id]['text']);
+        $draft = $this->chat->dialog()['draft'];
+        self::assertSame(['lev','lia'],$draft['tags']);
+        self::assertSame('ira',$draft['account']);
+        self::assertSame('milk',$draft['ref']);
+        self::assertSame(4,$this->calls);
+        $id = $this->send('Лев');
+        self::assertSame(4,$this->calls);
+        $id = $this->send('может быть зима');
+        $this->key($id,'Зимняя поездка');
+        self::assertSame($draft,$this->chat->dialog()['draft']);
+        $id = $this->send('Лиа, ошибка');
+        self::assertStringContainsString('совпадения по тексту',$this->messages[$id]['text']);
+        self::assertSame($draft,$this->chat->dialog()['draft']);
+        self::assertStringNotContainsString('ошибка',json_encode($this->chat->dialog(),JSON_UNESCAPED_UNICODE));
+        $this->tap($id,'Готово →');
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
+    }
+
+    public function testRevocationDuringVoiceSearchPreventsFurtherRequests(): void
+    {
+        $id = $this->send('/start');
+        foreach (['Расход','Теги:'] as $label) $this->tap($id,$label);
+        $this->send(['voice'=>['file_id'=>'demo']],$id,fn()=>$this->consent('personal',true,false));
+        self::assertSame(1,$this->calls);
+        self::assertSame([],$this->chat->dialog()['draft']['tags']??[]);
     }
 
     public function testManualEntryReloadAndConflict(): void

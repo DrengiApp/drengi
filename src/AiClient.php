@@ -74,12 +74,12 @@ final readonly class AiClient
         return trim($text);
     }
 
-    public function extract(string $instructions, #[\SensitiveParameter] array $input, array $schema): array
+    public function extract(string $instructions, #[\SensitiveParameter] array $input, array $schema, string $name='transaction_patch'): array
     {
         $request = ['model'=>$this->config['model'],'messages'=>[
             ['role'=>'system','content'=>$instructions],
             ['role'=>'user','content'=>json_encode($input,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)],
-        ],'response_format'=>['type'=>'json_schema','json_schema'=>['name'=>'transaction_patch','strict'=>true,'schema'=>$schema]],
+        ],'response_format'=>['type'=>'json_schema','json_schema'=>['name'=>$name,'strict'=>true,'schema'=>$schema]],
             'max_completion_tokens'=>700,'store'=>false];
         if ($request['model']===self::LUNA && rtrim($this->config['base'],'/')===self::DEFAULTS['base']) {
             $request['reasoning_effort'] = 'none';

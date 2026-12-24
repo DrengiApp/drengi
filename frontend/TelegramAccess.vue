@@ -70,7 +70,7 @@ async function save(){
             :aria-describedby="id+'provider'" @change="message=error=''">
           Разрешить нейросети разбирать текст и голос из Telegram
         </label>
-        <small :id="id+'provider'">Сервис {{chat.base}} получит сообщения, поля текущей формы и названия счетов, валют, категорий и источников. Кнопки работают без нейросети.{{chat.available?'':' Подключение сейчас выключено.'}}</small>
+        <small :id="id+'provider'">Сервис {{chat.base}} получит сообщения, поля текущей формы и названия счетов, валют, категорий и источников. Для поиска по небольшому списку тегов он также может получить их названия. Кнопки работают без нейросети.{{chat.available?'':' Подключение сейчас выключено.'}}</small>
       </template>
       <button v-if="enabled!==chat.enabled || ai!==chat.ai" type="submit" class="primary" :disabled="busy">{{!enabled?'Отключить доступ':chat.enabled?'Сохранить доступ':'Разрешить доступ'}}</button>
       <small v-else-if="chat.enabled"><span v-if="chat.contact!=='started'">Отправь боту /start. </span>Часовой пояс бота · {{myZone==='device'?chat.zone:myZone}}</small>
