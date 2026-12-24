@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict')
 const {randomUUID}=require('node:crypto')
 
-module.exports=async({page,origin,sql,click,input})=>{
+module.exports=async({page,origin,sql,click,input,checkThemes})=>{
   const identity=sql('SELECT owner_id FROM server_setup')
   const ready=page.waitForResponse(r=>r.url()===origin+'/api/telegramSettings')
   await click('Telegram-бот')
@@ -46,7 +46,7 @@ module.exports=async({page,origin,sql,click,input})=>{
   assert.equal(await manual.count(),0)
   const field=await secretField('clientSecret')
   assert.ok(await field.evaluate(el=>el.required))
-  assert.ok(await page.locator('dialog[open]').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await checkThemes(page)
   await input('clientSecret',secret)
   const request=page.waitForRequest(origin+'/api/telegramSave')
   await click('Сохранить настройки')

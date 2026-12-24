@@ -615,10 +615,24 @@ async function main(){
     await click('Настройки')
     const php=source=>run('docker',[...compose,'exec','-T','app','php'],true,source)
     expireLimits()
-    await require('./telegram-login.cjs')({browser,page,origin,sql,php,click})
+    const checkThemes=async pg=>{
+      const modes=await pg.evaluate(()=>{
+        const root=document.documentElement,previous=root.dataset.theme
+        try{
+          return ['dark','light'].map(theme=>{
+            root.dataset.theme=theme
+            const form=document.querySelector('dialog[open] form')
+            const fits=el=>el.scrollWidth<=el.clientWidth+1
+            return form && fits(root) && fits(form.closest('dialog')) && fits(form) && getComputedStyle(form).colorScheme
+          })
+        }finally{root.dataset.theme=previous}
+      })
+      assert.deepEqual(modes,['dark','light'])
+    }
+    await require('./telegram-login.cjs')({browser,page,origin,sql,php,click,checkThemes})
     console.log('OK registration policy, Telegram return, one-time backup, TOTP and password recovery')
     sql("UPDATE installation_telegram SET box=NULL,login_box=NULL,chat_box=NULL,chat_name=NULL,bot_id=NULL,registration='invite',version=gen_random_uuid()")
-    await require('./telegram.cjs')({page,origin,sql,click,input})
+    await require('./telegram.cjs')({page,origin,sql,click,input,checkThemes})
     console.log('OK installation access after password and TOTP, Telegram setup and automatic lock')
   }finally{
     await browser?.close()
