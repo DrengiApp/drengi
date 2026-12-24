@@ -9,6 +9,7 @@ import Money from './Money.vue'
 import Notice from './Notice.vue'
 import Pager from './Pager.vue'
 import Picker from './Picker.vue'
+import TagInput from './TagInput.vue'
 
 const p=defineProps<{item?:Item|Asset;filter?:Filters;disabled?:boolean}>()
 const emit=defineEmits<{done:[]}>()
@@ -123,9 +124,9 @@ function describe(row:Line){
         </label>
         <label v-if="duplicate" class="inline"><input v-model="combine" type="checkbox" :disabled="busy" @change="error=''">Объединить валюты и удалить дубль</label>
         <div v-if="source" class="bulk-scope"><small>Удалить после объединения</small><strong>{{title(source)}}</strong></div>
-        <label v-if="!item&&field==='comment'" class="field">Текст для новой строки
-          <textarea v-model="value" :disabled="busy" rows="3" maxlength="1500" @input="error=''"></textarea>
-        </label>
+        <div v-if="!item&&field==='comment'" class="field">Текст для новой строки
+          <TagInput v-model="value" :disabled="busy" label="Текст для новой строки" @update:model-value="error=''"/>
+        </div>
         <div v-else class="field">
           {{source?'Оставить':captions[kind]}}
           <Picker v-model="value" :label="source?'Оставить':captions[kind]" :options="options" :disabled="busy" @pick="error=''"/>
@@ -152,7 +153,7 @@ function describe(row:Line){
               <template v-if="a.ref&&kind!=='category'&&kind!=='source'"> · {{path(a.ref)}}</template>
               <template v-if="kind!=='asset'"> · <Money :n="a.minor" :asset="a.asset" signed/></template>
             </small>
-            <small v-if="a.note&&field!=='comment'">{{a.note}}</small>
+            <small v-if="a.note&&field!=='comment'">{{a.note}}<template v-if="a.note!==b.note"> → <b>{{b.note||'Без комментария'}}</b></template></small>
             <div class="bulk-diff">
               <span class="muted"><template v-if="kind==='asset'"><Money :n="a.minor" :asset="a.asset" signed/> · </template>{{describe(a)}}</span>
               <span aria-hidden="true">→</span>

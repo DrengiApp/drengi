@@ -265,7 +265,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .picker.small {width:auto;font-size:.9rem;padding:7px 10px;gap:7px;min-height:35px}
 .memo {order:1;min-height:45px;font-weight:400;field-sizing:content;max-height:160px}
 .tags {order:2}
-.part>.picker {order:3}
+.part>.picker,.fee>.picker {order:3}
 .extras {margin:9px 0 14px;gap:5px 18px}
 .extras .link {font-size:.89rem;padding:3px 0}
 .extras input {height:15px;width:15px}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
+  manualTags,now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
 import Picker from './Picker.vue'
@@ -9,6 +9,8 @@ import Money from './Money.vue'
 import Icon from './Icon.vue'
 import DateNav from './DateNav.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
+import TagInput from './TagInput.vue'
+import LineTags from './LineTags.vue'
 
 const props=defineProps<{operation?:Operation;copy?:boolean}>()
 const emit=defineEmits<{saved:[d:string];busy:[value:boolean]}>()
@@ -35,14 +37,13 @@ let request=requestKey()
 const refKind=(kind:Kind)=>kind==='income'?'source':'category'
 const refs=computed(()=>list(refKind(mode.value)))
 const defaultRef=(kind:Kind)=>state.value?.objects.find(o=>o.is_default&&o.kind===refKind(kind))?.id||''
-const tags=computed(()=>list('tag'))
 
 function part(kind:Kind,old?:Line){
   const account=old?.account||defaultAccount()
   const asset=old?.asset||preferred(account)||mainAsset.value
   return {old,account,asset,manual:!!old,n:old?decimal(old.minor,units.value[asset].scale):'',
     ref:old?.ref||defaultRef(kind),
-    note:old?.note||'',tags:old?.tags.slice()||[] as string[]}
+    note:old?.note||'',tags:old?manualTags(old).slice():[] as string[]}
 }
 type Part=ReturnType<typeof part>
 const destination=(from:string)=>accounts.value.find(o=>!o.hidden && !items.value[o.id].debt && o.id!==from)?.id||''
@@ -197,7 +198,7 @@ function amountKey(e:KeyboardEvent){
     if(memo){e.preventDefault();memo.focus()}
   }
 }
-const tagSearch=ref<InstanceType<typeof Picker>>()
+const tagSearch=ref<InstanceType<typeof LineTags>>()
 async function toggleTags(){
   if(!prefs.tags)return
   await nextTick()
@@ -279,7 +280,8 @@ function prepare(){
   const value=(p:Part)=>amount(p.n,units.value[p.asset].scale)
   const one=(p:Part,kind:Kind,n:bigint,asset=p.asset,account=p.account,old=p.old)=>({
     id:editing?old?.id:undefined,when:stamp(old),kind,account,asset,minor:String(n),
-    ref:kind==='expense'||kind==='income'?p.ref:null,note:p.note,tags:p.tags})
+    ref:kind==='expense'||kind==='income'?p.ref:null,note:p.note,tags:p.tags,manualTags:true,
+    previousNote:editing&&old?.mentions?old.note:undefined})
   if(!paired.value) return o.parts.map(p=>one(p,k,(k==='income'?1n:-1n)*value(p)))
   if(k==='transfer' && base.account===o.dest)throw Error('Выбери разные счета.')
   if(o.convert && base.asset===o.second) throw Error('Выбери две разные валюты.')
@@ -288,7 +290,7 @@ function prepare(){
   // A filtered bulk edit can affect just one side. Keep that difference on unrelated edits.
   if(o.incoming&&base.old){
     if(base.note===base.old.note)rows[1].note=o.incoming.note
-    if(JSON.stringify(base.tags)===JSON.stringify(base.old.tags))rows[1].tags=o.incoming.tags
+    if(JSON.stringify(base.tags)===JSON.stringify(manualTags(base.old)))rows[1].tags=manualTags(o.incoming)
   }
   if(o.hasFee) {
     if(!fee.value.ref)throw Error('Выбери категорию комиссии.')
@@ -337,7 +339,7 @@ async function submit(once=false,fold?:number){
       ...(remember?{previousFee}:{})}
     saving.value=true;emit('busy',true)
     await api('save',request(payload))
-    if(remember)await bootstrap()
+    if(remember||lines.some(r=>r.note.includes('[')))await bootstrap()
     if(!origin)clearDraft()
     changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
     emit('saved',date)
@@ -345,9 +347,6 @@ async function submit(once=false,fold?:number){
     error.value=(e as Error).message
     if(e instanceof Failure){exception.value=!!e.extras.allowOnce;offsets.value=e.extras.offsets||[]}
   } finally {saving.value=false;emit('busy',false)}
-}
-function enter(e:KeyboardEvent){
-  if(!e.shiftKey && !e.isComposing && e.keyCode!==229){e.preventDefault();submit()}
 }
 </script>
 
@@ -402,8 +401,7 @@ function enter(e:KeyboardEvent){
             <button type="button" class="soft" @click="p.n='';focus()">Сбросить</button>
             <button type="button" class="soft" @click="calcNow">=</button>
           </div>
-          <textarea v-model="p.note" :aria-label="split?'Название или комментарий':'Комментарий'" autocomplete="off" maxlength="1500" :rows="1"
-            :placeholder="split?'Название или комментарий':'Комментарий'" @keydown.enter="enter" class="memo"></textarea>
+          <TagInput v-model="p.note" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
           <div class="pick-row" :class="{betweenAccounts:mode==='transfer'}">
             <div v-if="!paired" class="field"><span>{{mode==='expense'?'Категория':'Источник'}}</span>
               <Picker :label="mode==='expense'?'Категория':'Источник'" glyph="catalog" v-model="p.ref" :options="refs" :quick-submit="!split" @confirm="submit()"/>
@@ -418,13 +416,8 @@ function enter(e:KeyboardEvent){
               </div>
             </template>
           </div>
-          <div v-if="p.tags.length" class="flex wrap tags">
-            <button v-for="t in p.tags" :key="t" type="button" class="chip" :aria-label="'Снять тег «'+label(t)+'»'" @click="p.tags=p.tags.filter(x=>x!==t)">
-              {{label(t)}} <Icon name="close" :size="13"/>
-            </button>
-          </div>
-          <Picker v-if="prefs.tags" :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof Picker>}" v-model:selection="p.tags"
-            :options="tags" label="Теги операции" placeholder="Указать теги" glyph="tag"/>
+          <LineTags :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof LineTags>}" v-model:note="p.note"
+            v-model:manual="p.tags" caption="Теги операции"/>
         </div>
         <div class="flex wrap extras">
           <label class="link muted"><input type="checkbox" v-model="prefs.tags" @change="toggleTags">Теги</label>
@@ -453,6 +446,8 @@ function enter(e:KeyboardEvent){
             <div class="field"><span>Списать комиссию с</span><Picker label="Счёт комиссии" :model-value="fee.account" @pick="d.commission.account=$event" :options="accounts"/></div>
             <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')"/></div>
           </div>
+          <TagInput v-model="d.commission.note" label="Комментарий к комиссии" quick @confirm="submit()"/>
+          <LineTags v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
         </div>
         <div v-if="error||warning" class="warn" role="alert">{{error||warning}}
           <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>

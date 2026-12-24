@@ -23,6 +23,7 @@ export type Quote = {n:string;d:string;source:string;asof:string;observed:string
 export type Quotes = Record<string,Quote|undefined>
 export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;rule?:Rule|null;import?:RatePreview}
 export type Line = {op:string;id:string;when:string;wall:string;moment:string;zone:string;minor:string;
+  mentions?:{parts:string[];manual:string[]}|null;tagNames?:Record<string,string>;
   asset:string;kind:Kind|'opening';note:string;account:string;ref:string|null;author:string;tags:string[];matched?:boolean;running?:string;converted?:string|null;peer?:string}
 export type Change = {version:number;op:string;action:'create'|'edit'|'void'|'merge'|'assign'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
 export type BulkPlan = {matched:number;operations:number;lines:number;openings:number;links:Record<string,number>;rows:[Line,Line][];token:string}
@@ -287,6 +288,9 @@ export function pairedLines(rows:Line[]){
   if(to)return {from,to,fee:rows.find(r=>r.kind==='expense')}
 }
 export const same = (r:Line) => r.matched!==false
+export const manualTags=(r:Line)=>r.mentions?.manual??r.tags
+export const tagKey=(s:string)=>s.toLowerCase().trim().replace(/\s+/gu,' ')
+export const tagsByName=computed(()=>new Map(list('tag').map(o=>[tagKey(o.name),o])))
 export const clean = (s:string) => s.toLocaleLowerCase('ru').replaceAll('ё','е').trim()
 export function path(id?:string|null): string {
   const chain = []
