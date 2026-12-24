@@ -197,5 +197,5 @@ form.stack {gap:11px;overflow-wrap:anywhere}
 .rights {display:flex;flex-wrap:wrap;column-gap:9px}
 .rights label {gap:6px}
 .rights small {flex-basis:100%}
-.scopes input[type=radio] {width:1.2rem;height:1.2rem;min-height:0;padding:0;margin:0;flex:none}
+.scopes input[type=radio] {width:1.2rem;height:1.2rem}
 </style>

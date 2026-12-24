@@ -104,7 +104,7 @@ async function download(){
         </div>
         <fieldset :disabled="busy">
           <legend>Вид таблицы</legend>
-          <div class="layouts">
+          <div class="radio-options">
             <label v-for="[value,name,hint] in onlyTotals?choices.slice(0,1):choices" :key="value">
               <input type="radio" :name="id+'-layout'" :checked="onlyTotals||layout===value" :value="value" @change="layout=value"
                 :aria-labelledby="id+value" :aria-describedby="id+value+'-hint'"/>
@@ -114,7 +114,7 @@ async function download(){
         </fieldset>
         <fieldset :disabled="busy">
           <legend>Формат файла</legend>
-          <div class="formats">
+          <div class="radio-options formats">
             <label v-for="(name,key) in formats" :key="key">
               <input type="radio" :name="id+'-format'" v-model="format" :value="key"/>{{name}}
             </label>
@@ -130,13 +130,7 @@ async function download(){
 <style scoped>
 .table-export {overflow-wrap:anywhere}
 legend {padding:0;margin-bottom:6px;font-weight:600}
-.layouts,.formats {display:grid;gap:5px}
 .formats {grid-template-columns:repeat(3,1fr)}
-label {cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 12px;min-height:48px;border:1px solid var(--edge);border-radius:10px}
-label:has(input:checked) {border-color:var(--mint-text);background:var(--soft)}
-label:has(input:focus-visible) {outline:2px solid var(--ring);outline-offset:1px}
-input[type=radio] {cursor:inherit;margin:0;padding:0;min-height:0;width:16px;height:16px;flex:none}
-small {display:block}
 .formats label {justify-content:center;padding-inline:2px;gap:6px;font-size:.9rem;font-weight:600}
 .primary {min-height:46px}
 </style>

@@ -80,12 +80,15 @@ void load()
     <template v-else-if="stats||config">
       <InstallationStatsView v-if="stats" :stats="stats"/>
       <form v-else-if="config && screen==='registration'" class="stack" method="post" @submit.prevent="save">
-        <p>Кто может создать аккаунт без приглашения в бюджет?</p>
-        <label class="inline"><input v-model="mode" type="radio" value="invite">Только по приглашениям</label>
-        <label class="inline"><input v-model="mode" type="radio" value="telegram" :disabled="!config.enabled">Свободная через Telegram</label>
-        <small v-if="!config.enabled">Для этого режима настрой вход в разделе «Telegram-бот».</small>
-        <label class="inline"><input v-model="mode" type="radio" value="open">Свободная любым доступным способом</label>
-        <small>Новый пользователь сможет создать свой бюджет. Для доступа к чужому бюджету всегда нужно приглашение.</small>
+        <fieldset class="radio-options" aria-label="Режим регистрации" :disabled="busy">
+          <label><input v-model="mode" type="radio" name="registration" value="invite">Только по приглашениям</label>
+          <label>
+            <input v-model="mode" type="radio" name="registration" value="telegram" :disabled="!config.enabled">
+            <span>Свободная через Telegram<small v-if="!config.enabled">Сначала настрой вход в разделе «Telegram-бот».</small></span>
+          </label>
+          <label><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
+        </fieldset>
+        <small>После регистрации можно создать свой бюджет. Для доступа к чужому бюджету всегда нужно приглашение.</small>
         <small v-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
         <Notice :error="error"/>
         <small v-if="saved && mode===config.registration" role="status" class="mint">Режим регистрации сохранён</small>

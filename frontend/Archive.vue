@@ -245,6 +245,5 @@ async function transfer(file:File|null,review?:ArchivePreview){
 <style scoped>
 fieldset label {cursor:pointer}
 select {width:100%;text-overflow:ellipsis;color:var(--ink)}
-input[type=radio] {width:16px;height:16px;min-height:0;flex:none;margin:0;padding:0}
 input[type=radio]:focus-visible {outline:2px solid var(--ring);outline-offset:2px}
 </style>
