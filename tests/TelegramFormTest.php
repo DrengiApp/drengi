@@ -1,0 +1,79 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{Database,Problem,Reports,TelegramForm};
+use PHPUnit\Framework\TestCase;
+
+final class TelegramFormTest extends TestCase
+{
+    private Connection $db;
+    private TelegramForm $form;
+    private Reports $read;
+
+    protected function setUp(): void
+    {
+        $this->db = Database::open();
+        self::assertSame('drengi_test',$this->db->fetchOne('SELECT current_database()'));
+        $this->db->beginTransaction();
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
+        $this->form = new TelegramForm($this->db,['member'=>'me','profile'=>'Автор','zone'=>'Europe/Berlin',
+            'default_account'=>'bank','web_account'=>'cash','default_asset'=>'eur','recent'=>'gel','fee_category'=>'fee']);
+        $this->read = new Reports($this->db,'Europe/Berlin');
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->db) && $this->db->isTransactionActive()) $this->db->rollBack();
+    }
+
+    public function testEditableOperationsUseSameLedgerAndVersionChecks(): void
+    {
+        $form = $this->form;
+        $first = $form->revise(null,['kind'=>'expense','amount'=>'20','ref'=>'cafe','note'=>'Мороженое']);
+        self::assertSame('gel',$first['asset']);
+        self::assertSame('eur',$form->fresh('expense')['asset']);
+        self::assertSame('rub',$form->revise(null,['kind'=>'income','account'=>'other'])['asset']);
+        self::assertArrayNotHasKey('gel2',$form->choices()['asset']);
+        self::assertArrayNotHasKey('btc',$form->allowed('cash'));
+        self::assertArrayNotHasKey('oldfee',$form->choices()['category']);
+        $revised = $form->revise($first,['account'=>'cash','asset'=>'eur']);
+        self::assertSame('Мороженое',$form->describe($revised)['note']);
+        self::assertSame('Мои счета › Наличные',$form->describe($revised)['account']);
+        $cases = [
+            [$revised,['-2000']],
+            [['amount'=>'2*3,50+1','tags'=>['t1']]+$form->fresh('income'),['800']],
+            [['amount'=>'50','toAccount'=>'cash','fee'=>'1,5','feeNote'=>'Отдельно']+$form->fresh('transfer'),['-5000','5000','-150']],
+            [['amount'=>'100','toAsset'=>'gel','received'=>'300']+$form->fresh('exchange'),['-10000','30000']],
+            [['amount'=>'50','toAccount'=>'cash','toAsset'=>'usd','received'=>'55']+$form->fresh('transfer'),['-5000','5500']],
+        ];
+        foreach ($cases as [$draft,$amounts]) {
+            $before = $this->read->version();
+            $form->validate($draft);
+            self::assertSame($before,$this->read->version());
+            $result = $form->save($draft);
+            $op = $result['op'];
+            self::assertSame($amounts,array_column($this->read->lines($op),'minor'));
+            self::assertSame('Автор · Telegram',$this->db->fetchOne('SELECT actor FROM history WHERE op=?',[$op]));
+            $current = $form->open($op);
+            $form->save(['note'=>'Изменение']+$current);
+            $fresh = $form->open($op);
+            self::assertSame('Изменение',$fresh['note']);
+            self::assertSame($amounts,array_column($this->read->lines($op),'minor'));
+            self::assertSame($draft['tags'],$fresh['tags']);
+            self::assertSame($draft['feeNote'],$fresh['feeNote']);
+            try {
+                $form->save($current);
+                self::fail('Старая версия перезаписала новую.');
+            } catch (Problem $e) {
+                self::assertSame('version_conflict',$e->fields['code']);
+            }
+        }
+    }
+
+    public function testNeverSilentlyReplacesASplit(): void
+    {
+        $this->expectException(Problem::class);
+        $this->form->open('group1');
+    }
+}

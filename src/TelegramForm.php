@@ -1,0 +1,223 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi;
+
+use Doctrine\DBAL\Connection;
+
+/** Maps a private chat draft to the same posting commands as the site. Always used inside the selected book. */
+final class TelegramForm
+{
+    public const KINDS = ['expense'=>'Расход','income'=>'Доход','transfer'=>'Перевод','exchange'=>'Обмен'];
+    private array $choices = ['account'=>[],'category'=>[],'source'=>[],'tag'=>[],'asset'=>[]];
+    private array $accounts = [];
+    private array $assets;
+    private Editor $editor;
+    private Reports $read;
+    public readonly string $now;
+
+    public function __construct(private Connection $db, public readonly array $budget)
+    {
+        $zone = $budget['zone'];
+        $this->now = (new \DateTimeImmutable('now',Clock::zone($zone)))->format(Clock::FORMAT);
+        $this->editor = new Editor($db,$zone,$budget['member'],$budget['profile'].' · Telegram');
+        $this->read = new Reports($db,$zone);
+        $items = $db->fetchAllAssociativeIndexed("SELECT id,name,kind,parent,hidden,debt,preferred,array_to_json(allowed) AS rules
+            FROM objects WHERE kind<>'author' ORDER BY position,id");
+        foreach ($items as $id=>$item) {
+            if ($item['hidden'] || $item['kind']==='folder') continue;
+            $name = $item['name'];
+            $parent = $item['parent'];
+            $seen = [$id=>true];
+            while (isset($items[$parent])) {
+                if ($items[$parent]['hidden'] || isset($seen[$parent])) continue 2;
+                $seen[$parent] = true;
+                $name = $items[$parent]['name'].' › '.$name;
+                $parent = $items[$parent]['parent'];
+            }
+            $this->choices[$item['kind']][$id] = $name;
+            if ($item['kind']==='account') $this->accounts[$id] = $item+['allowed'=>json_decode($item['rules'],true)];
+        }
+        $this->assets = $db->fetchAllAssociativeIndexed('SELECT id,name,code,scale,crypto FROM assets WHERE NOT hidden ORDER BY main DESC,position,id');
+        foreach ($this->assets as $id=>$asset) {
+            $this->choices['asset'][$id] = $asset['name'].($asset['name']===$asset['code'] ? '' : ' · '.$asset['code']);
+        }
+    }
+
+    public function defaults(bool $recent=false): array
+    {
+        $account = $this->budget['default_account']??$this->budget['web_account']??'';
+        if (!isset($this->accounts[$account])) {
+            $cash = array_find_key($this->accounts,static fn($a)=>!$a['debt'] && preg_match('/^нал(ичн| |$)/iu',$a['name']));
+            $account = (string)($cash??array_key_first($this->accounts));
+        }
+        $asset = $this->currency($account,$recent);
+        return compact('account','asset');
+    }
+
+    private function currency(string $account, bool $recent): string
+    {
+        $options = $this->allowed($account);
+        foreach ([$recent ? ($this->budget['recent']??null) : null,$this->budget['default_asset']??null,
+            $this->accounts[$account]['preferred']??null] as $id) {
+            if (isset($options[$id])) return $id;
+        }
+        return (string)array_key_first($options);
+    }
+
+    public function allowed(string $account): array
+    {
+        $rules = $this->accounts[$account]['allowed']??[];
+        return array_filter($this->choices['asset'],fn($id)=>!$rules || in_array((string)$id,$rules,true)
+            || in_array($this->assets[$id]['crypto']?'crypto':'fiat',$rules,true),ARRAY_FILTER_USE_KEY);
+    }
+
+    public function choices(): array
+    {
+        return $this->choices;
+    }
+
+    public function fresh(string $kind, bool $recent=false): array
+    {
+        Problem::check(isset(self::KINDS[$kind]));
+        $ref = $this->choices[$kind==='income'?'source':'category'];
+        $fee = $this->budget['fee_category']??'';
+        return $this->defaults($recent)+['kind'=>$kind,'when'=>$this->now,'zone'=>$this->budget['zone'],
+            'amount'=>'','ref'=>count($ref)===1 ? (string)array_key_first($ref) : '','note'=>'','tags'=>[],
+            'toAccount'=>'','toAsset'=>$kind==='transfer' ? null : '','received'=>'',
+            'fee'=>'','feeRef'=>isset($this->choices['category'][$fee]) ? $fee : '',
+            'feeAccount'=>null,'feeAsset'=>null,'feeNote'=>'','feeTags'=>[]];
+    }
+
+    public static function paired(array $d): bool
+    {
+        return in_array($d['kind'],['transfer','exchange'],true);
+    }
+
+    public function revise(?array $draft, array $patch): array
+    {
+        $kind = $patch['kind']??$draft['kind']??'';
+        if (!$draft || $draft['kind']!==$kind) {
+            Problem::check(!isset($draft['op']),'У сохранённой операции нельзя менять вид.');
+            $keep = $draft ? array_intersect_key($draft,array_flip(['when','account','asset','amount','note','tags'])) : [];
+            $draft = $keep+$this->fresh($kind,true);
+            if (!$keep && isset($patch['account']) && !isset($patch['asset'])) {
+                $draft['asset'] = $this->currency($patch['account'],true);
+            }
+            $draft['recent'] = !$keep && ($this->budget['recent']??null)===$draft['asset'];
+        }
+        if (isset($patch['asset'])) $draft['recent'] = false;
+        if (isset($patch['when'])) unset($draft['fold']);
+        $d = $patch+$draft;
+        if ($kind==='transfer' && $d['toAsset']===$d['asset'] && $d['asset']!=='') $d['toAsset'] = null;
+        return $d;
+    }
+
+    /** Only human-readable fields of this one operation can enter a model request. */
+    public function describe(array $d): array
+    {
+        $fields = array_intersect_key($d,array_flip(['kind','when','amount','note']));
+        $fields['account'] = $this->choices['account'][$d['account']]??'';
+        $fields['asset'] = $this->choices['asset'][$d['asset']]??'';
+        if (!self::paired($d)) {
+            $fields['ref'] = $this->choices[$d['kind']==='income'?'source':'category'][$d['ref']]??'';
+        } else {
+            if ($d['kind']==='transfer') $fields['toAccount'] = $this->choices['account'][$d['toAccount']]??'';
+            $fields['toAsset'] = $this->choices['asset'][$d['toAsset']??$d['asset']]??'';
+            $fields['received'] = $d['toAsset']===null ? $d['amount'] : $d['received'];
+            if ($d['fee']!=='') {
+                $fields['fee'] = $d['fee'];
+                $fields['feeRef'] = $this->choices['category'][$d['feeRef']]??'';
+                $fields['feeAccount'] = $this->choices['account'][$d['feeAccount']??$d['account']]??'';
+                $fields['feeAsset'] = $this->choices['asset'][$d['feeAsset']??$d['asset']]??'';
+            }
+        }
+        return $fields;
+    }
+
+    public function open(string $op): array
+    {
+        $operation = $this->read->operation($op,false);
+        $lines = $operation['lines'];
+        $first = $lines[0];
+        $paired = self::paired($first);
+        Problem::check(isset(self::KINDS[$first['kind']]) && ($paired ? in_array(count($lines),[2,3],true) : count($lines)===1),
+            'У этой операции несколько позиций или особый вид. Открой её на сайте.');
+        foreach ($lines as $line) {
+            Problem::check(isset($this->assets[$line['asset']],$this->accounts[$line['account']]),
+                'Счёт или валюта в архиве. Открой операцию на сайте.');
+        }
+        $amount = fn($line)=>TelegramAmount::display($line['minor'],$this->assets[$line['asset']]['scale']);
+        $d = ['op'=>$op,'version'=>$operation['version'],'ids'=>array_column($lines,'id'),'amount'=>$amount($first)]
+            +array_intersect_key($first,array_flip(['account','asset','when','ref','note','tags']))+$this->fresh($first['kind']);
+        if ($paired) {
+            $in = $lines[1];
+            $d['toAccount'] = $in['account'];
+            $d['toAsset'] = $first['asset']===$in['asset'] ? null : $in['asset'];
+            $d['received'] = $amount($in);
+            foreach (['note','tags'] as $field) {
+                if ($in[$field]!==$first[$field]) $d['different'][$field] = [$first[$field],$in[$field]];
+            }
+            if (isset($lines[2])) {
+                $fee = $lines[2];
+                $d['fee'] = $amount($fee);
+                foreach (['ref','account','asset','note','tags'] as $field) $d['fee'.ucfirst($field)] = $fee[$field];
+            }
+        }
+        return $d;
+    }
+
+    public function minor(string $amount, string $asset): string
+    {
+        Problem::check(isset($this->assets[$asset]),'Выбери валюту.');
+        Problem::check($amount!=='','Укажи сумму.');
+        return TelegramAmount::parse($amount,$this->assets[$asset]['scale']);
+    }
+
+    public function amount(string $amount, string $asset): string
+    {
+        return TelegramAmount::display($this->minor($amount,$asset),$this->assets[$asset]['scale']);
+    }
+
+    private function command(array $d): array
+    {
+        Problem::check($d['zone']===$this->budget['zone'],'Часовой пояс изменился. Открой форму заново.',409);
+        $kind = $d['kind'];
+        $line = function ($n,$kind,$account,$asset,$amount,$ref,$note,$tags) use ($d) {
+            Problem::check(isset($this->accounts[$account]),'Выбери счёт.');
+            if ($kind==='expense' || $kind==='income') {
+                $income = $kind==='income';
+                Problem::check(isset($this->choices[$income?'source':'category'][$ref]),
+                    $income ? 'Выбери источник дохода.' : ($n===2 ? 'Выбери категорию комиссии.' : 'Выбери категорию.'));
+            }
+            $minor = ($n===1 || $kind==='income' ? '' : '-').$this->minor($amount,$asset);
+            return compact('kind','account','asset','minor','ref','note','tags')+
+                ['id'=>$d['ids'][$n]??null,'when'=>$d['when'],'fold'=>$d['fold']??null];
+        };
+        $paired = self::paired($d);
+        $lines = [$line(0,$kind,$d['account'],$d['asset'],$d['amount'],$paired ? null : $d['ref'],$d['note'],$d['tags'])];
+        if ($paired) {
+            $in = $line(1,$kind,$kind==='exchange' ? $d['account'] : $d['toAccount'],$d['toAsset']??$d['asset'],
+                $d['toAsset']===null ? $d['amount'] : $d['received'],null,$d['note'],$d['tags']);
+            foreach ($d['different']??[] as $field=>[$old,$value]) {
+                if ($in[$field]===$old) $in[$field] = $value;
+            }
+            $lines[] = $in;
+            if ($d['fee']!=='') {
+                $lines[] = $line(2,'expense',$d['feeAccount']??$d['account'],$d['feeAsset']??$d['asset'],
+                    $d['fee'],$d['feeRef'],$d['feeNote'],$d['feeTags']);
+            }
+        }
+        return compact('lines')+array_intersect_key($d,['op'=>true,'version'=>true]);
+    }
+
+    public function validate(array $d): void
+    {
+        $this->editor->preview($this->command($d));
+    }
+
+    public function save(array $d): array
+    {
+        return $this->editor->run('save',$this->command($d)+['request'=>$this->db->fetchOne('SELECT gen_random_uuid()')]);
+    }
+}
