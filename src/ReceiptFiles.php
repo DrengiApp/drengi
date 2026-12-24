@@ -102,13 +102,23 @@ final readonly class ReceiptFiles
     }
 
     /** Bound every ZIP independently of the size of the book. A stale selection never downloads different files. */
-    public function parts(): \Generator
+    public function parts(?array $period=null): \Generator
     {
         $files = [];
         $size = 0;
-        foreach ($this->db->iterateAssociative('SELECT f.id,f.receipt,f.page,f.mime,f.bytes,f.checksum
+        $extra = $filter = '';
+        $params = [];
+        if ($period!==null) {
+            $from = ($period['from']??'') ?: '1900-01-01';
+            $to = ($period['to']??'') ?: '2100-12-31';
+            Problem::check(Clock::day($from)<=Clock::day($to),'Проверь период покупок.');
+            $extra = ",r.revision,left(r.data->>'when',10) AS day";
+            $filter = " AND r.completed AND left(r.data->>'when',10) BETWEEN ? AND ?";
+            $params = [$from,$to];
+        }
+        foreach ($this->db->iterateAssociative("SELECT f.id,f.receipt,f.page,f.mime,f.bytes,f.checksum $extra
             FROM receipt_files f JOIN receipts r ON r.id=f.receipt
-            WHERE NOT f.previous AND f.payload IS NOT NULL ORDER BY r.created,r.id,f.page') as $file) {
+            WHERE NOT f.previous AND f.payload IS NOT NULL $filter ORDER BY r.created,r.id,f.page",$params) as $file) {
             if ($size+$file['bytes']>self::BATCH || count($files)>=1000) {
                 yield $files;
                 $files = [];
@@ -120,13 +130,20 @@ final readonly class ReceiptFiles
         if ($files) yield $files;
     }
 
-    public function batches(?string $token=null): array
+    public function batches(?string $token=null, ?array $period=null): array
     {
         $parts = [];
-        foreach ($this->parts() as $files) {
-            $id = hash('sha256',implode(',',array_column($files,'id')));
+        foreach ($this->parts($period) as $files) {
+            $id = hash('sha256',json_encode($files,JSON_THROW_ON_ERROR));
             $parts[$id] = ['id'=>$id,'bytes'=>array_sum(array_column($files,'bytes')),'count'=>count($files)];
-            if ($id===$token) $parts[$id]['files'] = $files;
+            if ($period!==null) {
+                $days = array_column($files,'day');
+                $parts[$id] += ['first'=>min($days),'last'=>max($days)];
+            }
+            if ($id===$token) {
+                $parts[$id]['files'] = array_map(static fn($f)=>array_diff_key($f,['revision'=>1,'day'=>1]),$files);
+                break;
+            }
         }
         return $parts;
     }
@@ -145,10 +162,31 @@ final readonly class ReceiptFiles
             'Не удалось сохранить архив.',500);
     }
 
-    public function export(string $token): Response
+    private function selected(string $token, ?array $period): array
     {
-        $files = $this->batches($token)[$token]['files']??null;
+        $files = $this->batches($token,$period)[$token]['files']??null;
         Problem::check((bool)$files,'Состав архива изменился. Обнови список файлов.',409);
+        return $files;
+    }
+
+    /** Called under the book lock. Retain the manifest for recovery, including page order and checksums. */
+    public function release(string $token, array $period, bool $confirmed): array
+    {
+        Problem::check($confirmed,'Подтверди сохранение архива оригиналов.');
+        $files = $this->selected($token,$period);
+        $removed = $this->db->executeStatement('UPDATE receipt_files SET payload=NULL WHERE NOT previous
+            AND payload IS NOT NULL AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(?::jsonb))',
+            [json_encode(array_column($files,'id'),JSON_THROW_ON_ERROR)]);
+        Problem::check($removed===count($files),'Состав архива изменился. Обнови список файлов.',409);
+        $this->db->executeStatement('UPDATE receipts SET revision=revision+1
+            WHERE completed AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(?::jsonb))',
+            [json_encode(array_column($files,'receipt'),JSON_THROW_ON_ERROR)]);
+        return compact('removed');
+    }
+
+    public function export(string $token, ?array $period=null): Response
+    {
+        $files = $this->selected($token,$period);
         $tmp = tempnam(sys_get_temp_dir(),'receipts-');
         try {
             Problem::check((bool)$tmp,'Не удалось начать выгрузку.',500);

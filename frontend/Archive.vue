@@ -6,6 +6,7 @@ import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import TransactionImport from './TransactionImport.vue'
+import ReceiptStorage from './ReceiptStorage.vue'
 import BookId from './BookId.vue'
 
 defineProps<{toSettings:()=>void}>()
@@ -22,6 +23,7 @@ const authors=computed(()=>preview.value?.authors.filter(a=>destination.value===
 const confirmed=ref(false), converted=ref(false), pending=ref(''), error=ref('')
 const media=shallowRef<Awaited<ReturnType<typeof api<'receiptBatches'>>>>()
 const originals=ref(true), restored=ref<number>()
+const storage=ref(false)
 async function batches(){
   try{
     media.value=await api('receiptBatches')
@@ -204,6 +206,8 @@ async function transfer(file:File|null,review?:ArchivePreview){
             <button type="button" class="link" v-for="(batch,i) in media.batches" :key="batch.id" :disabled="!!pending"
               @click="receiptFiles(batch.id)"><Icon name="download" :size="16"/>Скачать ZIP · часть {{i+1}} из {{media.batches.length}} · {{(batch.bytes/1048576).toLocaleString('ru',{maximumFractionDigits:2})}} МиБ</button>
             <small>Скачанные файлы останутся в бюджете. После переноса бюджета можно восстановить недостающие оригиналы из одного или нескольких ZIP.</small>
+            <button type="button" class="soft" v-if="media.batches.length" :disabled="!!pending"
+              @click="storage=true;restored=undefined">Выгрузить за период</button>
             <label :for="id+'-restore'">Восстановить оригиналы из ZIP</label>
             <input :id="id+'-restore'" name="originals" type="file" accept=".zip,application/zip" multiple :disabled="!!pending"
               @change="receiptFiles('', $event.target as HTMLInputElement)">
@@ -313,6 +317,7 @@ async function transfer(file:File|null,review?:ArchivePreview){
       <Notice v-if="!preview" :error="error"/>
     </div>
   </Modal>
+  <ReceiptStorage v-if="storage" @close="storage=false" @changed="batches"/>
 </template>
 
 <style scoped>

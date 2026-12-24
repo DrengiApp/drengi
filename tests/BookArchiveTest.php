@@ -194,6 +194,50 @@ final class BookArchiveTest extends TestCase
         $files->content($photo);
     }
 
+    public function testReleaseOnlyConfirmedArchiveOfCompletedReceiptsAndRestoreIt(): void
+    {
+        $inbox = new Drengi\Receipts($this->db,'UTC','me','Demo');
+        $files = new Drengi\ReceiptFiles($this->db);
+        $writer = new BaconQrCode\Writer(new BaconQrCode\Renderer\GDLibRenderer(240));
+        $photos = [];
+        foreach (['2026-02-01','2026-02-02','2026-02-02'] as $i=>$day) {
+            $png = $writer->writeString('Photo '.$i);
+            $row = $inbox->add(['request'=>$this->db->fetchOne('SELECT gen_random_uuid()')],[$png])['receipt'];
+            $photos[] = $row['files'][0]['id'];
+            if ($i===2) continue;
+            $data = ['when'=>$day.' 12:00:00','total'=>'1','account'=>'bank','asset'=>'eur','currency'=>'EUR',
+                'items'=>[['name'=>'Хлеб','ref'=>'food','amount'=>'1']]]+$row['data'];
+            $inbox->change(['action'=>'confirm','id'=>$row['id'],'version'=>$row['revision'],'data'=>$data]);
+        }
+        $period = ['from'=>'2026-02-02','to'=>'2026-02-02'];
+        $all = array_key_first($files->batches());
+        $list = $files->batches(null,$period);
+        $token = array_key_first($list);
+        self::assertSame(1,$list[$token]['count']);
+        self::assertSame('2026-02-02',$list[$token]['first']);
+        file_put_contents($this->path,$files->export($token,$period)->getContent());
+        $original = $files->content($photos[1]);
+        foreach ([[$token,false],[$all,true]] as [$id,$confirm]) {
+            try {
+                $files->release($id,$period,$confirm);
+                self::fail('A general export or a missing confirmation cannot clear originals');
+            } catch (Problem $failure) {
+                self::assertSame($original,$files->content($photos[1]));
+            }
+        }
+        self::assertSame(1,$files->release($token,$period,true)['removed']);
+        self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM receipt_files WHERE payload IS NULL'));
+        self::assertSame($writer->writeString('Photo 0'),$files->content($photos[0]));
+        self::assertSame($writer->writeString('Photo 2'),$files->content($photos[2]));
+        self::assertSame(1,$inbox->count());
+        $zip = new UploadedFile($this->path,'receipts.zip',test:true);
+        self::assertSame(1,$files->restore($zip)['added']);
+        self::assertSame($original,$files->content($photos[1]));
+        $this->expectException(Problem::class);
+        $this->expectExceptionCode(409);
+        $files->release($token,$period,true);
+    }
+
     public function testRoundTripAndUndo(): void
     {
         $db = $this->db;

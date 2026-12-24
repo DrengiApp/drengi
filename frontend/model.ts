@@ -437,6 +437,8 @@ type Answers = {
   addReceipt:ReceiptReview&{duplicate:boolean};uploadReceipt:ReceiptReview&{duplicate:boolean}
   changeReceipt:ReceiptReview|{deleted:true;count:number}
   receiptBatches:{batches:{id:string;count:number;bytes:number}[];fits:boolean;missing:number;transfer:ExportJob|null}
+  storedReceipts:{batches:{id:string;count:number;bytes:number;first:string;last:string}[]}
+  releaseReceiptFiles:{removed:number}
   prepareExport:{transfer:ExportJob};exportStatus:{transfer:ExportJob|null}
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}

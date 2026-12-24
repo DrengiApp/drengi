@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
-        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','prepareExport',
+        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','releaseReceiptFiles','prepareExport',
         'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
@@ -341,7 +341,7 @@ final class Api
         }
         if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook',
             'export','import','convert','budgetAi','saveBudgetAi','receiptBatches','exportReceiptFiles','restoreReceiptFiles',
-            'prepareExport','exportStatus'],true)
+            'prepareExport','exportStatus','storedReceipts','releaseReceiptFiles'],true)
             || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
@@ -376,7 +376,7 @@ final class Api
         $receipts = new Receipts($db,$zone,$viewer['member'],$viewer['name']);
         $media = new ReceiptFiles($db);
         if ($action==='receiptFile') return $media->download($p['id']??'');
-        if ($action==='exportReceiptFiles') return $media->export($p['token']??'');
+        if ($action==='exportReceiptFiles') return $media->export($p['token']??'',$p['period']??null);
         if ($action==='uploadReceipt') {
             if (isset($p['version'])) {
                 Problem::check(ctype_digit($p['version']),'Проверь версию расхода.');
@@ -415,6 +415,8 @@ final class Api
             'prepareExport' => ['transfer'=>(new BookExports($db))->request($p['replace']??null)],
             'exportStatus' => ['transfer'=>(new BookExports($db))->status()],
             'restoreReceiptFiles' => $media->restore($request->files->get('file')),
+            'storedReceipts' => ['batches'=>array_values($media->batches(null,$p['period']))],
+            'releaseReceiptFiles' => $media->release($p['token'],$p['period'],($p['confirmed']??false)===true),
             'changeReceipt' => $receipts->change($p),
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
             'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),

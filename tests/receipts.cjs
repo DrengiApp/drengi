@@ -147,6 +147,22 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
     '    assert json.loads(part.read("manifest.json"))["files"] == [row]',
     '    assert hashlib.sha256(part.read("receipts/" + row["id"] + ".png")).hexdigest() == row["checksum"]',
   ].join('\n'),await transfer.path()])
+  await click('Выгрузить за период')
+  const storage=dialog('Оригиналы за период')
+  await width('dialog[aria-label="Оригиналы за период"] .modal-inner')
+  const part=pg.waitForEvent('download')
+  await button(storage,'Скачать часть 1 из 1').click()
+  const backup=await part
+  await backup.path()
+  const remove=button(storage,'Убрать оригиналы из бюджета')
+  assert.ok(await remove.isDisabled())
+  await field('Архив сохранён и проверен').check()
+  await remove.click()
+  await storage.getByText(/Из бюджета убрано файлов — 1/).waitFor()
+  await button(storage,'Закрыть').click()
+  await pg.getByText(/Отсутствуют оригиналы \(1\)/).waitFor()
+  await field('Восстановить оригиналы из ZIP').setInputFiles(await backup.path())
+  await pg.getByText('Восстановлено файлов — 1.',{exact:true}).waitFor()
   await click('Закрыть')
   await click('Тёмная тема')
   await pg.goto(base+'?book=personal#receipts')
