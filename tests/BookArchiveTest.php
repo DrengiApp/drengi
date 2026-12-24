@@ -380,6 +380,21 @@ final class BookArchiveTest extends TestCase
         self::assertSame($before,$this->snapshot());
     }
 
+    public function testDefaultArticleMigrationSkipsOccupiedNames(): void
+    {
+        $db=$this->db;
+        $db->executeStatement('CREATE TEMP TABLE objects ON COMMIT DROP AS
+            SELECT book,id,kind,name,parent,hidden,debt,excluded FROM public.objects WITH NO DATA');
+        $db->executeStatement("INSERT INTO objects(book,id,kind,name) VALUES
+            ('personal','a','category','Без категории'),('personal','b','category','Без категории (по умолчанию)'),
+            ('personal','c','category','БЕЗ КАТЕГОРИИ (2)'),('personal','d','source','Без источника')");
+        $migration=new Drengi\Migrations\Version202612240011($db,new Psr\Log\NullLogger());
+        $migration->up(new Doctrine\DBAL\Schema\Schema());
+        foreach ($migration->getSql() as $query) $db->executeStatement($query->getStatement());
+        self::assertSame(['Без категории (3)','Без источника (по умолчанию)'],
+            $db->fetchFirstColumn('SELECT name FROM objects WHERE is_default ORDER BY kind'));
+    }
+
     public function testDefaultArticlesInBackupAndAfterNativeRestore(): void
     {
         $zip=new ZipArchive();

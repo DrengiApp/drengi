@@ -29,13 +29,19 @@ final class Version202612240011 extends AbstractMigration
             UPDATE objects o SET is_default=true FROM candidates c WHERE (o.book,o.id)=(c.book,c.id)
             SQL);
         $this->addSql(<<<'SQL'
+            WITH RECURSIVE names(book,kind,base,name,n) AS (
+                SELECT b.book,d.kind,d.name,d.name,0
+                FROM books b CROSS JOIN (VALUES ('category','Без категории'),('source','Без источника')) d(kind,name)
+                WHERE NOT EXISTS (SELECT FROM objects o WHERE o.book=b.book AND o.kind=d.kind AND o.is_default)
+                UNION
+                SELECT c.book,c.kind,c.base,
+                    c.base||CASE WHEN c.n=0 THEN ' (по умолчанию)' ELSE ' ('||(c.n+1)||')' END,c.n+1
+                FROM names c JOIN objects o ON o.book=c.book AND o.kind=c.kind
+                    AND o.parent IS NULL AND lower(o.name)=lower(c.name)
+            )
             INSERT INTO objects(book,id,kind,name,is_default)
-            SELECT b.book,gen_random_uuid()::text,d.kind,
-                CASE WHEN EXISTS (SELECT FROM objects o WHERE o.book=b.book AND o.kind=d.kind
-                    AND o.parent IS NULL AND lower(o.name)=lower(d.name))
-                    THEN d.name||' (по умолчанию)' ELSE d.name END,true
-            FROM books b CROSS JOIN (VALUES ('category','Без категории'),('source','Без источника')) d(kind,name)
-            WHERE NOT EXISTS (SELECT FROM objects o WHERE o.book=b.book AND o.kind=d.kind AND o.is_default)
+            SELECT DISTINCT ON (book,kind) book,gen_random_uuid()::text,kind,name,true
+            FROM names ORDER BY book,kind,n DESC
             SQL);
         $this->addSql('CREATE POLICY keep_default ON objects AS RESTRICTIVE FOR DELETE TO "www-data" USING (NOT is_default)');
     }
