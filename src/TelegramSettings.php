@@ -53,6 +53,16 @@ final readonly class TelegramSettings
         return [new TelegramOidc(...$args),$row['version']];
     }
 
+    public function receiver(?\Closure $transport=null): ?array
+    {
+        $row = $this->db->fetchAssociative('SELECT * FROM telegram_bot');
+        if (!$row) return null;
+        $token = $this->box->read($row['chat_box'])['token']??'';
+        Problem::check(str_starts_with($token,$row['bot_id'].':'),'Проверь ключ подключения бота.',503);
+        $client = $transport ? new TelegramApi($token,$transport) : new TelegramApi($token);
+        return [$row['bot_id'],$row['version'],$client];
+    }
+
     private function write(string $version, #[\SensitiveParameter] ?array $config): string
     {
         $box = $config===null ? null : $this->box->seal($config);

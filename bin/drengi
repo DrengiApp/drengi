@@ -83,6 +83,11 @@ prepare() {
 }
 start() {
   compose up -d --no-build --wait app
+  if [[ $DRENGI_DATABASE == drengi && ${DRENGI_TELEGRAM:-on} != off ]]; then
+    compose up -d --no-build --wait telegram
+  elif [[ $DRENGI_DATABASE == drengi ]]; then
+    compose stop telegram
+  fi
   if [[ $DRENGI_DATABASE == drengi && ${DRENGI_RATES:-on} != off ]]; then
     compose up -d --no-build --wait rates
   elif [[ $DRENGI_DATABASE == drengi ]]; then

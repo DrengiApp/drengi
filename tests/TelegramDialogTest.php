@@ -2,13 +2,14 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts,AiSettings,Budgets,Database,Editor,Reports,TelegramAccess,TelegramChat,TelegramDialog,TelegramSettings};
+use Drengi\{Accounts,AiSettings,Budgets,Database,Editor,Problem,Reports,TelegramAccess,TelegramChat,TelegramDialog,TelegramSettings,TelegramWorker};
 use PHPUnit\Framework\TestCase;
 
 final class TelegramDialogTest extends TestCase
 {
     private Connection $db;
     private AiSettings $ai;
+    private TelegramSettings $settings;
     private TelegramChat $chat;
     private array $messages = [];
     private int $id = 10;
@@ -26,7 +27,7 @@ final class TelegramDialogTest extends TestCase
             SELECT login,id,now()+interval '1 day',now()+interval '10 minutes',CASE WHEN launcher THEN 'app' ELSE 'password' END
             FROM app_users WHERE login IN ('owner','fixture')");
         new Accounts($db,'owner');
-        $settings = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),static fn()=>
+        $settings = $this->settings = new TelegramSettings($db,sodium_crypto_secretbox_keygen(),static fn()=>
             ['id'=>100,'is_bot'=>true,'username'=>'TestBot','first_name'=>'Demo']);
         $saved = $settings->handle('telegramSave',['version'=>$settings->handle('telegramSettings',[])['version'],
             'token'=>'100:'.bin2hex(random_bytes(24)),'botId'=>'100','chat'=>true,'login'=>true,'clientSecret'=>bin2hex(random_bytes(24))]);
@@ -212,5 +213,53 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(1,$this->calls);
         self::assertArrayNotHasKey('draft',$this->chat->dialog());
         self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_receipts'));
+    }
+
+    public function testPollingIgnoresStrangersAndRetriesDeliveryWithoutReposting(): void
+    {
+        $message = static fn($chat,$id,$body)=>['update_id'=>$id,'message'=>['chat'=>['id'=>$chat,'type'=>'private'],
+            'from'=>['id'=>$chat,'is_bot'=>false],'date'=>time(),'message_id'=>$id]+$body];
+        $batch = [$message(777,1,['text'=>'/start']),$message(1234,2,['photo'=>[]]),
+            $message(1234,3,['voice'=>['file_id'=>'demo','file_size'=>4,'duration'=>2]])];
+        $calls = [];
+        $blocked = true;
+        $send = static function ($url,$fields) use (&$batch,&$calls,&$blocked) {
+            $method = basename($url);
+            $calls[] = [$method,$fields];
+            if ($method==='file.oga') return [200,'OggS'];
+            if ($method==='editMessageText' && $blocked) {
+                $blocked = false;
+                return [429,'{"ok":false,"parameters":{"retry_after":17}}'];
+            }
+            $result = match ($method) {
+                'getUpdates'=>$batch,
+                'getFile'=>['file_path'=>'voice/file.oga'],
+                'sendMessage'=>['message_id'=>4],
+                'editMessageText'=>['message_id'=>$fields['message_id']],
+            };
+            return [200,json_encode(['ok'=>true,'result'=>$result])];
+        };
+        $worker = new TelegramWorker($this->db,$this->settings,$this->ai,$send,$this->model(...));
+        self::assertTrue($worker->poll());
+        self::assertSame(['getUpdates','getFile','file.oga','sendMessage'],array_column($calls,0));
+        self::assertSame(1234,$calls[3][1]['chat_id']);
+        self::assertSame(4,$this->chat->dialog()['message']);
+        $batch = [$message(1234,5,['text'=>'Да, верно'])];
+        try {
+            $worker->poll();
+            self::fail('Доставка должна остаться в очереди.');
+        } catch (Problem $e) {
+            self::assertSame(429,$e->getCode());
+            self::assertSame(17,$e->fields['retry']);
+        }
+        $version = $this->chat->receipt(4)['version'];
+        self::assertSame(6,$this->db->fetchOne('SELECT next_update FROM telegram_offsets'));
+        self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
+        $worker->poll();
+        self::assertSame('editMessageText',$calls[6][0]);
+        self::assertSame(6,$calls[7][1]['offset']);
+        self::assertSame($version,$this->chat->receipt(4)['version']);
+        self::assertSame(1,$this->db->fetchOne("SELECT count(*) FROM history WHERE action='create'"));
+        self::assertSame(0,$this->db->fetchOne('SELECT count(*) FROM telegram_outbox'));
     }
 }

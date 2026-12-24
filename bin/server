@@ -100,7 +100,7 @@ case "$action" in
   backup) backup ;;
   update)
     echo '2/3 · Остановка записи и резервная копия'
-    compose --profile prices stop app rates
+    compose --profile prices stop app rates telegram
     backup
     echo '3/3 · Миграции и запуск'
     migrate

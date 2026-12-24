@@ -43,6 +43,24 @@ services:
     volumes:
       - socket:/var/run/postgresql:ro
     restart: unless-stopped
+  telegram:
+    image: ${DRENGI_IMAGE:-drengi-local:dev}
+    command: ["php", "bin/console", "telegram"]
+    user: "33:33"
+    init: true
+    environment:
+      DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
+    depends_on:
+      db:
+        condition: service_healthy
+    secrets: [login]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp:mode=1777]
+    volumes:
+      - socket:/var/run/postgresql:ro
+    restart: unless-stopped
   rates:
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     profiles: [prices]
