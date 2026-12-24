@@ -10,16 +10,16 @@ const busy=defineModel<boolean>('busy',{required:true})
 const saved=ref(props.config)
 const step=ref<'token'|'options'|'summary'|'remove'>(saved.value.bot?'summary':'token')
 const token=ref(''),secret=ref(''),error=ref(''),message=ref('')
-const copied=ref(false),address=ref<HTMLElement>()
+const copyState=ref<'copied'|'manual'>(),address=ref<HTMLElement>()
 const bot=ref<TelegramBot|null>(saved.value.bot)
 const login=ref(false),chat=ref(true)
 const keepSecret=computed(()=>saved.value.login && saved.value.bot?.id===bot.value?.id)
 const id=useId(), heading=ref<HTMLElement>()
-const redirectUri=location.origin+'/auth/telegram'
+const redirectUri=new URL('/auth/telegram',location.origin)
 function show(next:typeof step.value,notice=''){
   step.value=next
   error.value=''
-  copied.value=false
+  copyState.value=undefined
   message.value=notice
   if(next!=='options')secret.value=''
   if(next!=='options' && next!=='token')token.value=''
@@ -33,14 +33,14 @@ function edit(){
 }
 async function copy(){
   try{
-    await navigator.clipboard.writeText(redirectUri)
-    copied.value=true
+    await navigator.clipboard.writeText(redirectUri.href)
+    copyState.value='copied'
   }catch{
     const target=address.value
     if(!target)return
     target.focus()
     window.getSelection()?.selectAllChildren(target)
-    message.value='Скопируй выделенный адрес вручную.'
+    copyState.value='manual'
   }
 }
 async function submit(){
@@ -115,7 +115,7 @@ async function submit(){
         <fieldset :disabled="busy">
           <legend>Для чего нужен бот <small v-if="token">2 из 2</small></legend>
           <label class="inline"><input name="chat" type="checkbox" v-model="chat" @change="error=''">Работа с бюджетами в личном чате</label>
-          <label class="inline"><input name="login" type="checkbox" v-model="login" @change="secret=error=''">Вход через Telegram</label>
+          <label class="inline"><input name="login" type="checkbox" v-model="login" @change="secret=error='';copyState=undefined">Вход через Telegram</label>
         </fieldset>
         <small v-if="saved.enabled && (!login || saved.bot?.id!==bot.id)" class="warn">Проверь, что у участников сохранены логины и пароли. Текущие попытки входа прервутся. Привязки останутся.</small>
         <template v-if="login">
@@ -123,11 +123,12 @@ async function submit(){
             Сверь Client ID. В разделе <strong lang="en">Redirect URIs</strong> нажми <strong lang="en">Add a Redirect URI</strong> и вставь адрес целиком.</p>
           <div class="redirect between">
             <div>
-              <small>Адрес возврата<span role="status" class="mint">{{copied?' · Скопировано':''}}</span></small>
-              <code ref="address" tabindex="-1" translate="no">{{redirectUri}}</code>
+              <small>Адрес возврата<span role="status" class="mint">{{copyState==='copied'?' · Скопировано':''}}</span></small>
+              <code ref="address" tabindex="-1" translate="no">{{redirectUri.origin}}<wbr>{{redirectUri.pathname}}</code>
+              <small v-if="copyState==='manual'" role="status">Скопируй выделенный адрес вручную.</small>
             </div>
             <button type="button" class="iconbtn" aria-label="Скопировать адрес возврата" @click="copy">
-              <Icon :name="copied?'check':'copy'"/>
+              <Icon :name="copyState==='copied'?'check':'copy'"/>
             </button>
           </div>
           <small v-if="local">Это локальный адрес. Для входа с другого устройства понадобится установка с HTTPS.</small>
@@ -176,6 +177,7 @@ h3 small,legend small {margin-left:8px;font-weight:400}
 fieldset {display:grid}
 legend {font-weight:600}
 label.inline {min-height:44px}
+.redirect {gap:4px;padding-right:6px}
 .redirect code {display:block;user-select:all;border:none;background:none;padding:0;color:var(--ink)}
 .redirect button {width:44px}
 [role=status]:empty,.between:empty {display:none}
