@@ -10,7 +10,7 @@ final class CatalogTree
     // Archive previews use the staged objects table. Keep the names as they were at the time of the edit.
     public static function exceptionTags(Connection $db, mixed $ids): array
     {
-        $tags=$ids ? $db->fetchAllKeyValue("SELECT id,name FROM objects WHERE kind='tag'") : [];
+        $tags=$ids ? TagNotes::names($db) : [];
         Problem::check(is_array($ids) && array_is_list($ids)
             && array_all($ids,static fn($id)=>is_string($id) && isset($tags[$id]))
             && count(array_unique($ids))===count($ids), 'Проверь теги исключительных операций.');
@@ -76,6 +76,14 @@ final class CatalogTree
     public static function available(Connection $db, string $kind, string $name, ?string $parent,
         bool $debt, bool $excluded, ?string $id=null): void
     {
+        if ($kind==='tag') {
+            Problem::check(TagNotes::valid($name),'Название тега должно быть в одну строку без квадратных скобок.');
+            $names=TagNotes::names($db);
+            unset($names[$id]);
+            Problem::check(!in_array(TagNotes::key($name),array_map(TagNotes::key(...),$names),true),
+                'Тег с таким названием уже есть в бюджете. Проверь также скрытые теги.');
+            return;
+        }
         Problem::check(!$db->fetchOne('SELECT 1 FROM objects WHERE kind=? AND lower(name)=lower(?)
             AND parent IS NOT DISTINCT FROM CAST(? AS text) AND debt=? AND excluded=? AND id IS DISTINCT FROM CAST(? AS text)',
             [$kind,$name,$parent,(int)$debt,(int)$excluded,$id]), 'Такое название уже есть в этой группе.');

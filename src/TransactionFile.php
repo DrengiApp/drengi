@@ -40,6 +40,7 @@ final class TransactionFile
         $key = $kind.':'.match (true) {
             $id!==null=>'id:'.$id,
             $extra['is_default']??false=>'default',
+            $kind==='tag'=>'name:'.TagNotes::key($name),
             default=>'name:'.self::key($name),
         };
         if (!isset($this->keys[$key])) {

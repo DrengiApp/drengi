@@ -992,6 +992,18 @@ final class LedgerTest extends TestCase
         (new BulkEdit($this->db,'UTC'))->preview(['field'=>'category','merge'=>'uncategorized','value'=>'food']);
     }
 
+    public function testTagNamesAreUniqueAcrossBranchesAndHiddenTags(): void
+    {
+        $this->write(['kind'=>'tag','name'=>'Общий тег','parent'=>'t1','hidden'=>true],'add');
+        $this->reject(['kind'=>'tag','name'=>' общий  ТЕГ '],422,'add');
+        $this->reject(['kind'=>'tag','name'=>'[Общий]'],422,'add');
+        $other=$this->write(['kind'=>'tag','name'=>'Другой'],'add')['op'];
+        $edit=['object'=>$other,'revision'=>$this->read->version()];
+        $this->reject($edit+['name'=>'ОБЩИЙ ТЕГ'],422,'settings');
+        $this->write($edit+['name'=>'другой'],'settings');
+        $this->write(['kind'=>'category','name'=>'Общий тег'],'add');
+    }
+
     public function testTreeEditsPreserveReferencesAndStayInsideOneCatalog(): void
     {
         $edit=fn($object,$name,$parent)=>compact('object','name','parent')+['revision'=>$this->read->version()];

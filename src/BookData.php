@@ -169,6 +169,13 @@ class BookData
         if (!$native) $this->add('objects',['id'=>'me','kind'=>'author','name'=>'Вы · Дреньги','position'=>1]);
         $this->flush();
         $db = $this->db;
+        $tagKeys=[];
+        foreach (TagNotes::names($db) as $name) {
+            $key=TagNotes::key($name);
+            Problem::check(TagNotes::valid($name),'Проверь названия тегов. Допускается до 64 знаков без квадратных скобок и переносов строк.');
+            Problem::check(!isset($tagKeys[$key]),'В архиве несколько тегов с именем «'.$name.'». Задай разные названия.');
+            $tagKeys[$key]=true;
+        }
         Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.receipt_files f LEFT JOIN pg_temp.receipts r ON r.id=f.receipt
             GROUP BY r.id HAVING r.id IS NULL OR min(page)<>1 OR max(page)<>count(*) OR sum(bytes)>?",[ReceiptFiles::BATCH]),
             'Проверь комплект файлов чека.');

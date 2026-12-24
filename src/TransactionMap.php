@@ -25,9 +25,9 @@ final class TransactionMap
                 $path = $objects[$next]['name'].' / '.$path;
                 $hidden = $hidden || $objects[$next]['hidden'];
             }
-            $name = TransactionFile::key($o['name']);
+            $name = $o['kind']==='tag' ? TagNotes::key($o['name']) : TransactionFile::key($o['name']);
             $key = $o['kind'].(int)$o['debt'];
-            if ($o['parent']===null && !$o['excluded']) $taken[$key][$name] = true;
+            if ($o['kind']==='tag' || ($o['parent']===null && !$o['excluded'])) $taken[$key][$name] = true;
             if ($hidden) continue;
             $names[$key][$name][] = (string)$id;
             $paths[$key][TransactionFile::key($path)][] = (string)$id;
@@ -49,13 +49,15 @@ final class TransactionMap
         $new = [];
         foreach ($source as $id=>$item) {
             $kind = $item['kind'];
-            $name = TransactionFile::key($item['name']);
+            $name = $kind==='tag' ? TagNotes::key($item['name']) : TransactionFile::key($item['name']);
             $isAsset = $kind==='asset';
             $code = strtoupper($item['code']??'');
             $key = $isAsset?'asset':$kind.(int)($item['debt']??false);
             $ambiguous = false;
             if ($item['is_default']??false) {
                 $matches = [DefaultArticles::id($db,$kind)];
+            } elseif ($kind==='tag') {
+                $matches = $names[$key][$name]??[];
             } elseif ($isAsset) {
                 $byCode = $codes[$code]??[];
                 $byName = $names['asset'][$name]??[];
@@ -88,9 +90,11 @@ final class TransactionMap
             $error = null;
             if ($target==='@new') {
                 $unique = $key.($draft['code']??'');
-                $normalized = TransactionFile::key($name);
+                $normalized = $kind==='tag' ? TagNotes::key($name) : TransactionFile::key($name);
                 if ($name==='' || mb_strlen($name)>64 || str_contains($name,"\0")) {
                     $error = 'Введи название до 64 знаков.';
+                } elseif ($kind==='tag' && !TagNotes::valid($name)) {
+                    $error = 'Введи название тега без квадратных скобок и переносов строк.';
                 } elseif ($isAsset && (!preg_match('/^[A-Z0-9._-]{1,18}$/D',$draft['code'])
                     || !is_int($draft['scale']) || $draft['scale']<0 || $draft['scale']>18 || !is_bool($draft['crypto']))) {
                     $error = 'Проверь код валюты и точность от 0 до 18.';

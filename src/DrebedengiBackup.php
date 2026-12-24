@@ -200,7 +200,7 @@ final class DrebedengiBackup
         foreach ($matches[1] as $text) {
             $name = trim($text);
             if ($name === '') continue;
-            $key = mb_convert_case($name, MB_CASE_FOLD, 'UTF-8');
+            $key = TagNotes::key($name);
             if (!isset($labels[$key])) {
                 $id = $labels[$key] = 't'.(count($labels) + 1);
                 $data->add('objects', compact('id','name') + ['kind'=>'tag']);
