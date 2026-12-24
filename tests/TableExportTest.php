@@ -74,6 +74,7 @@ final class TableExportTest extends TestCase
         }
         fclose($tmp);
         $head=array_shift($rows);
+        self::assertSame([],array_intersect(['Часовой пояс','Момент UTC','Сверено по, UTC','Исходный автор','ID автора'],$head));
         return array_map(fn($row)=>array_combine($head,$row),$rows);
     }
 
@@ -151,7 +152,8 @@ final class TableExportTest extends TestCase
             self::assertSame($note,$r['Комментарий']);
             self::assertSame('Комиссия',$r['Вид операции']);
             self::assertSame('-1234567891.23456789',$r['Сумма']);
-            self::assertSame('2020-02-29T15:23:05Z',$r['Момент UTC']);
+            self::assertSame('2020-02-29 16:23:05',$r['Дата и время']->format('Y-m-d H:i:s'));
+            self::assertSame($csv['Автор'],$r['Автор']);
         }
     }
 
@@ -253,6 +255,27 @@ final class TableExportTest extends TestCase
         $rounded=$this->table(['from'=>'2016-01-02','to'=>'2016-01-02','accounts'=>['cash','joint1'],
             'layout'=>'summary','target'=>'usd']+$q);
         self::assertSame('512.51',$rounded[0]['Остаток']);
+    }
+
+    public function testBalanceReconciliationUsesLocalTimeAndArchiveFollowsLayout(): void
+    {
+        $this->db->executeStatement("UPDATE objects SET through='2020-06-30T22:15:48Z' WHERE id='cash'");
+        $this->db->executeStatement("UPDATE objects SET through='2020-12-31T23:59:58Z' WHERE id='bank'");
+        $q=['view'=>'balances','from'=>'2021-01-01','to'=>'2021-01-01','accounts'=>['cash','bank','friend']];
+        foreach (['csv','ods','xlsx'] as $format) {
+            foreach (['detail','analysis'] as $layout) {
+                $rows=$this->table($q+compact('format','layout'));
+                self::assertSame($layout==='analysis',isset($rows[0]['Архив']));
+                foreach (['2020-07-01 00:15:48','2021-01-01 00:59:58'] as $i=>$expected) {
+                    $value=$rows[$i]['Сверено по'];
+                    self::assertSame($expected,$format==='csv'?$value:$value->format('Y-m-d H:i:s'));
+                }
+                self::assertSame('',(string)$rows[2]['Сверено по']);
+            }
+        }
+        $this->db->executeStatement("UPDATE objects SET hidden=true WHERE id='family'");
+        $archived=$this->table($q+['archive'=>true]);
+        self::assertSame(['Да','Да','Нет','Нет'],array_column($archived,'Архив'));
     }
 
     public function testBalancesWithMissingPricesAndNoMovements(): void

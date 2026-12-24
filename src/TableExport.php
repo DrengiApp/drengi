@@ -32,7 +32,8 @@ final readonly class TableExport
         Problem::check(($query['revision']??null)===$this->reports->version()
             && (!$priced || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
             'Операции или курсы изменились. Обнови данные и повтори экспорт.',409);
-        $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to,debt,excluded,hidden,through FROM objects');
+        $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to,debt,excluded,hidden,
+            timezone(?,through) AS through FROM objects',[$zone]);
         $this->assets = $db->fetchAllAssociativeIndexed('SELECT id,name AS label,scale,hidden,main
             FROM assets ORDER BY main DESC,position,id');
     }
@@ -104,7 +105,7 @@ final readonly class TableExport
             else $net[$id] = bcadd($net[$id]??'0',$r['converted'],0);
         }
 
-        $date = ['На дату'=>$q['from'],'Часовой пояс'=>$this->zone];
+        $date = ['На дату'=>$q['from']];
         $grand = null;
         foreach ($accounts as $id) {
             $account = $this->objects[$id];
@@ -117,9 +118,14 @@ final readonly class TableExport
                 $byAccount[$id] = $parts;
             }
             if ($layout==='detail' || $layout==='analysis') {
-                $archived = false;
-                foreach ($this->ancestors($id) as $parent=>$_) $archived = $archived || $this->objects[$parent]['hidden'];
-                $extra = ['Архив'=>$archived?'Да':'Нет','Сверено по, UTC'=>$account['through']?Clock::utc($account['through']):''];
+                $extra = [];
+                if ($archive || $layout==='analysis') {
+                    $archived = false;
+                    foreach ($this->ancestors($id) as $parent=>$_) $archived = $archived || $this->objects[$parent]['hidden'];
+                    $extra['Архив'] = $archived?'Да':'Нет';
+                }
+                // Like movement times, the local clock is already calculated by PostgreSQL.
+                $extra['Сверено по'] = $account['through'] ? new DateTimeImmutable($account['through'].' UTC') : null;
                 foreach ($parts ?: [['asset'=>'','minor'=>'0','converted'=>'0']] as $part) {
                     $asset = $part['asset'];
                     $row = ['Счёт'=>$this->path($id),'Остаток'=>$asset===''?'—':$this->amount($asset,$part['minor']),
@@ -209,7 +215,7 @@ final readonly class TableExport
                     for ($i=0;$i<$depth;$i++) $row['Статья · уровень '.($i+1)] = $names[$i]??'';
                     $row += ['Папка счёта'=>$this->path($this->objects[$r['account']]['parent']),
                         'ID статьи'=>$r['ref'],'ID счёта'=>$r['account'],'ID валюты'=>$this->target,
-                        'Часовой пояс'=>$this->zone,'С'=>$q['from'],'По'=>$q['to']];
+                        'С'=>$q['from'],'По'=>$q['to']];
                 }
                 yield $row;
             }
@@ -316,7 +322,7 @@ final readonly class TableExport
     {
         $start = isset($q['after']) ? Clock::cutoff($q['after'])->modify('+1 second')
             ->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT) : $q['from'];
-        $period = ['С'=>$start,'По'=>$q['to'],'Часовой пояс'=>$this->zone];
+        $period = ['С'=>$start,'По'=>$q['to']];
         if ($this->statement) {
             $report = $this->reports->statement($q,1);
             if (!$report['totals']) return;
@@ -401,7 +407,7 @@ final readonly class TableExport
                 $kind = ($r['fee']??($legs && $r['kind']==='expense')) ? 'Комиссия' : self::KINDS[$r['kind']];
                 $author = $r['author']??'';
                 $effective = $this->objects[$author]['assigned_to']??$author;
-                // Spreadsheet dates store a wall clock. The actual UTC instant is a separate analysis column.
+                // Preserve local wall time in timezone-free spreadsheet cells.
                 $row = ['Дата и время'=>new DateTimeImmutable($r['when'].' UTC')];
                 if ($layout==='visual') {
                     $row['Статья'] = ($title ?: $kind).($peer===null ? '' : ($r['minor']<0 ? ' → ' : ' ← ').$this->path($peer));
@@ -417,14 +423,12 @@ final readonly class TableExport
                 $row += ['Комментарий'=>$r['note'],'Теги'=>implode(', ',array_map($this->path(...),$r['tags']))];
                 if ($layout==='analysis') {
                     $row += ['Год'=>(int)substr($r['when'],0,4),'Месяц'=>substr($r['when'],0,7),'День'=>substr($r['when'],0,10),
-                        'Часовой пояс'=>$this->zone,'Момент UTC'=>Clock::utc($r['moment']),
                         'Папка счёта'=>$this->path($this->objects[$r['account']]['parent']),
                         'Зачислено'=>$this->amount($asset,$r['minor']>0 ? $r['minor'] : '0'),
                         'Списано'=>$this->amount($asset,$r['minor']<0 ? substr($r['minor'],1) : '0'),
                         'Сумма в минимальных единицах'=>new Number($r['minor']),'Знаков'=>$this->assets[$asset]['scale'],
-                        'Исходный автор'=>$this->path($author),'ID операции'=>$r['op'],'ID проводки'=>$r['id'],
-                        'ID счёта'=>$r['account'],'ID валюты'=>$asset,'ID статьи'=>$r['ref'],
-                        'ID автора'=>$effective];
+                        'ID операции'=>$r['op'],'ID проводки'=>$r['id'],
+                        'ID счёта'=>$r['account'],'ID валюты'=>$asset,'ID статьи'=>$r['ref']];
                     if ($this->target!=='') $row['ID валюты оценки']=$this->target;
                 }
                 yield $row;
