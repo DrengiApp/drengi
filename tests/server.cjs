@@ -621,7 +621,7 @@ async function main(){
         try{
           return ['dark','light'].map(theme=>{
             root.dataset.theme=theme
-            const form=document.querySelector('dialog[open] form')
+            const form=[...document.querySelectorAll('dialog[open]')].at(-1)?.querySelector('form')
             const fits=el=>el.scrollWidth<=el.clientWidth+1
             return form && fits(root) && fits(form.closest('dialog')) && fits(form) && getComputedStyle(form).colorScheme
           })

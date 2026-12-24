@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import {account,accounts,api,archivedBy,bootstrap,changes,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
+import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import BookId from './BookId.vue'
@@ -23,7 +24,7 @@ const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'|'preferences'}>()
 const emit=defineEmits<{close:[]}>()
 const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
   sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
-  installationAi:'Нейросеть установки',budgetAi:'Нейросеть бюджета',invites:'Пригласить пользователя',
+  installationAi:'Нейросеть установки',invites:'Пригласить пользователя',
   linking:'Вход через Telegram',registration:'Регистрация пользователей',installation:'Сведения об установке',rights:'Права пользователей',telegram:'Telegram-бот'}
 type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
@@ -38,7 +39,10 @@ function back(){
   screen.value='menu'
   error.value=''
 }
-watch(admin,ok=>{if(!ok && (screen.value==='properties'||screen.value==='budgetAi'))back()})
+const editingAi=ref(false)
+const {data:ai,error:aiError,refresh:refreshAi}=useData('budgetAi',()=>screen.value==='properties' && admin.value?{}:null)
+function closeAi(){editingAi.value=false}
+watch(admin,ok=>{if(!ok && screen.value==='properties'){closeAi();back()}})
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
 const installationScreen=computed(()=>{
   const s=screen.value
@@ -115,10 +119,7 @@ async function save(){
       <section v-if="state" class="settings-group">
         <h3>{{admin?'Управление бюджетом':'Бюджет'}}</h3>
         <button v-if="admin" :aria-label="titles.properties" aria-describedby="properties-hint" :autofocus="last==='properties'" @click="properties">
-          <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, ID и категория комиссии</small></span><Icon name="next" :size="16"/>
-        </button>
-        <button v-if="admin" :autofocus="last==='budgetAi'" @click="screen='budgetAi'">
-          <Icon name="key"/><span>{{titles.budgetAi}}</span><Icon name="next" :size="16"/>
+          <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, ID, комиссия, теги и нейросеть</small></span><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="admin?titles.people:'Участники'" :aria-describedby="admin?'people-hint':undefined" :autofocus="last==='people'" @click="screen='people'">
           <Icon name="people"/><span>{{admin?'Участники и приглашения':'Участники'}}<small v-if="admin" id="people-hint">Люди и сервисные аккаунты</small></span><Icon name="next" :size="16"/>
@@ -167,7 +168,6 @@ async function save(){
     <TwoFactor v-else-if="screen==='otp'" v-model:busy="busy" @done="back" @credentials="screen='account'"/>
     <Sessions v-else-if="screen==='sessions'" v-model:busy="busy"/>
     <ApiKeys v-else-if="screen==='keys'"/>
-    <AiConnection v-else-if="screen==='budgetAi' && admin" v-model:busy="busy"/>
     <template v-else-if="screen==='preferences'">
       <MemberZone v-model:busy="busy"/>
       <div class="field">
@@ -216,7 +216,20 @@ async function save(){
       <Notice :error="error"/>
       <button type="submit" class="primary" :disabled="busy">Сохранить</button>
     </form>
-    <DeleteBook v-if="screen==='properties' && state && admin" v-model:busy="busy" @credentials="screen='account'"/>
+    <template v-if="screen==='properties' && state && admin">
+      <button v-if="ai" class="between identity" aria-label="Нейросеть бюджета" aria-describedby="ai-state" :disabled="busy" @click="editingAi=true">
+        <span><strong>Нейросеть бюджета</strong>
+          <small id="ai-state">{{ai.own?(ai.shared?'Свои настройки вместо общих':'Своё подключение'):(ai.shared?'Настройки установки':'Не настроена')}}</small>
+        </span>
+        <small class="inline mint">{{ai.own?'Изменить':ai.shared?'Заменить':'Настроить'}}<Icon name="next" :size="16"/></small>
+      </button>
+      <button v-else-if="aiError" class="link" @click="refreshAi">Не удалось загрузить настройки нейросети. Повторить</button>
+      <small v-else role="status">Загружаю настройки нейросети…</small>
+      <Modal v-if="editingAi && ai" title="Нейросеть бюджета" :busy="busy" :back="closeAi" back-label="Назад к свойствам бюджета" @close="closeAi">
+        <AiConnection :initial="ai" v-model:busy="busy" @saved="ai=$event"/>
+      </Modal>
+      <DeleteBook v-model:busy="busy" @credentials="screen='account'"/>
+    </template>
   </Modal>
 </template>
 

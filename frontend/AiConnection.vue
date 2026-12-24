@@ -1,37 +1,37 @@
 <script setup lang="ts">
-import {onMounted,ref,useId} from 'vue'
-import {api,Failure,state,type AiConfig} from './model'
+import {ref,useId} from 'vue'
+import {api,Failure,state,type AiConfig,type Reply} from './model'
 import Notice from './Notice.vue'
 import Reauthenticate from './Reauthenticate.vue'
 
-const props=defineProps<{installation?:AiConfig}>()
-const emit=defineEmits<{expired:[]}>()
+const props=defineProps<{initial:AiConfig;installation?:boolean}>()
+const emit=defineEmits<{expired:[];saved:[config:AiConfig&Reply]}>()
 const busy=defineModel<boolean>('busy',{required:true})
-const id=useId(),config=ref<AiConfig>(),form=ref<AiConfig>(),token=ref('')
+const id=useId(),config=ref(props.initial),form=ref({...props.initial}),token=ref('')
 const reauth=ref<{passwordOnly:boolean}>(),error=ref(''),saved=ref(false)
-function populate(data:AiConfig){
-  token.value=''
-  config.value=data
-  form.value={...data,own:!!props.installation||data.own}
+if(props.installation)form.value.own=true
+else if(!config.value.own){
+  form.value.own=true
+  changeKey()
 }
-onMounted(async()=>{
-  try{populate(props.installation??await api('budgetAi'))}
-  catch(e){error.value=(e as Error).message}
-})
 function changeKey(){
   token.value=''
-  const f=form.value!,initial=config.value!
+  const f=form.value,initial=config.value
   f.telegram=f.own===initial.own && initial.telegram
   f.receipts=f.own===initial.own && initial.receipts
 }
 async function save(){
-  if(!form.value||busy.value)return
+  if(busy.value)return
   reauth.value=undefined
   busy.value=true
   error.value=''
   saved.value=false
   try{
-    populate(await api(props.installation?'saveInstallationAi':'saveBudgetAi',{...form.value,token:token.value.trim()}))
+    const data=await api(props.installation?'saveInstallationAi':'saveBudgetAi',{...form.value,token:token.value.trim()})
+    token.value=''
+    config.value=data
+    form.value={...data,own:!!props.installation||data.own}
+    emit('saved',data)
     saved.value=true
   }catch(e){
     if(e instanceof Failure && e.status===403 && props.installation)emit('expired')
@@ -42,18 +42,16 @@ async function save(){
 </script>
 
 <template>
-  <form v-if="config && form" class="stack" method="post" autocomplete="off" @submit.prevent="save" @input="saved=false;error=''">
+  <form class="stack" method="post" autocomplete="off" @submit.prevent="save" @input="saved=false;error=''">
     <small v-if="installation">Общий ключ доступен для всех бюджетов установки. Запросы оплачивает владелец ключа. У бюджета может быть своё подключение.</small>
     <template v-else>
-      <small>Подключение для бюджета «{{state?.book.name}}». Свой ключ заменяет общее подключение для всех задач этого бюджета.</small>
+      <small v-if="config.shared">Свой ключ заменяет подключение установки для всех задач бюджета «{{state?.book.name}}». Сними галочку, чтобы использовать общее подключение и настроить его разрешения.</small>
+      <small v-else>Общего подключения нет. Здесь можно настроить нейросеть для бюджета «{{state?.book.name}}».</small>
       <label class="inline" :for="id+'own'">
         <input :id="id+'own'" v-model="form.own" name="own" type="checkbox" :disabled="busy" @change="changeKey">
         Использовать свой ключ API
       </label>
-      <template v-if="!form.own">
-        <small v-if="config.shared">Общее подключение · {{config.shared.base}}. Можно ограничить разрешения владельца установки.</small>
-        <small v-else>Общего подключения нет. Чтобы подключить нейросеть, укажи свой ключ или обратись к владельцу установки.</small>
-      </template>
+      <small v-if="!form.own && config.shared">Общее подключение · {{config.shared.base}}</small>
     </template>
     <template v-if="form.own">
       <label class="field" :for="id+'base'">Базовый адрес API

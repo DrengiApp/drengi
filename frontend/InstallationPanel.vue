@@ -90,7 +90,7 @@ void load()
     <template v-else-if="stats||config||rights||invites||ai">
       <InstallationStatsView v-if="stats" :stats="stats"/>
       <InstallationInvitesView v-else-if="invites" :initial="invites" v-model:busy="busy" @expired="expire"/>
-      <AiConnection v-else-if="ai" :installation="ai" v-model:busy="busy" @expired="expire"/>
+      <AiConnection v-else-if="ai" installation :initial="ai" v-model:busy="busy" @expired="expire"/>
       <UserRights v-else-if="rights" :initial="rights" v-model:busy="busy" @expired="expire" @reload="rights=undefined;load()"/>
       <form v-else-if="config && screen==='registration'" class="stack" method="post" @submit.prevent="save">
         <fieldset class="radio-options" aria-label="Режим регистрации" :disabled="busy">
