@@ -52,8 +52,9 @@ async function save(){
       </template>
       <button v-if="enabled!==chat.enabled || ai!==chat.ai" type="submit" class="primary" :disabled="busy">{{!enabled?'Отключить доступ':chat.enabled?'Сохранить доступ':'Разрешить доступ'}}</button>
       <small v-else-if="chat.enabled">
+        <span v-if="chat.contact==='blocked'">Бот заблокирован. Разблокируй его в Telegram. </span>
         <a class="mint" :href="'https://t.me/'+chat.username" target="_blank" rel="noopener noreferrer">Открыть чат</a>
-        и отправить /start. Часовой пояс бота · {{myZone==='device'?chat.zone:myZone}}
+        <span v-if="chat.contact!=='started'"> и отправить /start</span>. Часовой пояс бота · {{myZone==='device'?chat.zone:myZone}}
       </small>
       <small v-if="message" class="mint" role="status">{{message}}</small>
     </template>

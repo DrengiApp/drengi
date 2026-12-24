@@ -48,7 +48,7 @@ export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
 export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration}
 export type TelegramAccess = {version:string;username:string;linked:boolean;enabled:boolean;zone:string|null;
-  provider:string|null;base:string|null;ai:boolean;available:boolean|null}
+  provider:string|null;base:string|null;ai:boolean;available:boolean|null;contact:'blocked'|'started'|null}
 type AiUsage = {telegram:boolean;receipts:boolean}
 export type AiConfig = AiUsage&{version:string|null;own:boolean;base:string;model:string;voice:string;shared:(AiUsage&{base:string})|null}
 export const telegramLogin=ref(false)

@@ -98,7 +98,8 @@ backup() {
   local folder="$DRENGI_HOME/backups" tmp file
   mkdir -p "$folder"
   tmp=$(mktemp -d "$folder/.partial.XXXXXX")
-  compose exec -T --user postgres db pg_dump -Fc -d drengi --exclude-table-data=sessions --exclude-table-data=telegram_attempts > "$tmp/ledger.dump"
+  compose exec -T --user postgres db pg_dump -Fc -d drengi --exclude-table-data=sessions --exclude-table-data=telegram_attempts \
+    --exclude-table-data=telegram_dialogs --exclude-table-data=telegram_outbox > "$tmp/ledger.dump"
   compose exec -T --user postgres db pg_restore --list < "$tmp/ledger.dump" > /dev/null
   file="$folder/$(date +%Y%m%d-%H%M%S)-${tmp##*.}"
   if [[ -n $DRENGI_ORIGIN ]]; then

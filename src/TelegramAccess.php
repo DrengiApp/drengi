@@ -14,8 +14,10 @@ final readonly class TelegramAccess
     {
         $current = $this->db->fetchAssociative(<<<'SQL'
             SELECT o.version,o.chat_name AS username,l.user_id IS NOT NULL AS linked,a.permission IS NOT NULL AS enabled,a.zone,
+                CASE WHEN t.blocked THEN 'blocked' WHEN t.last_message IS NOT NULL THEN 'started' END AS contact,
                 c.provider,c.base,c.telegram AS available,coalesce(a.permission IS NOT NULL AND a.ai_version=c.provider,false) AS ai
             FROM login_options o LEFT JOIN telegram_links l ON l.bot_id=o.bot_id
+            LEFT JOIN telegram_contacts t ON t.bot_id=l.bot_id AND t.chat_id=l.chat_id
             LEFT JOIN telegram_access a ON a.user_id=l.user_id
                 AND a.book=current_setting('drengi.book') AND a.member=current_setting('drengi.member')
             LEFT JOIN effective_ai c ON c.telegram OR a.ai_version=c.provider
@@ -41,7 +43,8 @@ final readonly class TelegramAccess
                     SELECT l.user_id,current_setting('drengi.book'),current_setting('drengi.member'),?,?
                     FROM telegram_links l JOIN login_options o USING(bot_id)
                     WHERE l.user_id=? AND o.version=? AND o.chat_name IS NOT NULL
-                ON CONFLICT(book,member) DO UPDATE SET permission=gen_random_uuid(),zone=excluded.zone,ai_version=excluded.ai_version
+                ON CONFLICT(book,member) DO UPDATE SET permission=gen_random_uuid(),zone=excluded.zone,
+                    ai_version=excluded.ai_version,enabled_at=now()
                 SQL,[$zone,$provider,$p['identity'],$current['version']]);
         } else {
             $changed = $this->db->executeStatement("UPDATE telegram_access SET permission=NULL,ai_version=NULL
