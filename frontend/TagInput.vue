@@ -68,7 +68,8 @@ function keydown(e:KeyboardEvent){
 <style scoped>
 .tag-input {order:1}
 .suggestions {display:grid;gap:2px;margin-top:6px;border:1px solid var(--edge);background:var(--surface);padding:4px;border-radius:10px}
-.suggestions button {display:flex;align-items:center;justify-content:space-between;gap:10px;overflow-wrap:anywhere;min-height:40px;padding:6px 10px;border-radius:7px}
-.suggestions button[aria-selected=true],.suggestions button:hover {background:var(--soft);color:var(--mint-text)}
+.suggestions button {display:flex;align-items:center;justify-content:space-between;gap:10px;overflow-wrap:anywhere;min-height:44px;padding:6px 10px;border-radius:7px}
+.suggestions button[aria-selected=true] {background:var(--soft);color:var(--mint-text)}
+@media(hover:hover){.suggestions button[aria-selected=false]:hover {background:var(--tint)}}
 .suggestions small {text-align:right}
 </style>
