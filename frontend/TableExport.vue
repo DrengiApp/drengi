@@ -15,8 +15,8 @@ const title={journal:'Экспорт журнала',statement:'Экспорт �
 const id=useId()
 const choices=computed(()=>balances?[
   ['summary','Итоги',p.query?.target?'Общий остаток в выбранной валюте.':'Общий остаток по каждой валюте.'],
-  ['visual','Наглядно',p.query?.target?'По строке на счёт. Только итог в '+units.value[p.query.target]?.code+'.'
-    :'Счета по строкам, валюты по столбцам и итог в '+units.value[mainAsset.value]?.code+'.'],
+  ['visual','Наглядно',p.query?.target?'По строке на счёт. Только итог в '+units.value[p.query.target]?.name+'.'
+    :'Счета по строкам, валюты по столбцам и итог в '+units.value[mainAsset.value]?.name+'.'],
   ['detail','Подробно',p.query?.target?'Исходные остатки и вклад каждой валюты в итог.':'Остатки по счетам и валютам, архив и дата сверки.'],
   ['analysis','Для анализа','Отдельные столбцы для папок, признаков счёта и идентификаторов.']
 ]:p.view==='report'?[
@@ -94,7 +94,7 @@ async function download(){
           </template>
           <p v-else-if="onlyTotals">Движений по выбранным условиям нет. Можно скачать итоги по счёту.</p>
           <p v-else>{{statement?'Движений':'Операций'}} с учётом фильтров на всех страницах — {{data.total.toLocaleString('ru')}}</p>
-          <p v-if="query.target">В {{units[query.target]?.code}} {{query.mode==='current'?'по текущему курсу':'на дату операции'}}</p>
+          <p v-if="query.target">В {{units[query.target]?.name}} {{query.mode==='current'?'по текущему курсу':'на дату операции'}}</p>
           <p v-if="statement&&query.text?.trim()">Поиск скрывает строки. Остатки и итоги учитывают все движения за период.</p>
         </div>
         <fieldset :disabled="busy">

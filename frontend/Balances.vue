@@ -96,7 +96,7 @@ const view=computed(()=>{
     if(!folded)tree.push(...block.nodes)
     if(counted)included.push(...block.values)
   }
-  return {tree,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].code).join(', '),
+  return {tree,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
     asset:missing.size===1?[...missing][0]:undefined}
 })
 function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
@@ -114,7 +114,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
             <p>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}} · {{prefs.zeros||q?'с нулевыми остатками':'без нулевых остатков'}}</p>
             <p v-if="q">Поиск по счетам · «{{search.trim()}}»</p>
             <p v-if="view.tree.some(o=>o.key==='excluded'&&o.folded)">Счета из свёрнутого раздела «Скрытые суммы» не войдут в файл.</p>
-            <p>{{target?'Пересчёт в '+target.code+' на выбранную дату':'В исходных валютах'}}</p>
+            <p>{{target?'Пересчёт в '+target.name+' на выбранную дату':'В исходных валютах'}}</p>
             <p v-if="view.missing" class="incomplete">Нет курса · {{view.missing}}. Счета без полной оценки не входят в итог.</p>
           </TableExport>
           <button class="iconbtn" aria-label="Настроить остатки" :aria-expanded="prefs.balanceFilters"

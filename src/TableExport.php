@@ -33,9 +33,8 @@ final readonly class TableExport
             && (!$priced || ($query['snapshot']??null)===$this->reports->priceSnapshot()),
             'Операции или курсы изменились. Обнови данные и повтори экспорт.',409);
         $this->objects = $db->fetchAllAssociativeIndexed('SELECT id,name,kind,parent,assigned_to,debt,excluded,hidden,through FROM objects');
-        $this->assets = $db->fetchAllAssociativeIndexed("SELECT id,code,scale,hidden,main,
-            CASE WHEN count(*) OVER (PARTITION BY code)>1 THEN code||' · '||name ELSE code END AS label FROM assets
-            ORDER BY main DESC,position,id");
+        $this->assets = $db->fetchAllAssociativeIndexed('SELECT id,name AS label,scale,hidden,main
+            FROM assets ORDER BY main DESC,position,id');
     }
 
     public function download(string $bookId): StreamedResponse
@@ -409,11 +408,10 @@ final readonly class TableExport
                 } else {
                     $row += ['Вид операции'=>$kind,'Счёт'=>$this->path($r['account']),'Статья'=>$title];
                 }
-                $unit = $layout==='analysis' ? 'code' : 'label';
-                $row += ['Сумма'=>$this->amount($asset,$r['minor']),'Валюта'=>$this->assets[$asset][$unit]];
+                $row += ['Сумма'=>$this->amount($asset,$r['minor']),'Валюта'=>$this->assets[$asset]['label']];
                 if ($this->statement) $row['Остаток'] = $this->amount($asset,$r['running']);
                 if ($this->target!=='') $row += ['Оценка'=>$this->amount($this->target,$r['converted']),
-                    'Валюта оценки'=>$this->assets[$this->target][$unit],'Пересчёт'=>$this->mode];
+                    'Валюта оценки'=>$this->assets[$this->target]['label'],'Пересчёт'=>$this->mode];
                 if ($layout==='visual') $row['Счёт']=$this->path($r['account']);
                 else $row += ['Встречный счёт'=>$this->path($peer),'Автор'=>$this->path($effective)];
                 $row += ['Комментарий'=>$r['note'],'Теги'=>implode(', ',array_map($this->path(...),$r['tags']))];
