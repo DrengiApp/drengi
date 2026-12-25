@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import {computed,nextTick,ref,shallowRef} from 'vue'
+import {computed,nextTick,ref,shallowRef,watch} from 'vue'
 import {addDays,afterCut,api,changes,Failure,iso,label,path,requestKey,singular,timezones,toast,zone,zoneName,
   type Filters,type Operation,type RecordedClock,type TimePreview,type TimeStatus} from './model'
 import {offsetText,precisePeriod,seconds,type TimeRange} from './dateTime'
 import {filterScope} from './useFilters'
+import {previewTime,sameClock,type TimeResult} from './timeChange'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
 import Notice from './Notice.vue'
 import Pager from './Pager.vue'
 import Picker from './Picker.vue'
+import TimeComparison from './TimeComparison.vue'
 import TimeRangeInput from './TimeRange.vue'
 
 const p=defineProps<{filter?:Filters;range?:TimeRange;operation?:Operation;undoVersion?:number;disabled?:boolean}>()
@@ -28,6 +30,7 @@ type Rule={mode:keyof typeof modes;targetZone:string;targetOffset:string;shift:s
 const request=requestKey()
 const open=ref(false),busy=ref(false),error=ref(''),reason=ref(''),rules=ref<Rule[]>([])
 const original=shallowRef<Operation>(),preview=shallowRef<TimePreview>()
+const more=ref(false),checked=shallowRef<TimePreview>(),warning=ref<HTMLElement>()
 const offset=ref(0),status=ref<TimeStatus>(),list=ref<HTMLElement>()
 const excluded=ref(new Map<string,TimeStatus>()),skip=ref(false)
 const blocked=computed(()=>preview.value?preview.value.counts.conflict+preview.value.counts.locked:0)
@@ -36,7 +39,11 @@ const selected=computed(()=>(preview.value?.counts.change||0)-removed.value)
 const ready=computed(()=>selected.value>0&&(skip.value||blocked.value===excluded.value.size-removed.value))
 function start(){
   original.value=p.operation
-  rules.value=[{mode:'keepWall',targetZone:'',targetOffset:'',shift:'',wall:p.operation?.lines[0].wall.replace(' ','T')||'',
+  more.value=false
+  const source=p.operation?.lines[0].zone||''
+  const target=source==='archive'?zone.value:source
+  const fixed=/^[+-]/.test(target)
+  rules.value=[{mode:'keepWall',targetZone:fixed?'':target,targetOffset:fixed?target:'',shift:'',wall:p.operation?.lines[0].wall.replace(' ','T')||'',
     range:p.range&&{...p.range}}]
   reason.value=''
   reset()
@@ -61,6 +68,7 @@ function change(r:Rule){
     const parts=r.shift.trim().match(/^([+-]?)(\d{1,7}):([0-5]\d)(?::([0-5]\d))?$/)
     if(!parts)throw Error('Укажи поправку, например +02:00:00 или -00:30:15.')
     action.shiftSeconds=(parts[1]==='-'?-1:1)*(Number(parts[2])*3600+Number(parts[3])*60+Number(parts[4]||0))
+    if(!action.shiftSeconds||Math.abs(action.shiftSeconds)>6400000000)throw Error('Укажи ненулевую поправку в пределах 6 400 000 000 секунд.')
   }
   if(original.value)return {...action,id:original.value.op,expectedVersion:String(original.value.version)}
   const {asc,mode,target,tab,from,to,after,timeBasis,fromAt,beforeAt,...selection}=p.filter!
@@ -70,6 +78,22 @@ function change(r:Rule){
 function plan(){
   return {previewToken:preview.value?.previewToken,...(p.undoVersion?{undoVersion:String(p.undoVersion)}:{rules:rules.value.map(change)})}
 }
+// Keep the version from the card, even if another tab updates the operation.
+const single=computed<TimeResult|undefined>(()=>{
+  if(!open.value||!original.value)return
+  const r=rules.value[0]
+  const rows=original.value.lines
+  if(!r.targetZone&&!r.targetOffset.trim()||r.mode==='shift'&&!r.shift.trim()||r.mode==='set'&&!r.wall)return previewTime(rows)
+  try{return previewTime(rows,change(r))}
+  catch(e){return {...previewTime(rows),issue:(e as Error).message}}
+})
+const item=computed(()=>checked.value?.items[0]??single.value)
+const mismatch=computed(()=>{
+  const server=checked.value?.items[0]
+  return server&&server.status!=='conflict'&&single.value?.lines.some((line,i)=>
+    !sameClock(line.before,server.lines[i].before)||!sameClock(line.after,server.lines[i].after))
+})
+watch([rules,zone,single],()=>{error.value='';checked.value=undefined},{deep:true})
 async function review(page=0,show?:TimeStatus){
   if(busy.value)return
   busy.value=true;error.value=''
@@ -84,15 +108,39 @@ async function review(page=0,show?:TimeStatus){
   }finally{busy.value=false}
 }
 async function apply(){
-  if(!preview.value||busy.value||!ready.value)return
+  if(busy.value)return
+  if(original.value?item.value?.status!=='change':!preview.value||!ready.value)return
   busy.value=true;error.value=''
   try{
-    const body={plan:{...plan(),excludeIds:[...excluded.value.keys()],excludeBlocked:skip.value},reason:reason.value}
+    const confirmed=plan()
+    if(original.value){
+      if(!checked.value){
+        const shown=single.value!
+        const result=await api('timePreview',{plan:confirmed})
+        if(shown!==single.value)throw Error('Расчёт изменился. Проверь время ещё раз.')
+        const tx=result.items[0]
+        if(!tx||tx.id!==original.value.op||tx.version!==String(original.value.version)||result.timezone!==zone.value
+          ||tx.lines.length!==shown.lines.length||tx.lines.some((l,i)=>l.id!==shown.lines[i].id))
+          throw Error('Операция изменилась. Открой её заново.')
+        checked.value=result
+        if(mismatch.value){
+          await nextTick()
+          warning.value?.focus()
+          return
+        }
+        if(tx.status!=='change')return
+      }
+      confirmed.previewToken=checked.value.previewToken
+    }
+    const body={plan:original.value?confirmed:{...confirmed,excludeIds:[...excluded.value.keys()],excludeBlocked:skip.value},reason:reason.value}
     await api('timeChange',request(body))
-    toast('Изменено операций — '+selected.value.toLocaleString('ru')+'. Отмена доступна в истории правок.')
+    toast(original.value?'Время операции сохранено.':'Изменено операций — '+selected.value.toLocaleString('ru')+'. Отмена доступна в истории правок.')
     open.value=false;changes.value++;emit('done')
   }catch(e){
-    if(e instanceof Failure&&e.status===409)reset()
+    if(e instanceof Failure&&e.status===409){
+      if(original.value)checked.value=undefined
+      else reset()
+    }
     error.value=(e as Error).message
   }finally{busy.value=false}
 }
@@ -130,13 +178,17 @@ function toggle(id:string,s:TimeStatus){
       </div>
       <template v-if="!preview">
         <template v-if="!undoVersion">
-          <small v-if="original" class="bulk-scope">{{label(original.lines[0].account)}} · {{stamp(original.lines[0].wall)}} · {{original.lines[0].zone==='archive'?'Время из архива':zoneName(original.lines[0].zone)}}</small>
           <fieldset class="stack time-rule" v-for="(r,i) in rules" :key="i" :disabled="busy">
             <div v-if="rules.length>1" class="between"><strong>Интервал {{i+1}}</strong>
               <button type="button" class="link negative" :disabled="busy" @click="rules.splice(i,1)">Убрать интервал</button>
             </div>
             <TimeRangeInput v-if="r.range" v-model="r.range"/>
-            <label class="field">Как изменить время
+            <div v-if="original" class="field">Часовой пояс операции
+              <Picker label="Часовой пояс операции" :model-value="r.targetZone" :options="timezones" empty="Только смещение"
+                glyph="time" :disabled="busy" @pick="r.targetZone=$event;r.targetOffset=''"/>
+              <small v-if="!more"><template v-if="original.lines[0].zone==='archive'&&r.targetZone===zone">Предложен пояс журнала. </template>Показания часов сохранятся, момент UTC пересчитается.</small>
+            </div>
+            <label v-if="!original||more" class="field">Как изменить время
               <select v-model="r.mode" :disabled="busy">
                 <template v-for="(name,key) of modes" :key="key"><option v-if="original||key!=='set'" :value="key">{{name}}</option></template>
               </select>
@@ -148,8 +200,8 @@ function toggle(id:string,s:TimeStatus){
             <label v-if="r.mode==='shift'" class="field">Поправка ±чч:мм:сс
               <input v-model="r.shift" placeholder="+02:00:00" :disabled="busy">
             </label>
-            <div class="time-range">
-              <div class="field">Целевой пояс
+            <div v-if="!original||more||!r.targetZone||r.targetOffset" class="time-range">
+              <div v-if="!original" class="field">Целевой пояс
                 <Picker label="Целевой пояс" v-model="r.targetZone" :options="timezones" empty="Только смещение" glyph="time" :disabled="busy"/>
               </div>
               <label class="field">Смещение от UTC{{r.targetZone?' (необязательно)':''}}
@@ -160,8 +212,32 @@ function toggle(id:string,s:TimeStatus){
           </fieldset>
           <button v-if="filter&&rules.length<100" class="link" :disabled="busy" @click="addRange">Добавить интервал</button>
         </template>
-        <Notice :error="error"/>
-        <button type="button" class="primary" :disabled="busy" @click="review()">{{busy?'Проверяю…':'Предпросмотр'}}</button>
+        <template v-if="original">
+          <p v-if="mismatch" ref="warning" tabindex="-1" class="warn" role="alert">
+            Расчёты различаются. Ничего не сохранено.
+            <template v-if="item?.status==='same'">По расчёту сервера время и пояс уже совпадают.</template>
+            <template v-if="item?.status==='change'">Перед подтверждением сверь время в колонке «На сервере».</template>
+          </p>
+          <TimeComparison v-if="single" :lines="original.lines" :local="single" :server="mismatch?item:undefined"/>
+          <small v-if="!mismatch&&item?.status==='same'" role="status">Время и пояс уже совпадают.</small>
+          <small v-if="item?.crossing" class="negative">{{crossing[item.crossing]}} в журнале</small>
+          <Notice :error="item?.issue||error"/>
+          <div class="flex wrap segment" v-if="item?.offsets">
+            <button type="button" v-for="o of item.offsets" :key="o" :disabled="busy" @click="rules[0].targetOffset=o">UTC{{o}}</button>
+          </div>
+          <label v-if="more" class="field">Причина правки (необязательно)
+            <input v-model="reason" :disabled="busy" maxlength="500">
+          </label>
+          <div class="between wrap">
+            <button v-if="!more" type="button" class="link" :disabled="busy" @click="more=true">Дополнительно<Icon name="down" :size="15"/></button>
+            <button v-else type="button" class="link" :disabled="busy" @click="open=false">Отмена</button>
+            <button type="button" class="primary" :disabled="busy||item?.status!=='change'" @click="apply">{{busy?'Сохраняю…':mismatch&&item?.status==='change'?'Сохранить расчёт сервера':'Сохранить'}}</button>
+          </div>
+        </template>
+        <template v-else>
+          <Notice :error="error"/>
+          <button type="button" class="primary" :disabled="busy" @click="review()">{{busy?'Проверяю…':'Предпросмотр'}}</button>
+        </template>
       </template>
       <template v-else>
         <div class="bulk-scope" role="status">

@@ -436,6 +436,20 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .time-diff strong {color:var(--ink)}
 .time-diff .field+.field {background:var(--soft)}
 .time-diff .field+.field strong {color:var(--mint-text)}
+.clock-comparison {display:grid;gap:8px;overflow-wrap:anywhere}
+.clock-comparison .line:first-child {border-top:0;padding-top:0}
+.clock-comparison .line:last-child {padding-bottom:0}
+.clock-comparison table {width:100%;table-layout:fixed;border-spacing:0;border-radius:10px;overflow:hidden;background:var(--well);font-size:.92rem;font-variant-numeric:tabular-nums}
+.clock-comparison :is(th,td) {text-align:left;padding:9px 12px}
+.clock-comparison th:first-child {width:25%;color:var(--muted);font-size:.86rem;font-weight:500}
+.clock-comparison tbody :is(th,td) {border-top:1px solid var(--rule)}
+.clock-comparison tr>:last-child {background:var(--soft);color:var(--mint-text)}
+.clock-comparison tr:first-child small,.clock-comparison th small {display:block}
+.clock-comparison td small {white-space:nowrap}
+@media (max-width:560px) {
+  .clock-comparison :is(th,td) {padding:8px 6px}
+  .clock-comparison td small {display:block;white-space:normal;font-size:.78rem}
+}
 .recorded-time,.original-time {overflow-wrap:anywhere;white-space:normal}
 .filter-tools {flex:none;margin-left:auto;max-width:100%;flex-wrap:wrap}
 .bulk-trigger {width:auto;gap:6px;padding-inline:8px;font-size:.9rem}

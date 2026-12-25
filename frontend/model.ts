@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import {localDate,offsetText,type TimeRange} from './dateTime'
+import {localDate,offsetText,utc,type TimeRange} from './dateTime'
 import mark from './mark.svg?raw'
 
 export const kinds = {expense:'Расходы',income:'Доходы',transfer:'Переводы',exchange:'Обмены'}
@@ -399,10 +399,14 @@ export const now=()=>localDate(new Date(),zone.value)
 export const instant=(row:Line)=>new Date(row.moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
 export const historyTime=(row:Line)=>localDate(instant(row),zone.value)
 export const operationTime=(when:string)=>formatDay(when,true)+' · '+when.slice(11,prefs.fineTime?19:16)
+export function recordedOffset(row:Line){
+  const delta=(utc(row.wall)-instant(row).valueOf())/1000
+  return Math.abs(delta)<=50400?offsetText(delta):null
+}
 export function recordedTime(row:Line){
-  const delta=(Date.parse(row.wall.replace(' ','T')+'Z')-instant(row).valueOf())/1000
+  const offset=recordedOffset(row)
   const source=row.zone==='archive'?'Время из архива · расчётное смещение':/^[+-]/.test(row.zone)?'':zoneName(row.zone)
-  return [iso(row.wall)+' '+row.wall.slice(11,19),source,Math.abs(delta)<=50400?'UTC'+offsetText(delta):'Смещение неизвестно'].filter(Boolean).join(' · ')
+  return [iso(row.wall)+' '+row.wall.slice(11,19),source,offset?'UTC'+offset:'Смещение неизвестно'].filter(Boolean).join(' · ')
 }
 export function originalTime(row:Line){
   if(prefs.fineTime){

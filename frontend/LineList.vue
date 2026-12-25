@@ -6,7 +6,7 @@ import AccountName from './AccountName.vue'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
 import LineNotes from './LineNotes.vue'
-const p=defineProps<{lines:Line[];detail?:boolean;historical?:boolean}>()
+const p=defineProps<{lines:Line[];detail?:boolean;historical?:boolean;hideTime?:boolean}>()
 const author=(id:string)=>p.historical?id:items.value[id]?.assigned_to||id
 function display(r:Line,to?:Line,fee?:Line){
   const parts=to?[r,to]:[r]
@@ -60,7 +60,7 @@ const grouped=computed(()=>{
           </div>
         </template>
         <LineNotes :rows="r.parts" :historical="historical"/>
-        <small class="inline wrap">{{r.kind==='opening'?'':operationTime(r.when)}}
+        <small class="inline wrap">{{hideTime||r.kind==='opening'?'':operationTime(r.when)}}
           <span v-for="id in r.authors" :key="id" class="inline">
             <img v-if="items[id]?.icon" class="avatar" :src="icon(items[id].icon)" alt="">{{label(id)}}
           </span>

@@ -1,6 +1,6 @@
 export const localDate=(d:Date,timeZone:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone,dateStyle:'short',timeStyle:'medium',hourCycle:'h23'}).format(d)
 
-const utc=(wall:string)=>Date.parse(wall.replace(' ','T')+'Z')
+export const utc=(wall:string)=>Date.parse(wall.replace(' ','T')+'Z')
 const pad=(s:string)=>s.padStart(2,'0')
 
 export function offsetText(seconds:number){
