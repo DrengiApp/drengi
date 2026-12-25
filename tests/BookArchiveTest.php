@@ -412,6 +412,35 @@ final class BookArchiveTest extends TestCase
         self::assertArrayNotHasKey('source.jsonl',$partial);
     }
 
+    public function testIconDatesRoundTripAndOldArchivesKeepOnlyKnownProfileDates(): void
+    {
+        $db=$this->db;
+        $add=fn($pixel)=>Drengi\Icons::edit($db,['pixels'=>base64_encode(str_repeat($pixel,4096))])[0];
+        $profile=$add("\x01\x02\x03\xff");
+        $unused=$add("\x04\x05\x06\xff");
+        $db->executeStatement("UPDATE objects SET icon=? WHERE id IN ('me','u2')",[$profile]);
+        $read=fn()=>$db->fetchAllKeyValue('SELECT id,created_at FROM icons ORDER BY id');
+        $dates=$read();
+        self::assertNotNull($dates[$profile]);
+        self::assertNotNull($dates[$unused]);
+        $files=$this->contents($this->archive->export());
+        $this->load($this->load()['confirm']);
+        self::assertSame($dates,$read());
+
+        $rows=preg_replace('/,"created_at":"[^"]+"/','',$files['icons.jsonl']);
+        self::assertStringNotContainsString('created_at',$rows);
+        $meta=json_decode($files['manifest.json'],true);
+        $meta['files']['icons']['sha256']=hash('sha256',$rows);
+        $zip=new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $zip->addFromString('icons.jsonl',$rows);
+        $zip->addFromString('manifest.json',json_encode($meta));
+        $zip->close();
+        $this->load($this->load()['confirm']);
+        $dates[$unused]=null;
+        self::assertSame($dates,$read());
+    }
+
     public function testOldArchiveConvertsInclusiveDateInOriginalZoneOnly(): void
     {
         $this->db->executeStatement("UPDATE book_members SET timezone='Asia/Tokyo'");
@@ -530,6 +559,7 @@ final class BookArchiveTest extends TestCase
             self::assertSame('Из импорта 1',$this->db->fetchOne("SELECT name FROM entries JOIN objects ON author=objects.id WHERE op='p102'"));
             self::assertSame('Из импорта 2',$this->db->fetchOne("SELECT name FROM objects WHERE id='srcm1'"));
             self::assertSame('Виртуальная карта',$this->db->fetchOne("SELECT description FROM objects WHERE id='10'"));
+            self::assertSame(0,$this->db->fetchOne('SELECT count(created_at) FROM icons'));
             $saved = $this->contents($this->archive->export());
             $manifest = json_decode($saved['manifest.json'],true,flags:JSON_THROW_ON_ERROR);
             self::assertSame($this->db->fetchOne('SELECT archive_id FROM books'),$manifest['origin']);

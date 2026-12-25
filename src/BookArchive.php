@@ -76,6 +76,7 @@ final readonly class BookArchive
                 $fields = preg_replace('/\b(wall|moment|minor|factor|eur)\b/','$1::text AS $1',$cols);
                 if ($table==='entries') $fields=str_replace(',note,',','.TagNotes::sql($schema).' AS note,',$fields);
                 if ($table==='receipt_files') $fields .= ',payload IS NOT NULL AS stored';
+                if ($table==='icons') $fields = "id,png,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at";
                 if ($table==='objects') {
                     $fields = str_replace('through', "to_char(through AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS through", $fields);
                 }
@@ -121,7 +122,8 @@ final readonly class BookArchive
                         Problem::check($png && strlen($png)<=524288 && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$id)
                             && $rows<8191-count(self::sections($format)) && $zip->addFromString($file,$png),'Не удалось сохранить базу значков.');
                         $total += strlen($png);
-                        $row = json_encode(['id'=>$id,'path'=>$file,'sha256'=>hash('sha256',$png)],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
+                        $row = json_encode(['id'=>$id,'path'=>$file,'sha256'=>hash('sha256',$png),'created_at'=>$icon['created_at']],
+                            JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
                     }
                     $line = $row."\n";
                     $total += strlen($line);
@@ -175,7 +177,7 @@ final readonly class BookArchive
             Problem::check($stream!==false,"В архиве отсутствует $table.");
             $hash = hash_init('sha256');
             $rows = 0;
-            $names = explode(',',!$legacy && $table==='icons' ? 'id,path,sha256' : $cols);
+            $names = explode(',',!$legacy && $table==='icons' ? 'id,path,sha256,created_at' : $cols);
             if ($table==='receipt_files') $names[] = 'path';
             try {
                 while (($line=fgets($stream,8388610))!==false) {
@@ -186,6 +188,7 @@ final readonly class BookArchive
                         if ($table==='objects' && ($row->kind??null)==='author') { ++$rows; continue; }
                     }
                     if ($table==='entries' && is_object($row)) $row->mentions ??= null;
+                    if ($table==='icons' && is_object($row)) $row->created_at ??= null;
                     // Default only missing fields. An explicit empty description clears the imported text.
                     if ($table==='objects' && is_object($row)) {
                         if (!$partial) {
@@ -207,7 +210,7 @@ final readonly class BookArchive
                         $png = $zip->getFromName($prefix.$row->path,524289);
                         Problem::check($png && strlen($png)<=524288 && hash('sha256',$png)===$row->sha256,
                             'Не совпала контрольная сумма PNG.');
-                        $data->add('icons',['id'=>$row->id,'png'=>base64_encode($png)]);
+                        $data->add('icons',['id'=>$row->id,'png'=>base64_encode($png),'created_at'=>$row->created_at]);
                     } elseif ($table==='receipt_files') {
                         $path = ReceiptFiles::path((array)$row);
                         $bytes = null;

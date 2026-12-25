@@ -47,7 +47,7 @@ module.exports=async function testMcp(base,member,token,browser){
   assert.equal((await fetch(url,{method:'POST',headers:{...headers,Origin:'https://invalid.example'}})).status,403)
   await client(base+'mcp/personal',token).rpc('tools/list',{},401)
   const tools=(await rpc('tools/list')).result.tools
-  assert.deepEqual(tools.map(t=>t.name),['get_budget','find_catalog','balances','summary','breakdown','search_transactions','get_transaction','statement'])
+  assert.deepEqual(tools.map(t=>t.name),['get_budget','find_catalog','list_icons','get_icon','balances','summary','breakdown','search_transactions','get_transaction','statement'])
   assert.ok(tools.every(t=>t.annotations.readOnlyHint && !t.annotations.openWorldHint && t.outputSchema.required.includes('budget')))
   assert.equal((await rpc('tools/call',{name:'create_expense'})).error.code,-32602)
   assert.equal((await rpc('tools/call',{name:'get_budget',arguments:{book:'other'}})).error.code,-32602)
@@ -101,7 +101,7 @@ module.exports=async function testMcp(base,member,token,browser){
   assert.equal((await call('statement',{...filter,cursor:statement.nextCursor})).items[0].running,'-12.50')
   const issue=opts=>browser('createApiKey',{owner:member.member,name:randomUUID(),...opts})
   const revoke=key=>browser('revokeApiKey',{id:key.id})
-  for(const [scope,count] of [['identity',1],['catalog',2],['balances',3]]){
+  for(const [scope,count] of [['identity',1],['catalog',4],['balances',5]]){
     const key=await issue({scope}), limited=client(url,key.token)
     assert.equal((await limited.list()).length,count)
     assert.equal((await limited.rpc('tools/call',{name:'breakdown',arguments:report})).error.code,-32602)
@@ -129,12 +129,12 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   for(const name of ['create_expense','create_income','create_transfer','create_exchange','edit_transaction']){
     assert.match(tools.find(t=>t.name===name).inputSchema.properties.timezone.description,priority)
   }
-  assert.equal(tools.length,18)
+  assert.equal(tools.length,20)
   assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','apply_time_change','void_transaction'])
   assert.ok(tools.find(t=>t.name==='preview_time_change').annotations.readOnlyHint)
   assert.ok(tools.every(t=>t.annotations.readOnlyHint || t.annotations.idempotentHint && t.inputSchema.required.includes('requestId')))
   const restricted=await connect({scope:'catalog',writes:['create']})
-  assert.deepEqual(await restricted.list(),['get_budget','find_catalog','create_expense','create_income','create_transfer','create_exchange','request_status'])
+  assert.deepEqual(await restricted.list(),['get_budget','find_catalog','list_icons','get_icon','create_expense','create_income','create_transfer','create_exchange','request_status'])
   assert.equal((await restricted.rpc('tools/call',{name:'create_catalog_item'})).error.code,-32602)
   const add=async(catalog,name,more={})=>{
     const args={catalog,name,requestId:randomUUID(),...more}
@@ -156,9 +156,26 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const tool='edit_account_description'
   assert.equal((await rpc('tools/call',{name:tool})).error.code,-32602)
   const updater=await connect({scope:'catalog',catalogWrites:['update']})
-  assert.deepEqual(await updater.list(),['get_budget','find_catalog',tool,'request_status'])
+  assert.deepEqual(await updater.list(),['get_budget','find_catalog','list_icons','get_icon',tool,'request_status'])
   const account=async()=> (await updater.call('find_catalog',{catalog:'accounts',query:'Проекты / Мастерская'})).items[0]
+  assert.equal((await account()).iconId,null)
+  const {op:icon}=await browser('icon',{pixels:Buffer.alloc(64*64*4,190).toString('base64'),request:randomUUID()})
+  const {revision}=await browser('catalog',{})
+  await browser('settings',{account:accountId,icon,revision,request:randomUUID()})
+  const icons=await updater.call('list_icons',{limit:1})
+  assert.deepEqual(Object.keys(icons.items[0]).sort(),['createdAt','id'])
+  assert.equal(icons.items[0].id,icon)
+  assert.ok(Number.isFinite(Date.parse(icons.items[0].createdAt)))
+  const {result:picture}=await updater.rpc('tools/call',{name:'get_icon',arguments:{id:icon}})
+  assert.equal(picture.structuredContent.id,icon)
+  assert.deepEqual(picture.structuredContent,JSON.parse(picture.content[0].text))
+  assert.equal(picture.structuredContent.png,undefined)
+  assert.equal(picture.content[1].type,'image')
+  assert.equal(picture.content[1].mimeType,'image/png')
+  assert.equal(Buffer.from(picture.content[1].data,'base64').subarray(0,8).toString('hex'),'89504e470d0a1a0a')
+  await updater.call('get_icon',{id:'missing'},'not_found')
   const before=await account()
+  assert.equal(before.iconId,icon)
   assert.equal(before.description,description)
   const change={requestId:randomUUID(),id:accountId,expectedVersion:before.version,description:''}
   assert.equal((await updater.rpc('tools/call',{name:tool,arguments:{...change,name:'Другое'}})).error.code,-32602)

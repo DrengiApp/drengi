@@ -57,6 +57,9 @@ def check(path, number):
                             account = row['kind'] in ('account', 'folder')
                             text = row.setdefault('description', descriptions.get(row['id'], '') if account else '')
                             require(isinstance(text, str) and len(text) <= 10000 and '\0' not in text and (account or not text))
+                        if section == 'icons':
+                            added = row.setdefault('created_at', None)
+                            require(added is None or re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z', added))
                         if section == 'entries':
                             row.setdefault('mentions', None)
                         # Keep row order, ignoring JSON whitespace and the order of object keys.

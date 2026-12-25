@@ -50,6 +50,8 @@ bearer_token_env_var = "DRENGI_STUDIO_TOKEN"
 | Инструмент | Минимум чтения | Что запросить |
 |---|---|---|
 | `get_budget` | `identity` | Бюджет, профиль и права. От уровня `catalog` также часовой пояс и основная валюта |
+| `list_icons` | `catalog` | Значки текущего бюджета. В списке только `id` и время создания `createdAt` в UTC или `null`, если время неизвестно. Для следующей страницы передай `nextOffset` как `offset` |
+| `get_icon` | `catalog` | Передай `id` из галереи или значение `iconId` из `find_catalog` для счёта или папки. Если `iconId` равен `null`, значок не назначен. Изображение PNG приходит отдельным блоком `image` вместе с метаданными |
 | `find_catalog` | `catalog` | `catalog` из `accounts`, `assets`, `categories`, `sources`, `tags`, `instruments`. Для `authors` нужен `ledger`. Для `accounts` возвращаются `description` и `version` каждого счёта и папки. В `query` можно указать часть пути, код или ID. По умолчанию скрытые элементы пропускаются |
 | `balances` | `balances` | Остатки на конец `date` или на точный момент `through` в UTC. Для оценки на дату укажи валюту `target` |
 | `summary` | `ledger` | Доходы, расходы с комиссиями и разницу по каждой валюте за период |

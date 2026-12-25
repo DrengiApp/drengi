@@ -7,7 +7,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
   const visited=new Set()
   function record(method,url){
     const path=new URL(url).pathname.replace(/\/$/,'').replace('/budgets/'+member.book,'/budgets/{budget}')
-      .replace(/\/(accounts|assets|categories|sources|tags|transactions|requests)\/[^/]+/,'/$1/{id}')
+      .replace(/\/(accounts|icons|assets|categories|sources|tags|transactions|requests)\/[^/]+/,'/$1/{id}')
     visited.add(method+' '+path)
   }
   async function get(url,status=200,options={headers},allow='GET, HEAD'){
@@ -56,6 +56,11 @@ module.exports=async function testApi(base,member,token,browser,owner){
   const cash=await get(accounts.find(a=>a.id==='cash').links.self)
   assert.equal(cash.name,'Наличные')
   assert.equal(cash.description,'')
+  assert.equal(cash.iconId,null)
+  assert.ok(!cash.links.icon)
+  await get(links.icons,401,{})
+  await get(links.icons,405,{headers,method:'POST'})
+  await get(links.icons+'/unknown',404)
   for(const url of [links.accounts+'/unknown',links.accounts+'/unknown/statement',links.balances+'?account=unknown']){
     assert.equal((await get(url,404)).error.code,'not_found')
   }
@@ -546,6 +551,29 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
 
   await modify(outside,{description:''})
   assert.equal((await read(edit,acct.links.self)).description,'')
+  const icon=await browser('icon',{request:randomUUID(),pixels:Buffer.alloc(64*64*4,71).toString('base64')})
+  const listed=(await read(add,budget.links.icons)).items.find(i=>i.id===icon.op)
+  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','links'])
+  assert.match(listed.createdAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+  assert.equal(listed.links.self,budget.links.icons+'/'+icon.op)
+  const detail=await read(add,listed.links.self)
+  assert.deepEqual([detail.id,detail.createdAt,detail.mimeType],[icon.op,listed.createdAt,'image/png'])
+  assert.equal(detail.png,(await browser('catalog')).icons[icon.op])
+  const identity=await browser('createApiKey',{owner:member.member,name:'Без справочников',scope:'identity'})
+  assert.ok(!(await read(identity,links.self)).links.icons)
+  await read(identity,links.icons,403)
+  await read(identity,listed.links.self,403)
+  await browser('revokeApiKey',{id:identity.id})
+  await read(add,links.root+'/budgets/personal/icons/'+icon.op,401)
+  await send(edit,{method:'PATCH',href:listed.links.self},{},405)
+  for(const item of [folder,outside]){
+    const target=item.kind==='folder'?{object:item.id,name:'Сбережения'}:{account:item.id}
+    await browser('settings',{...target,revision:(await browser('catalog')).revision,request:randomUUID(),icon:icon.op})
+    const current=await read(edit,item.links.self)
+    assert.equal(current.iconId,icon.op)
+    assert.equal(current.links.icon,listed.links.self)
+    await modify(current,{iconId:null},422)
+  }
   await send(add,actions.createTag,{name:'С описанием',description},422)
   const income=await make('sources',actions.createSource,{name:'Выплаты'})
   await modify(income,{description},422)

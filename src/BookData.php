@@ -10,7 +10,7 @@ class BookData
 {
     public const COLUMNS = [
         'assets'=>'id,name,code,scale,crypto,hidden,main,position,auto_rate,instrument',
-        'icons'=>'id,png',
+        'icons'=>'id,png,created_at',
         'objects'=>'id,kind,name,parent,position,hidden,debt,excluded,icon,preferred,allowed,through,assigned_to,is_default,description',
         'manual_rates'=>'asset,day,eur',
         'rate_rules'=>'asset,day,method,anchor,factor',
@@ -95,6 +95,10 @@ class BookData
         } elseif ($table==='assets') {
             $row += ['auto_rate'=>true];
         } elseif ($table==='icons') {
+            $row['created_at'] ??= null;
+            Problem::check($row['created_at']===null || (is_string($row['created_at'])
+                && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/D',$row['created_at'])),
+                'Проверь дату добавления иконки.');
             $png = base64_decode($row['png']??'',true);
             $size = $png && strlen($png)<=524288 ? @getimagesizefromstring($png) : false;
             Problem::check($size && $size[2]===IMAGETYPE_PNG && max($size[0],$size[1])<=2048, 'Неверная иконка PNG.');
@@ -394,9 +398,10 @@ class BookData
     {
         $db = $this->db;
         // Preserve the local identity of both current and former members, including their avatars.
-        $db->executeStatement('INSERT INTO pg_temp.icons(book,id,png)
-            SELECT i.book,i.id,i.png FROM public.icons i JOIN public.book_people p ON i.id=p.icon
-            WHERE p.linked ON CONFLICT DO NOTHING');
+        $db->executeStatement('INSERT INTO pg_temp.icons AS saved(book,id,png,created_at)
+            SELECT i.book,i.id,i.png,i.created_at FROM public.icons i
+            WHERE i.id IN (SELECT icon FROM public.book_people WHERE linked)
+            ON CONFLICT(book,id) DO UPDATE SET created_at=coalesce(excluded.created_at,saved.created_at)');
         $db->executeStatement("INSERT INTO pg_temp.objects(book,id,kind,name,position,icon)
             SELECT o.book,o.id,o.kind,o.name,o.position,o.icon FROM public.objects o JOIN public.book_people p USING(id)
             WHERE p.linked ON CONFLICT(book,id) DO UPDATE SET name=excluded.name,icon=excluded.icon");

@@ -245,6 +245,43 @@
         }
       }
     },
+    "/api/v1/budgets/{budget}/icons": {
+      "get": {
+        "operationId": "listIcons",
+        "summary": "Иконки бюджета без изображений",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Icons"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/icons/{id}": {
+      "get": {
+        "operationId": "getIcon",
+        "summary": "Карточка иконки с изображением PNG в Base64",
+        "description": "Требуется право catalog:read.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Icon"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
     "/api/v1/budgets/{budget}/assets": {
       "get": {
         "operationId": "listAssets",
@@ -1508,6 +1545,8 @@
           "budgets": {"type":"string","format":"uri"},
           "budget": {"type":"string","format":"uri"},
           "accounts": {"type":"string","format":"uri"},
+          "icons": {"type":"string","format":"uri"},
+          "icon": {"type":"string","format":"uri"},
           "assets": {"type":"string","format":"uri"},
           "categories": {"type":"string","format":"uri"},
           "sources": {"type":"string","format":"uri"},
@@ -1684,12 +1723,39 @@
           "scale": {"type":"integer","minimum":0,"maximum":18}
         }
       },
+      "IconInfo": {
+        "type": "object",
+        "required": ["id","createdAt","links"],
+        "properties": {
+          "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+          "createdAt": {"type":["string","null"],"format":"date-time","description":"Дата создания в UTC или null, если она неизвестна."},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "Icons": {
+        "type": "object",
+        "required": ["items","links"],
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/IconInfo"}},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "Icon": {
+        "allOf": [{"$ref":"#/components/schemas/IconInfo"}],
+        "type": "object",
+        "required": ["mimeType","png"],
+        "properties": {
+          "mimeType": {"type":"string","const":"image/png"},
+          "png": {"type":"string","contentEncoding":"base64","contentMediaType":"image/png"}
+        }
+      },
       "Account": {
         "type": "object",
         "required": [
           "id",
           "name",
           "description",
+          "iconId",
           "parentId",
           "hidden",
           "kind",
@@ -1705,6 +1771,7 @@
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "name": {"type":"string"},
           "description": {"type":"string","maxLength":10000},
+          "iconId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$","readOnly":true},
           "parentId": {"type":["string","null"]},
           "hidden": {"type":"boolean"},
           "kind": {"type":"string","enum":["account","folder"]},

@@ -14,6 +14,7 @@ final class ApiV1
     public const PATHS = [
         'root'=>self::ROOT, 'openapi'=>self::ROOT.'/openapi.json', 'budgets'=>self::ROOT.'/budgets',
         'budget'=>self::BUDGET, 'accounts'=>self::BUDGET.'/accounts', 'account'=>self::BUDGET.'/accounts/{id}',
+        'icons'=>self::BUDGET.'/icons', 'icon'=>self::BUDGET.'/icons/{id}',
         'assets'=>self::BUDGET.'/assets', 'asset'=>self::BUDGET.'/assets/{id}', 'instruments'=>self::BUDGET.'/instruments',
         'categories'=>self::BUDGET.'/categories', 'category'=>self::BUDGET.'/categories/{id}',
         'sources'=>self::BUDGET.'/sources', 'source'=>self::BUDGET.'/sources/{id}',
@@ -31,7 +32,7 @@ final class ApiV1
     private const MERGE = ['catalog:create','catalog:delete'];
     private const ACCESS = [
         'budget:read'=>['root','budgets','budget'],
-        'catalog:read'=>['accounts','account','assets','asset','instruments','categories','category','sources','source','tags','tag'],
+        'catalog:read'=>['accounts','account','icons','icon','assets','asset','instruments','categories','category','sources','source','tags','tag'],
         'balances:read'=>['balances','rates'],
         'transactions:read'=>['transactions','transaction','statement','authors','changes','summary'],
     ];
@@ -156,6 +157,7 @@ final class ApiV1
         if (isset($q['limit'])) Problem::check(preg_match('/^([1-9][0-9]?|100)$/D',$q['limit'])===1,'limit должен быть от 1 до 100.');
         $result = match ($resource) {
             'accounts','account','categories','category','sources','source','tags','tag','assets','asset'=>$this->catalog($resource,$id),
+            'icons','icon'=>$this->icons($id),
             'instruments'=>['items'=>$this->db->fetchAllAssociative('SELECT id,code,kind,name,scale,archived
                 FROM instruments ORDER BY archived,code,id')],
             'authors'=>['items'=>$this->db->fetchAllAssociative('SELECT id,name,active,service,assigned_to AS "assignedTo"
@@ -172,12 +174,26 @@ final class ApiV1
         return $result;
     }
 
+    private function icons(?string $id): array
+    {
+        $items = $id===null
+            ? $this->db->fetchAllAssociative('SELECT id,created_at AS "createdAt" FROM icons ORDER BY id')
+            : $this->db->fetchAllAssociative('SELECT id,created_at AS "createdAt",png FROM icons WHERE id=?',[$id]);
+        foreach ($items as &$item) {
+            if ($item['createdAt']!==null) $item['createdAt'] = Clock::utc($item['createdAt']);
+            $item['links']['self'] = $this->url('icon',$item['id']);
+        }
+        if ($id===null) return compact('items');
+        Problem::check((bool)$items,'Иконка не найдена.',404);
+        return $items[0]+['mimeType'=>'image/png'];
+    }
+
     private function catalog(string $resource, ?string $id): array
     {
         $kind = ApiCatalog::ITEMS[$resource]??$resource;
         $args = $id===null ? [] : [$id];
         $rows = match ($kind) {
-            'account'=>$this->db->fetchAllAssociative("SELECT id,name,description,kind,parent AS \"parentId\",hidden,debt,excluded,
+            'account'=>$this->db->fetchAllAssociative("SELECT id,name,description,icon AS \"iconId\",kind,parent AS \"parentId\",hidden,debt,excluded,
                 preferred AS \"preferredAssetId\",array_to_json(allowed) AS allowed,through
                 FROM objects WHERE kind IN ('account','folder')".($id===null?'':' AND id=?').' ORDER BY position,id',$args),
             'asset'=>$this->db->fetchAllAssociative('SELECT id,name,code,scale,crypto,main,hidden,instrument
@@ -204,6 +220,7 @@ final class ApiV1
                     'ifMatch'=>ApiCatalog::etag($this->identity['id'],$kind,$id,(int)$version)];
             }
             if ($kind!=='account') continue;
+            if ($row['iconId']!==null) $row['links']['icon'] = $this->url('icon',$row['iconId']);
             $row['allowed'] = json_decode($row['allowed']);
             $row['reconciledThrough'] = $row['through'] ? Clock::utc($row['through']) : null;
             unset($row['through']);

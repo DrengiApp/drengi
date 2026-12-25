@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drengi;
 
-use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\Content\{ImageContent,TextContent};
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Tool;
 use Mcp\Server\{ClientGateway,Server};
@@ -72,7 +72,14 @@ final readonly class Mcp implements ToolHandlerInterface
             error_log('Drengi MCP tool: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
             $data = ['error'=>['code'=>'internal_error','message'=>'Не удалось подтвердить результат.']];
         }
+        // Keep the image out of model text and structured metadata.
+        if ($this->tool->name==='get_icon' && isset($data['png'])) {
+            $image=new ImageContent($data['png'],$data['mimeType']);
+            unset($data['png']);
+        }
         $json = json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
-        return new CallToolResult([new TextContent($json)],isset($data['error']),$data);
+        $content=[new TextContent($json)];
+        if (isset($image)) $content[]=$image;
+        return new CallToolResult($content,isset($data['error']),$data);
     }
 }
