@@ -616,6 +616,7 @@ async function exceptionalOperations(pg,identity){
   const ctx=context(await catalog(pg,book))
   const names=['Ремонт','Премия'], tags=[]
   for(const name of names)tags.push((await api(pg,'add',{...ctx,kind:'tag',name,request:randomUUID()})).op)
+  await api(pg,'preferences',{...ctx,values:{favoriteTags:[tags[1]]}})
   const when=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'})+' 12:00:00'
   const expense={when,asset:'eur',account:'cash',kind:'expense',ref:'food'}
   const income={...expense,kind:'income',ref:'unsourced'}
@@ -649,6 +650,7 @@ async function exceptionalOperations(pg,identity){
   await click(pg,'Только исключительные операции')
   await total(stats,'11,00')
   await click(pg.locator('.report-head'),'Тег · Все теги')
+  assert.deepEqual((await pg.getByRole('treeitem').allInnerTexts()).slice(0,3),['Все теги','Премия','Ремонт'])
   await pg.getByRole('combobox').fill('Ремонт')
   await pg.keyboard.press('Enter')
   await total(stats,'80,00')
@@ -1407,7 +1409,8 @@ async function test(browser){
   for(const favoriteAccounts of ['cash',['cash','cash'],['food'],['secret'],[':debt'],[42]])
     await api(bob,'preferences',{...member,values:{favoriteAccounts}},422)
   for(const values of [{favoriteCategories:['cash']},{favoriteCategories:['uncategorized']},{favoriteSources:['food']},
-    {favoriteSources:['unsourced']},{favoriteAssets:['usd']},{favoriteAssets:['eur','eur']},{favoriteAssets:['secret']}])
+    {favoriteSources:['unsourced']},{favoriteTags:['food']},{favoriteTags:['t1']},
+    {favoriteAssets:['usd']},{favoriteAssets:['eur','eur']},{favoriteAssets:['secret']}])
     await api(bob,'preferences',{...member,values},422)
   const lists={favoriteCategories:['fee','food'],favoriteSources:[],favoriteAssets:['btc','eur']}
   await api(bob,'preferences',{...member,values:lists})

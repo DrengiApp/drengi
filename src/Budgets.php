@@ -397,6 +397,7 @@ final readonly class Budgets
             'favoriteAccounts'=>"objects WHERE kind IN ('account','folder')",
             'favoriteCategories'=>"objects WHERE kind='category' AND NOT is_default",
             'favoriteSources'=>"objects WHERE kind='source' AND NOT is_default",
+            'favoriteTags'=>"objects WHERE kind='tag'",
             'favoriteAssets'=>'assets WHERE NOT main',
         ];
         foreach ($values as $field=>$value) {

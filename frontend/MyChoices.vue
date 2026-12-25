@@ -8,8 +8,8 @@ import Modal from './Modal.vue'
 import Picker from './Picker.vue'
 
 const p=defineProps<{kind:FavoriteKind;options:Choice[]}>()
-const labels={account:'Счёт или папка',category:'Категория',source:'Источник',asset:'Валюта'}
-const headings={account:'Избранное',category:'Избранные категории',source:'Избранные источники',asset:'Избранные валюты'}
+const labels={account:'Счёт или папка',category:'Категория',source:'Источник',tag:'Тег',asset:'Валюта'}
+const headings={account:'Избранное',category:'Избранные категории',source:'Избранные источники',tag:'Избранные теги',asset:'Избранные валюты'}
 const open=ref(false)
 const ids=computed(()=>favoriteIds(p.kind))
 const available=computed(()=>p.options.filter(o=>!o.hidden&&canFavorite(p.kind,o.id)&&!ids.value.includes(o.id)))

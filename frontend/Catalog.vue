@@ -116,7 +116,7 @@ async function save(){
     </div>
     <div class="flex wrap">
       <div class="searchbox"><Icon name="search"/><input type="search" aria-label="Найти в справочнике" v-model="search" :placeholder="tab==='account'?'Найти счёт':'Поиск'"></div>
-      <MyChoices v-if="tab!=='tag'" :kind="tab" :options="candidates"/>
+      <MyChoices :kind="tab" :options="candidates"/>
       <label class="inline muted micro" v-if="archive||hiddenCount"><input type="checkbox" v-model="archive">Показать скрытые{{q?' ('+hiddenCount+')':''}}</label>
     </div>
     <div class="empty" v-if="!rows.length">Совпадений нет</div>
@@ -153,7 +153,7 @@ async function save(){
           <Icon name="list" class="journal-icon"/><span class="inline">В журнал<Icon name="next" :size="14"/></span>
         </button>
       </div>
-      <FavoriteButton v-if="tab!=='tag'&&!r.group" :kind="tab" :id="r.id"/>
+      <FavoriteButton v-if="!r.group" :kind="tab" :id="r.id"/>
       <span v-if="!r.group&&!movable(r)" class="iconbtn favorite" inert></span>
       <button v-if="!r.group" class="iconbtn" title="Настроить" @click="configure(r.id)"
         :aria-label="'Настроить '+rowName(r)"><Icon name="settings"/></button>

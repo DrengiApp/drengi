@@ -1191,6 +1191,9 @@ async function test(browser) {
   assert.equal(await pg.getByRole('tree').getAttribute('aria-multiselectable'),'true')
   const treeItem=name=>pg.getByRole('treeitem',{name,exact:true})
   const tagPicker=ui('.picker[aria-label^="Теги операции"]'),chips=ui('.tags .chip')
+  const winterTag='Поездка / Зимняя поездка'
+  await star(winterTag,['t2'],'favoriteTags')
+  assert.equal(await treeItem('Зимняя поездка').getAttribute('aria-selected'),'false')
   await treeItem('Зимняя поездка').click()
   await click('Снять тег «Зимняя поездка»')
   assert.equal(await tagPicker.innerText(),'Указать теги')
@@ -1200,6 +1203,8 @@ async function test(browser) {
   await tagPicker.click()
   await treeItem('Зимняя поездка').click()
   await tagPicker.click()
+  assert.equal(await pg.getByRole('button',{name:'Избранное · '+winterTag}).getAttribute('aria-pressed'),'true')
+  await star(winterTag,[],'favoriteTags')
   assert.deepEqual(await pg.getByRole('treeitem',{selected:true}).allTextContents(),['Поездка','Зимняя поездка'])
   await treeItem('Поездка').click()
   assert.equal(await chips.innerText(),'Зимняя поездка')

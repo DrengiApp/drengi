@@ -118,7 +118,7 @@ export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
 const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
-  favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteAssets:[] as string[],
+  favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,fineTime:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
   balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
@@ -345,7 +345,7 @@ export function placement(value:string) {
 }
 export const accounts = computed(()=>list('account'))
 export const groupAccounts = computed(()=>list('account',true))
-export const favoriteFields={account:'favoriteAccounts',category:'favoriteCategories',source:'favoriteSources',asset:'favoriteAssets'} as const
+export const favoriteFields={account:'favoriteAccounts',category:'favoriteCategories',source:'favoriteSources',tag:'favoriteTags',asset:'favoriteAssets'} as const
 export type FavoriteKind=keyof typeof favoriteFields
 // После удаления, слияния или смены основной валюты в настройках могут остаться старые ID.
 export function canFavorite(kind:FavoriteKind,id:string){

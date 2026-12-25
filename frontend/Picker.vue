@@ -27,7 +27,7 @@ const catalogs=computed<FavoriteKind[]>(()=>{
   if(p.showAll)return []
   if(!tree.value)return p.options[0]&&'main' in p.options[0]?['asset']:[]
   const kinds=new Set(p.options.map(o=>items.value[o.id]?.kind))
-  return (['account','category','source'] as const).filter(kind=>kinds.has(kind))
+  return (['account','category','source','tag'] as const).filter(kind=>kinds.has(kind))
 })
 const stars=computed(()=>catalogs.value.length>0)
 // В фильтрах категории и источники выбираются в одном дереве.
