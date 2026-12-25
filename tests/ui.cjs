@@ -258,7 +258,9 @@ async function test(browser) {
     await ui(button).click()
     const r=await response
     assert.equal(r.status(),200,(await r.json()).error)
-    await ui('.journal[aria-busy="true"]').waitFor({state:'hidden'})
+    // The old journal can still be idle while the form is processing the save response.
+    await ui('.composer fieldset:disabled').waitFor({state:'hidden'})
+    await ui('.journal[aria-busy="false"]').waitFor()
   }
   const res=await pg.goto(base)
   assert.match(res.headers()['content-security-policy'],/frame-ancestors 'none'/)
