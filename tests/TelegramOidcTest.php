@@ -17,12 +17,13 @@ final class TelegramOidcTest extends TestCase
         $transport = TelegramFixture::transport('100','1234123412341234123','Ира');
         $http = static function (string $url, array $options) use ($secret,$transport) {
             if ($url==='https://oauth.telegram.org/token') {
+                self::assertSame('',$options[CURLOPT_ENCODING]??null);
                 self::assertSame(['Authorization: Basic '.base64_encode('100:'.$secret)],$options[CURLOPT_HTTPHEADER]);
                 parse_str($options[CURLOPT_POSTFIELDS],$params);
                 self::assertSame(['grant_type'=>'authorization_code','code'=>'a&b+c','redirect_uri'=>self::REDIRECT,
                     'client_id'=>'100','code_verifier'=>self::VERIFIER],$params);
             } else {
-                self::assertSame([],$options);
+                self::assertSame([CURLOPT_ENCODING=>''],$options);
             }
             return $transport($url);
         };

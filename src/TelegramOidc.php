@@ -44,7 +44,8 @@ final readonly class TelegramOidc
 
     private function request(string $path, #[\SensitiveParameter] array $options=[]): array
     {
-        [$status,$body] = ($this->http)(self::ISSUER.$path,$options);
+        // Telegram can send gzip even without an Accept-Encoding header. Limit the decoded JSON in send().
+        [$status,$body] = ($this->http)(self::ISSUER.$path,$options+[CURLOPT_ENCODING=>'']);
         Problem::check(!in_array($status,[400,401,403],true),self::INVALID,403);
         Problem::check($status===200 && is_string($body) && strlen($body)<=self::LIMIT,self::UNAVAILABLE,502);
         $data = json_decode($body,true,16);
