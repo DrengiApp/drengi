@@ -7,8 +7,8 @@ const {chromium}=require('playwright')
 const totp=require('./totp.cjs')
 
 assert.equal(process.env.DRENGI_DATABASE,'drengi_test')
-assert.equal(process.env.DRENGI_PORT,'43188')
-const base='http://127.0.0.1:43188/'
+assert.equal(process.env.DRENGI_PORT,'43192')
+const base='http://127.0.0.1:43192/'
 const local=pathToFileURL(process.env.DRENGI_HOME+'/Drengi.html').href
 const headers={Origin:base.slice(0,-1),'X-Drengi':'1'}
 const file={name:'fixture.zip',mimeType:'application/zip',buffer:readFileSync(process.env.DRENGI_TEST_ZIP)}

@@ -1767,6 +1767,7 @@ async function test(browser) {
   assert.equal((await stale.json()).replaced,true)
   await second.getByRole('button',{name:'Перезагрузить страницу'}).click()
   await second.locator('.balance-row').first().waitFor()
+  await pg.bringToFront()
   await click('Тёмная тема')
   await openArchive()
   await click('Вернуть предыдущую копию')

@@ -1,0 +1,65 @@
+# Sourced by bin/drengi. Share builds, never a database, socket, key or export volume.
+mode=${2:-php}
+case "$mode" in php|accounts|ui|ci) ;; *) echo 'bin/drengi test [ui|accounts|ci]' >&2; exit 2 ;; esac
+work=$(mktemp -d)
+job="$$${RANDOM}"
+DRENGI_DATABASE=drengi_test
+DRENGI_IMAGE="drengi-test-app:$job"
+test_image="drengi-tests:$job"
+cleanup_tests() {
+  docker image rm "$DRENGI_IMAGE" "$test_image" >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+}
+trap cleanup_tests EXIT
+
+if [[ $mode == ci ]]; then
+  archive=$(bin/drengi bundle)
+  mv "$archive" "$work/server.tar.gz"
+  python3 tools/check_bundle.py "$work/server.tar.gz"
+  mkdir "$work/server"
+  (umask 022; tar -xzf "$work/server.tar.gz" -C "$work/server")
+fi
+
+docker build --target app -t "$DRENGI_IMAGE" .
+docker build --target tests -t "$test_image" .
+tests() {
+  docker run --rm --network none --cap-drop ALL --read-only --tmpfs /tmp:mode=1777 --user "$1" \
+    -v "${project}_socket:/var/run/postgresql:ro" -e DRENGI_DATABASE "$test_image" php "${@:2}"
+}
+suite() (
+  local name=$1
+  project="drengi-test-$job$2"
+  DRENGI_HOME="$work/$name"
+  DRENGI_PORT=$3
+  trap 'compose down -v' EXIT
+  keys
+  compose up -d --no-build --wait db
+  migrate
+  admin php bin/console init
+  tests 999:999 tests/seed.php
+  if [[ $name == php ]]; then
+    tests 33:33 vendor/bin/phpunit --do-not-record-test-run-history --display-notices tests
+  else
+    start
+    export DRENGI_TEST_ZIP="$DRENGI_HOME/fixture.zip"
+    tests 33:33 -r 'require "tests/SnapshotFixture.php"; Drengi\SnapshotFixture::create("/tmp/test.zip"); readfile("/tmp/test.zip");' > "$DRENGI_TEST_ZIP"
+    DRENGI_TEST_PROJECT="$project" node "tests/$name.cjs"
+  fi
+)
+if [[ $mode == php ]]; then suite php 0 43188; exit; fi
+node --test tests/money.mjs
+suite accounts 1 43192 &
+pids=("$!")
+if [[ $mode != accounts ]]; then
+  suite ui 2 43188 &
+  pids+=("$!")
+fi
+if [[ $mode == ci ]]; then
+  (cd "$work/server" && node "$base/tests/server.cjs") &
+  pids+=("$!")
+fi
+suite php 0 43188 &
+pids+=("$!")
+result=0
+for pid in "${pids[@]}"; do wait "$pid" || result=1; done
+exit "$result"

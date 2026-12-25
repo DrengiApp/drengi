@@ -15,7 +15,7 @@ const image=project+':'+version
 const home=dir+'/'+project
 const env={...process.env,XDG_DATA_HOME:dir,DRENGI_INSTANCE:instance,DRENGI_RATES:'on',DRENGI_TELEGRAM:'on',DRENGI_HOME:home}
 const host='drengi.test', origin='https://'+host
-const port=43191
+let port
 const run=(cmd,args,ok=true,input)=>{
   const {status,stdout,stderr}=spawnSync(cmd,args,{env,encoding:'utf8',input})
   if(ok)assert.equal(status,0,cmd+' '+args[0]+' '+stderr?.slice(-1800))
@@ -126,6 +126,10 @@ async function passwordReset(browser,page,credentials,used,revoked,unused){
   console.log('OK 30 consecutive second-factor failures, preserved sessions and keys, shell password recovery and concurrent boundary')
 }
 async function main(){
+  const probe=http.createServer()
+  await new Promise((resolve,reject)=>probe.once('error',reject).listen(0,'127.0.0.1',resolve))
+  port=probe.address().port
+  await new Promise(resolve=>probe.close(resolve))
   reject('install','http://'+host)
   reject('install',origin,'70000')
   assert.equal(run('bin/drengi',['version']).trim(),version)

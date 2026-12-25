@@ -34,20 +34,5 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
           echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
 
-      - name: Build and test PHP, calculations, UI and accounts
-        run: bin/drengi test ui
-
-      - name: Install, update and restore from the server bundle
-        run: |
-          archive=$(bin/drengi bundle)
-          python3 - "$archive" <<'PY'
-          import sys, tarfile
-          with tarfile.open(sys.argv[1]) as bundle:
-              for item in bundle:
-                  if item.uid or item.gid or item.uname or item.gname or item.pax_headers:
-                      sys.exit("Unexpected owner or extra metadata in server bundle")
-          PY
-          target=$(mktemp -d)
-          tar -xzf "$archive" -C "$target"
-          cd "$target"
-          node "$GITHUB_WORKSPACE/tests/server.cjs"
+      - name: Test PHP, calculations, UI, accounts and server installation in parallel
+        run: bin/drengi test ci
