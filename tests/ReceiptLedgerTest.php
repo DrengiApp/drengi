@@ -151,6 +151,44 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame('food',$read(5,'KOM')['data']['items'][0]['ref']);
     }
 
+    public function testRepeatedPiecesGiftAndWeightAreReviewedAndPostedOncePerProduct(): void
+    {
+        $id = $this->add()['receipt']['id'];
+        $bag = ['name'=>'Bag','quantity'=>1,'unit'=>'KOM','priceAfterVat'=>'0.10'];
+        $bar = ['name'=>'Chocolate 90g','quantity'=>1,'unit'=>'KOM','code'=>'012'];
+        $meat = ['name'=>'Mince','unit'=>'kg'];
+        $raw = ['items'=>[$bag,$bar+['priceAfterVat'=>1],$meat+['quantity'=>'1,2','priceAfterVat'=>'2.28'],
+            $bar+['priceAfterVat'=>0],$bag,$meat+['quantity'=>'0.8','priceAfterVat'=>'1.52']]];
+        $row = $this->process($id,$raw)['receipt'];
+        self::assertSame('',$row['issue']);
+        $data = $row['data'];
+        self::assertSame(3,$data['fiscalItems']);
+        self::assertSame(['Bag','Chocolate 90g','Mince'],array_column($data['items'],'name'));
+        self::assertSame(['2','2','2'],array_column($data['items'],'quantity'));
+        self::assertSame(['0.2','1','3.8'],array_column($data['items'],'amount'));
+        self::assertSame([[1,5],[2,4],[3,6]],array_column($data['items'],'sourceLines'));
+        self::assertSame(['20','100','380'],$this->inbox->preview($data)['amounts']);
+        self::assertSame(['-500'],array_column($this->read->lines($row['op']),'minor'));
+        $printed = $this->inbox->fiscal($id)['document']['items'];
+        self::assertSame(['0.1','1','2.28','0','0.1','1.52'],array_column($printed,'amount'));
+        self::assertSame(['1','1','1.2','1','1','0.8'],array_column($printed,'quantity'));
+
+        foreach (['Пакет(, ___ шт)','Шоколад 90 г(, ___ шт)','Фарш, ___ кг'] as $i=>$template) {
+            $data['items'][$i] += ['ref'=>'food','template'=>$template];
+        }
+        $data['items'][0]['sourceLines'] = [3,4];
+        $draft = $this->inbox->change(['action'=>'draft','id'=>$id,'version'=>$row['revision'],'data'=>$data])['receipt'];
+        self::assertSame([1,5],$draft['data']['items'][0]['sourceLines']);
+        $done = $this->inbox->change(['action'=>'confirm','id'=>$id,'version'=>$draft['revision'],'data'=>$draft['data']])['receipt'];
+        self::assertSame($row['op'],$done['op']);
+        $lines = $this->read->lines($done['op']);
+        self::assertSame(['-20','-100','-380'],array_column($lines,'minor'));
+        self::assertSame(['Пакет, 2 шт','Шоколад 90 г, 2 шт','Фарш, 2 кг'],array_column($lines,'note'));
+        self::assertSame($printed,$this->inbox->fiscal($id)['document']['items']);
+        $next = $this->process($this->add(2)['receipt']['id'],$raw)['receipt'];
+        self::assertSame(array_column($data['items'],'template'),array_column($next['data']['items'],'template'));
+    }
+
     public function testChangingOneOfTwoMatchingLinesDoesNotOverwriteTheRule(): void
     {
         $row = $this->process($this->add()['receipt']['id'])['receipt'];
@@ -161,9 +199,10 @@ final class ReceiptLedgerTest extends TestCase
         self::assertNull($this->inbox->rule(['unit'=>'шт']+$key)['ref']);
         self::assertNull($this->inbox->rule(['issuer'=>'other']+$key)['ref']);
         $row = $this->process($this->add(2)['receipt']['id'],['items'=>[
-            ['name'=>'Banane','priceAfterVat'=>3,'quantity'=>1.7,'unit'=>'kg'],
-            ['name'=>'Banane','priceAfterVat'=>2,'quantity'=>1.2,'unit'=>'kg'],
+            ['name'=>'Banane','code'=>'01','priceAfterVat'=>3,'quantity'=>1.7,'unit'=>'kg'],
+            ['name'=>'Banane','code'=>'02','priceAfterVat'=>2,'quantity'=>1.2,'unit'=>'kg'],
         ]])['receipt'];
+        self::assertCount(2,$row['data']['items']);
         $p = ['action'=>'confirm','id'=>$row['id'],'version'=>$row['revision'],'data'=>$row['data']];
         $p['data']['items'][1]['ref'] = 'hobby';
         try {

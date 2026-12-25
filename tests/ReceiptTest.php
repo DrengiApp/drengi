@@ -50,6 +50,32 @@ final class ReceiptTest extends TestCase
         ReceiptAmounts::note($template,'');
     }
 
+    public function testOnlyMatchingProductsWithKnownQuantitiesAndAmountsAreCombined(): void
+    {
+        $item = ['name'=>'Tea 100g','unit'=>'KOM','quantity'=>'1','amount'=>'0.123456789012345678'];
+        $other = [['name'=>'Tea 200g'],['unit'=>'kg'],['quantity'=>''],['amount'=>''],['exclude'=>true]];
+        $items = [$item,...array_map(fn($diff)=>$diff+$item,$other),['name'=>'  TEA  100g','unit'=>'шт','amount'=>'0.000000000000000001']+$item];
+        $groups = ReceiptDocument::consolidate($items);
+        self::assertSame('0.123456789012345679',$groups[0]['amount']);
+        self::assertSame('2',$groups[0]['quantity']);
+        self::assertSame(array_slice($items,1,-1),array_slice($groups,1));
+        foreach ([['name'=>''],['quantity'=>''],['amount'=>''],['quantity'=>'0']] as $missing) {
+            $rows = [$missing+$item,$missing+$item];
+            self::assertSame($rows,ReceiptDocument::consolidate($rows));
+        }
+        $gift = ['amount'=>'0']+$item;
+        self::assertSame(['0'],array_column(ReceiptDocument::consolidate([$gift,$gift]),'amount'));
+    }
+
+    public function testFiscalLimitAppliesToPrintedRowsBeforeConsolidation(): void
+    {
+        $qr = ReceiptME::read(self::LINK);
+        $item = ['name'=>'Bag','quantity'=>1,'unit'=>'KOM','priceAfterVat'=>1];
+        $this->expectException(Problem::class);
+        ReceiptME::document($qr,['iic'=>$qr['query']['iic'],'issuerTaxNumber'=>'00000000','totalPrice'=>1001,
+            'items'=>array_fill(0,1001,$item)]);
+    }
+
     public function testCategoryPathsAndPackSizesAreIndependentOfPurchaseQuantity(): void
     {
         $items = [
@@ -92,6 +118,12 @@ final class ReceiptTest extends TestCase
         $printed = ['1.604','2.608','0.78'];
         self::assertSame(['1.61','2.61','0.78'],$prices($raw));
         self::assertSame($printed,$prices($raw,true));
+        $repeated = $raw;
+        foreach ([0,1] as $i) {
+            $repeated['items'][$i] = ['name'=>'Rice','unit'=>'kg','quantity'=>'1']+$raw['items'][$i];
+        }
+        self::assertSame(['4.22','0.78'],$prices($repeated));
+        self::assertSame($printed,$prices($repeated,true));
         self::assertSame($printed,$prices(['totalPriceWithoutVAT'=>'4.78','totalVATAmount'=>'0.22']+$raw));
         self::assertSame($printed,$prices(['totalPrice'=>5.01]+$raw));
         self::assertSame($printed,$prices(['currency'=>['code'=>'USD']]+$raw));
@@ -138,6 +170,7 @@ final class ReceiptTest extends TestCase
             ['name'=>'MILK','amount'=>'3','page'=>2],['name'=>'Bread','amount'=>'2,00','page'=>2],
             ['name'=>'Bread','amount'=>'2','page'=>2],['name'=>'Cake','amount'=>'4','page'=>3],
         ];
+        $items = array_map(fn($item)=>$item+['quantity'=>'1','unit'=>'шт'],$items);
         $reply = json_encode(['currency'=>'EUR','unpaid'=>false,'payments'=>[],'items'=>$items],JSON_THROW_ON_ERROR);
         $client = new Drengi\AiClient(Drengi\AiClient::DEFAULTS+['token'=>'test'],static fn()=>[
             'choices'=>[['finish_reason'=>'stop','message'=>['content'=>$reply]]],
@@ -145,7 +178,26 @@ final class ReceiptTest extends TestCase
         $data = Drengi\ReceiptAi::read($client,'',['a','b','c']);
         self::assertTrue($data['conflict'] && $data['calculated']);
         self::assertCount(7,$data['items']);
+        self::assertSame('17',$data['total']);
         self::assertSame([3,4],array_keys(array_filter($data['items'],fn($row)=>!empty($row['overlap']))));
+    }
+
+    public function testRepeatedRecognizedItemsKeepPagesAndDiscountEligibility(): void
+    {
+        $tea = ['name'=>'Tea','quantity'=>'1','unit'=>'pcs'];
+        $items = [$tea+['amount'=>'0','page'=>1,'exclude'=>true],['name'=>'Soap','amount'=>'1','page'=>1],
+            $tea+['amount'=>'2','page'=>2],$tea+['amount'=>'2','page'=>2,'exclude'=>true]];
+        $reply = json_encode(['discount'=>'0.3','unpaid'=>false,'payments'=>[],'items'=>$items],JSON_THROW_ON_ERROR);
+        $client = new Drengi\AiClient(Drengi\AiClient::DEFAULTS+['token'=>'test'],static fn()=>[
+            'choices'=>[['finish_reason'=>'stop','message'=>['content'=>$reply]]],
+        ]);
+        $data = Drengi\ReceiptAi::read($client,'',['a','b']);
+        self::assertSame('4.7',$data['total']);
+        self::assertSame('2',$data['items'][0]['quantity']);
+        self::assertSame([0,1,3],array_column($data['items'],'origin'));
+        $edit = ReceiptDocument::edit($data+['zone'=>'UTC'],['items'=>$data['items']]);
+        self::assertSame([1,2],$edit['items'][0]['pages']);
+        self::assertSame(['180','90','200'],ReceiptAmounts::split($edit['items'],$data['total'],2,$data['discount']));
     }
 
     public function testRemovingOverlappingLineKeepsPageAndSuggestionOnItsProduct(): void
@@ -163,6 +215,7 @@ final class ReceiptTest extends TestCase
     public function testInvalidSourceMetadataCannotBeRestoredOrReusedInADraft(): void
     {
         foreach ([['items'=>[['page'=>0]]],['items'=>[['origin'=>0],['origin'=>0]]],['items'=>[['skip'=>'false']]],
+            ['items'=>[['pages'=>[1,21]]]],['items'=>[['sourceLines'=>[1,'2']]]],
             ['fiscalItems'=>2],['qr'=>[]],['payments'=>null],['unpaid'=>'false']] as $invalid) {
             try {
                 ReceiptDocument::check($invalid+['zone'=>'UTC','items'=>[]]);

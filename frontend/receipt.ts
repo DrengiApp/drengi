@@ -32,6 +32,13 @@ export function showQuantity(item:ReceiptItem){
   if(!item.quantity||item.template?.includes('___'))return false
   return numberText(item.quantity)!=='1'||!!item.unit&&!byPiece(item.unit)
 }
+export function itemSource(item:ReceiptItem){
+  const lines=item.sourceLines
+  if(lines&&lines.length>6)return {label:'Строки чека (всего '+lines.length+')',list:lines.join(', ')}
+  if(lines?.length)return {label:'Строки чека '+lines.join(', ')}
+  if(item.pages&&item.pages.length>1)return {label:'Страницы '+item.pages.join(', ')}
+  return {label:item.page?'Страница '+item.page:''}
+}
 export function missing(item:ReceiptItem){
   if(!item.amount)return 'Укажи сумму'
   if(item.template?.includes('___')&&!item.quantity)return 'Укажи количество'

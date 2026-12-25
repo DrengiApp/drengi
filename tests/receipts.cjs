@@ -60,6 +60,36 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
   await retry.getByText(/Повторного списания не будет/).waitFor()
   await button(retry,'Закрыть').click()
   await button(review,'Закрыть').click()
+  // A consolidated position links back to the numbered lines in the seller's receipt.
+  await pg.route(base+'api/receipt',async route=>{
+    const res=await route.fetch()
+    const json=await res.json()
+    Object.assign(json.receipt,{fiscal:'ME:demo',evidence:true,issue:''})
+    Object.assign(json.receipt.data,{fiscalItems:2,items:[
+      {name:'Chocolate',template:'Шоколад(, ___ шт)',quantity:'2',unit:'шт',amount:'1',sourceLines:[1,3]},
+      {name:'Фарш',quantity:'2',unit:'кг',amount:'14.2',sourceLines:[2,4,5,6,7,8,9]}
+    ]})
+    await route.fulfill({response:res,json})
+  },{times:2})
+  for(const theme of ['Светлая тема','Тёмная тема']){
+    await click(theme)
+    await card.click()
+    const bar=review.getByRole('button',{name:/Шоколад, 2 шт/})
+    await bar.getByText('Строки чека 1, 3').waitFor()
+    await review.getByText('2 кг',{exact:true}).waitFor()
+    const sources=review.locator('li details').filter({hasText:'Строки чека'})
+    assert.equal(await sources.getAttribute('open'),null)
+    await sources.locator('summary').click()
+    assert.match(await sources.innerText(),/2, 4, 5, 6, 7, 8, 9/)
+    await width('.receipt-review')
+    await bar.click()
+    const position=dialog('Позиция 1')
+    await position.getByText('Строки чека 1, 3').waitFor()
+    assert.equal(await field('Количество').inputValue(),'2')
+    assert.equal(await field('Сумма, EUR').inputValue(),'1')
+    await button(position,'Закрыть').click()
+    await button(review,'Закрыть').click()
+  }
   await card.click()
   await field('Продавец').fill('Рынок')
   await field('Общая скидка EUR').fill('0,8')

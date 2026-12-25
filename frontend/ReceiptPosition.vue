@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,useId} from 'vue'
 import {list,type ReceiptItem} from './model'
-import {byPiece,description,numberPattern,numberText} from './receipt'
+import {byPiece,description,itemSource,numberPattern,numberText} from './receipt'
 import {useData} from './useData'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -23,6 +23,7 @@ const chosen=computed(()=>row.value.ref??rule.value?.ref??undefined)
 const note=computed(()=>row.value.template??rule.value?.template??'')
 const filled=computed(()=>({...row.value,ref:chosen.value,template:note.value}))
 const qty=computed(()=>note.value.includes('___'))
+const source=computed(()=>itemSource(row.value))
 function insert(){
   const input=template.value!
   const unit=row.value.unit?.trim()
@@ -48,7 +49,11 @@ function save(){
   <Modal :title="'Позиция '+position" @close="emit('close')">
     <form class="stack" autocomplete="off" method="post" aria-label="Данные товара" @submit.prevent="save">
       <small v-if="row.ai||row.origin!==undefined" class="inline ai"><Icon name="sparkle" :size="16"/>
-        {{row.ai?'ИИ предложил категорию или примечание':'Товар распознал ИИ'}}{{row.page?' · Страница '+row.page:''}}</small>
+        {{row.ai?'ИИ предложил категорию или примечание':'Товар распознал ИИ'}}</small>
+      <details v-if="source.list" class="micro">
+        <summary>{{source.label}}</summary>{{source.list}}
+      </details>
+      <small v-else-if="source.label">{{source.label}}</small>
       <div class="field">
         <label :for="id+'-name'">Как в чеке</label>
         <input :id="id+'-name'" v-model="row.name" :readonly="fixed" name="name" maxlength="500" dir="auto">
@@ -69,7 +74,7 @@ function save(){
             inputmode="decimal" required title="Сумма за всю позицию, например 2,35">
         </div>
       </div>
-      <small>Цена всей строки после скидки на товар. Для подарка укажи 0.</small>
+      <small>Сумма за всё количество с учётом скидки на товар. Для подарка укажи 0.</small>
       <label v-if="numberText(discount)&&numberText(discount)!=='0'" class="inline" :for="id+'-exclude'">
         <input type="checkbox" name="exclude" :id="id+'-exclude'" v-model="row.exclude">Общая скидка не действует
       </label>
@@ -104,7 +109,8 @@ function save(){
 .numbers {display:grid;grid-template-columns:1fr .8fr 1.35fr;gap:8px;align-items:end}
 .numbers input {padding-inline:8px}
 .ai {color:var(--lilac)}
+summary {color:var(--mint-text);padding-block:7px}
 button.primary {margin-left:auto}
 input:user-invalid {border-color:var(--red)}
-@media (pointer:coarse){button,.inline {min-height:44px}}
+@media (pointer:coarse){button,.inline,summary {min-height:44px}}
 </style>

@@ -56,11 +56,55 @@ final class ReceiptDocument
             if (array_key_exists('page',$item)) {
                 Problem::check(is_int($item['page']) && $item['page']>=1 && $item['page']<=20,'Проверь номер страницы чека.');
             }
+            foreach (['sourceLines'=>1000,'pages'=>20] as $field=>$limit) {
+                if (!array_key_exists($field,$item)) continue;
+                $numbers = $item[$field];
+                Problem::check(is_array($numbers) && array_is_list($numbers) && count($numbers)<=$limit
+                    && array_all($numbers,static fn($n)=>is_int($n) && $n>=1 && $n<=$limit),'Проверь источник позиции чека.');
+            }
         }
         foreach ($payments as $payment) {
             Problem::check(is_array($payment),'Проверь способ оплаты.');
             self::strings($payment,['method'=>80,'amount'=>40]);
         }
+    }
+
+    /** Combine recognized lines before looking up rules. Keep the first occurrence in printed order. */
+    public static function consolidate(array $items, array $codes=[]): array
+    {
+        $keys = $uncertain = $paid = $seen = [];
+        foreach ($items as $i=>$item) {
+            if (trim($item['name']??'')==='' || empty($item['quantity']) || ($item['amount']??'')==='') continue;
+            $key = $keys[$i] = json_encode([self::key('',$item),$codes[$i]??null],JSON_THROW_ON_ERROR);
+            if (!empty($item['overlap'])) $uncertain[$key] = true;
+            if ($item['amount']!=='0') $paid[$key] ??= $item['exclude']??false;
+        }
+        foreach ($keys as $i=>$key) {
+            // Keep both copies visible when two images may show the same printed line.
+            if (isset($uncertain[$key])) continue;
+            // A gift contributes no money. Follow the first paid line's discount eligibility.
+            if ($items[$i]['amount']==='0' && isset($paid[$key])) $items[$i]['exclude'] = $paid[$key];
+            $item = $items[$i];
+            $key .= !empty($item['exclude']) ? '1' : '0';
+            if (!isset($seen[$key])) {
+                $seen[$key] = $i;
+                continue;
+            }
+            $j = $seen[$key];
+            $first = &$items[$j];
+            foreach (['quantity','amount'] as $field) {
+                $first[$field] = ReceiptAmounts::decimal(bcadd($first[$field],$item[$field],18));
+            }
+            if (isset($item['origin'])) {
+                $first['pages'] ??= [$first['page']??1];
+                if (!in_array($item['page']??1,$first['pages'],true)) $first['pages'][] = $item['page']??1;
+            } else {
+                $first['sourceLines'] ??= [$j+1];
+                $first['sourceLines'][] = $i+1;
+            }
+            unset($first,$items[$i]);
+        }
+        return array_values($items);
     }
 
     public static function edit(array $data, array $input): array
@@ -89,7 +133,7 @@ final class ReceiptDocument
             }
             $source = !empty($data['fiscalItems']) ? $data['items'][$i] : ($sources[$row['origin']??-1]??[]);
             if ($source) $item['sourceUnit'] = $source['sourceUnit']??$source['unit']??'';
-            $item += array_intersect_key($source,['origin'=>1,'ai'=>1,'page'=>1,'overlap'=>1]);
+            $item += array_intersect_key($source,['origin'=>1,'ai'=>1,'page'=>1,'pages'=>1,'sourceLines'=>1,'overlap'=>1]);
             $out['items'][] = $item;
         }
         self::check($out);

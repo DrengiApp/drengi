@@ -3,7 +3,7 @@ import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} 
 import {accounts,api,changes,Failure,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,zone,
   type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
 import {instants,localDate} from './dateTime'
-import {description,missing,numberPattern,numberText,price,receiptIssue,showQuantity} from './receipt'
+import {description,itemSource,missing,numberPattern,numberText,price,receiptIssue,showQuantity} from './receipt'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
@@ -44,7 +44,7 @@ const currency=computed({
   }
 })
 const items=computed(()=>(data.value?.items||[]).map((item,i)=>({
-  item,i,missing:missing(item),ai:!item.checked&&(item.ai||item.origin!==undefined)
+  item,i,source:itemSource(item),missing:missing(item),ai:!item.checked&&(item.ai||item.origin!==undefined)
 })))
 const pending=computed(()=>items.value.filter(r=>r.missing||r.ai))
 const visible=computed(()=>only.value?pending.value:items.value)
@@ -324,7 +324,8 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
                 <small v-if="r.item.name&&description(r.item)!==r.item.name" dir="auto">{{r.item.name}}</small>
                 <small v-if="!row.completed&&r.missing" class="negative">{{r.missing}}</small>
                 <small v-else>{{path(r.item.ref)}}</small>
-                <small v-if="!row.completed&&r.ai" class="inline ai"><Icon name="sparkle" :size="14"/>{{r.item.ai?'Предложил ИИ':'Распознал ИИ'}}{{r.item.page?' · Стр. '+r.item.page:''}}</small>
+                <small v-if="r.item.sourceLines&&!r.source.list">{{r.source.label}}</small>
+                <small v-if="!row.completed&&r.ai" class="inline ai"><Icon name="sparkle" :size="14"/>{{r.item.ai?'Предложил ИИ':'Распознал ИИ'}}{{r.item.page?' · '+r.source.label:''}}</small>
                 <small v-if="r.ai&&r.item.overlap&&!row.completed" class="negative">Возможный повтор на стыке</small>
                 <small v-if="r.item.skip">Не запоминать</small>
               </span>
@@ -337,6 +338,9 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
               </span>
               <Icon v-if="!row.completed" name="next" :size="16" class="muted"/>
             </button>
+            <details v-if="r.source.list" class="source micro">
+              <summary>{{r.source.label}}</summary>{{r.source.list}}
+            </details>
           </li>
         </ol>
         <p v-else-if="only" class="muted micro">Нет спорных позиций. Подтверждение сохранит весь чек.</p>

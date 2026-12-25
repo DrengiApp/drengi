@@ -62,21 +62,27 @@ final class ReceiptME extends ReceiptFormat
             && (string)($response['issuerTaxNumber']??'')===$q['tin'],'Сервис вернул другой чек. Проверь QR-код.');
         $currency = strtoupper($response['currency']['code']??'') ?: 'EUR';
         $total = ReceiptAmounts::decimal($response['totalPriceToPay']??$response['totalPrice']??null);
-        $payments = $items = [];
+        $payments = $items = $codes = [];
         foreach ($response['paymentMethod']??[] as $payment) {
             $method = strtoupper($payment['typeCode']??'');
             $payments[] = ['method'=>$method==='BANKNOTE' ? 'CASH' : $method,
                 'amount'=>isset($payment['amount']) ? ReceiptAmounts::decimal($payment['amount']) : ''];
         }
         foreach ($response['items']??[] as $row) {
+            $codes[] = [$row['code']??null,$row['itemCode']??null,$row['barcode']??null];
             $items[] = [
-                'name'=>trim($row['name']??''),'unit'=>trim($row['unit']??''),
+                'name'=>trim($row['name']??''),'unit'=>trim($row['unit']??$row['unitName']??''),
                 'quantity'=>isset($row['quantity']) ? ReceiptAmounts::decimal($row['quantity']) : '',
                 // priceAfterVat is the line total including any rebate. Do not apply it twice.
                 'amount'=>ReceiptAmounts::decimal($row['priceAfterVat']??$row['price']??null),
             ];
         }
-        if (!$original && $currency==='EUR' && $items && $total!=='0') self::roundVat($response,$total,$items);
+        if (!$original && $items) {
+            // Validate the printed rows and reconcile tax before the row numbers change.
+            ReceiptDocument::check(['zone'=>'UTC','items'=>$items]);
+            if ($currency==='EUR' && $total!=='0') self::roundVat($response,$total,$items);
+            $items = ReceiptDocument::consolidate($items,$codes);
+        }
         return compact('currency','total','payments','items')+[
             'seller'=>trim($response['seller']['name']??''),'issuer'=>$qr['issuer'],'instant'=>$qr['instant'],
         ];
