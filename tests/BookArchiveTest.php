@@ -473,6 +473,7 @@ final class BookArchiveTest extends TestCase
         self::assertFalse($this->db->fetchOne('SELECT 1 FROM book_copies'));
         $meta = json_decode($files['manifest.json'],true,flags:JSON_THROW_ON_ERROR);
         self::assertSame('drengi-book/3',$meta['format']);
+        self::assertNull($meta['settings']['default_timezone']);
         self::assertArrayNotHasKey('timezone',$meta['settings']);
         self::assertStringNotContainsString('"timezone"',$files['users.jsonl']);
         self::assertArrayNotHasKey('origin',$meta);

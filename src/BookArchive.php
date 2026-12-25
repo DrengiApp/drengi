@@ -386,7 +386,7 @@ final readonly class BookArchive
             $after = $this->counts($legacy ? $current['name'] : ($settings['name']??'Импортированный бюджет'));
             if ($controls) $warnings[] = "Сверены контрольные остатки · $controls.";
             if (!$native) {
-                $settings = ['name'=>$after['name'],'imported_through'=>$this->db->fetchOne(
+                $settings = ['name'=>$after['name'],'default_timezone'=>null,'imported_through'=>$this->db->fetchOne(
                     "SELECT max(wall)::date FROM entries WHERE kind<>'opening'"),
                     'movements'=>$after['entries'],'controls'=>$controls,'fee_category'=>null];
                 if ($convert) return $this->pack($settings,true);

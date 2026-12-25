@@ -415,7 +415,7 @@ class BookData
             $db->executeStatement("INSERT INTO public.$table(book,$cols)
                 SELECT current_setting('drengi.book'),$cols FROM pg_temp.$table$order");
         }
-        if (array_key_exists('default_timezone',$settings)) {
+        if ($native && array_key_exists('default_timezone',$settings)) {
             $db->executeStatement('UPDATE public.books SET default_timezone=?',[$settings['default_timezone']]);
         }
         $db->executeStatement("UPDATE public.books SET imported_through=?,movements=?,controls=?,fee_category=?,
