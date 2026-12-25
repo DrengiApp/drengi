@@ -23,7 +23,7 @@ const options=computed(()=>open.value?zoneOptions.value.map(o=>{
   const name=o.id==='device'?o.name:o.name.split('/').at(-1)!
   return {...o,name,hint:zoneHint(now.value,zone)}
 }):zoneOptions.value)
-async function choose(id:string){
+async function choose(id:string|undefined){
   const timezone=id||null
   if(timezone===state.value!.viewer.timezone||busy.value)return
   busy.value=true;error.value=''
@@ -38,7 +38,7 @@ async function choose(id:string){
   <div class="field">
     <span>Часовой пояс</span>
     <Picker v-model:open="open" :model-value="state!.viewer.timezone??''" :options="options" :empty="defaultZoneLabel('по устройству')"
-      label="Часовой пояс" glyph="time" :disabled="busy" @pick="choose"/>
+      label="Часовой пояс" glyph="time" :disabled="busy" @update:model-value="choose"/>
     <small v-if="myZone==='device'&&!deviceZone" class="warn">Пояс устройства недоступен. Используется UTC.</small>
   </div>
   <Notice :error="error"/>
