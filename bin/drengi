@@ -148,7 +148,7 @@ case "${1:-}" in
     reset_password "$2" ;;
   rates)
     shift
-    compose run -T --rm --no-deps rates php bin/console rates "$@" ;;
+    compose run -T --rm --no-deps rates php -d extension=pcntl bin/console rates "$@" ;;
   backup) backup ;;
   test) source bin/test ;;
   *) echo 'bin/drengi version | bundle
