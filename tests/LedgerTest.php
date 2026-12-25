@@ -583,10 +583,12 @@ final class LedgerTest extends TestCase
         $summer=$this->read->journal($q+['recordedOffset'=>'+02:00']);
         self::assertSame('summer',$summer['ops'][0][0]['op']);
         self::assertSame(1,$summer['total']);
-        self::assertSame(['Europe/Podgorica','unnamed'],array_column($summer['timeCounts']['recordedZone'],'value'));
+        self::assertSame(['Europe/Podgorica','unnamed','archive'],array_column($summer['timeCounts']['recordedZone'],'value'));
         $all=['recordedZone'=>'unnamed,Europe/Podgorica','recordedOffset'=>'+02:00,+01:00']+$q;
         self::assertSame(3,count(iterator_to_array($viewer->batchLines($all,null,''))));
         $archive=$viewer->journal(['recordedZone'=>'unnamed']+$q)['ops'][0][0];
+        self::assertSame($archive,$viewer->journal(['recordedZone'=>'archive']+$q)['ops'][0][0]);
+        self::assertSame(2,$viewer->journal(['recordedZone'=>'archive,Europe/Podgorica','recordedOffset'=>'+02:00']+$q)['total']);
         self::assertSame(['wall'=>'2017-07-15T00:00:16','recordedZone'=>null,'recordedOffset'=>'+02:00',
             'calculatedOffset'=>true],Drengi\TimeFilter::details($archive));
         $cut=['timeBasis'=>'instant','fromAt'=>'2017-07-14T22:00:15Z','beforeAt'=>'2017-07-15T00:00:16+02:00'];

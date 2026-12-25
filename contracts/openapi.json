@@ -1068,7 +1068,7 @@
           {"name":"timeBasis","in":"query","description":"Точный интервал вместо from и to. wall — по часам записи, instant — по моменту.","schema":{"type":"string","enum":["wall","instant"]}},
           {"name":"fromAt","in":"query","description":"Включительно. ГГГГ-ММ-ДДTчч:мм:сс, для instant добавь Z или смещение.","schema":{"type":"string"}},
           {"name":"beforeAt","in":"query","description":"Исключительно. Тот же формат, что у fromAt.","schema":{"type":"string"}},
-          {"name":"recordedZone","in":"query","description":"Имена IANA через запятую. unnamed для записей без имени пояса.","schema":{"type":"string"}},
+          {"name":"recordedZone","in":"query","description":"Имена IANA через запятую, archive для архивной метки, unnamed для всех записей без имени пояса.","schema":{"type":"string"}},
           {"name":"recordedOffset","in":"query","description":"Смещения от UTC на момент операции через запятую, например +01:00,+02:00.","schema":{"type":"string"}},
           {"$ref":"#/components/parameters/timeDetails"},
           {"$ref":"#/components/parameters/timezone"},

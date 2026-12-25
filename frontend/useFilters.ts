@@ -14,7 +14,7 @@ export function filterScope(f:Filters) {
     f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
   return [period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
     path(f.account),path(f.ref)+(f.exactRef?' (без вложенных)':''),f.tag&&'#'+path(f.tag),label(f.author),
-    f.recordedZone?.replace('unnamed','Без названия пояса'),f.recordedOffset?.split(',').map(o=>'UTC'+o).join(', '),
+    f.recordedZone?.replace('unnamed','Без названия пояса').replace('archive','Из архива'),f.recordedOffset?.split(',').map(o=>'UTC'+o).join(', '),
     f.exceptions&&exceptionLabels[f.exceptions],f.text?.trim()&&'«'+f.text.trim()+'»',f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
 }
 

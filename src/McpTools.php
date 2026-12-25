@@ -21,7 +21,7 @@ final class McpTools
         'timeBasis'=>['type'=>'string','enum'=>['instant','wall'],'description'=>'Use fromAt and beforeAt instead of from/to. Wall = recorded clock.'],
         'fromAt'=>['type'=>'string','description'=>'Inclusive YYYY-MM-DDTHH:mm:ss. Append Z or offset only for instant.'],
         'beforeAt'=>['type'=>'string','description'=>'Exclusive, same format as fromAt.'],
-        'recordedZone'=>['type'=>'string','description'=>'Comma-separated IANA names or unnamed for records without a named zone.'],
+        'recordedZone'=>['type'=>'string','description'=>'Comma-separated IANA names, archive for the archive marker or unnamed for all records without a named zone.'],
         'recordedOffset'=>['type'=>'string','description'=>'Comma-separated UTC offsets at transaction time, e.g. +01:00,+02:00.'],
     ];
     private const DETAILS = ['timeDetails'=>['type'=>'boolean','description'=>'Include wall, recordedZone, recordedOffset and calculatedOffset.']];

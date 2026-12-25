@@ -75,13 +75,17 @@ final class TimeFilter
             $values=explode(',',$q[$field]);
             Problem::check(count($values)<=100,'Выбери до 100 значений одного фильтра.');
             $keys=[];
+            $archive=false;
             foreach ($values as $i=>$value) {
                 if ($field==='recordedOffset') $value=self::seconds($value);
+                elseif ($value==='archive') { $archive=true; continue; }
                 elseif ($value!=='unnamed') Clock::zone($value);
                 $keys[]=':'.$field.$i;
                 $params[$field.$i]=$value;
             }
-            $parts[]=$expr.' IN ('.implode(',',$keys).')';
+            $any=$archive?["zone='archive'"]:[];
+            if ($keys) $any[]=$expr.' IN ('.implode(',',$keys).')';
+            $parts[]='('.implode(' OR ',$any).')';
         }
     }
 }

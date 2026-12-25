@@ -268,7 +268,8 @@ final readonly class Reports
             $other=$q;
             unset($other[$field]);
             [$where,$params]=$this->filter($other);
-            $rows=$this->db->fetchAllAssociative("SELECT $expr AS value,count(DISTINCT op) AS n
+            $archive=$field==='recordedZone'?",count(DISTINCT op) FILTER (WHERE zone='archive') AS archived":'';
+            $rows=$this->db->fetchAllAssociative("SELECT $expr AS value,count(DISTINCT op) AS n $archive
                 FROM entries WHERE $where GROUP BY 1 ORDER BY 1",$params);
             foreach ($rows as $row) {
                 $value=$row['value'];
@@ -277,6 +278,7 @@ final readonly class Reports
                     $value=TimeFilter::offset((int)$value);
                 }
                 $counts[$field][]=['value'=>$value,'count'=>(int)$row['n']];
+                if (!empty($row['archived'])) $counts[$field][]=['value'=>'archive','count'=>(int)$row['archived']];
             }
         }
         return $counts;

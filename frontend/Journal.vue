@@ -35,7 +35,9 @@ const precise=computed(()=>!p.daily&&prefs.fineTime)
 const timeFields=['recordedZone','recordedOffset'] as const
 type TimeField=typeof timeFields[number]
 function caption(field:TimeField,value:string){
-  return field==='recordedOffset'?'UTC'+value:value==='unnamed'?'Без названия пояса':zoneName(value)
+  if(field==='recordedOffset')return 'UTC'+value
+  if(value==='archive')return 'Из архива'
+  return value==='unnamed'?'Без названия пояса':zoneName(value)
 }
 function selectTime(field:TimeField,values:string[]){
   if(values.length)filter.value[field]=values.join(',')
