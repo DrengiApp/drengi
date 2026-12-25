@@ -50,6 +50,35 @@ final class ReceiptTest extends TestCase
         ReceiptAmounts::note($template,'');
     }
 
+    public function testCategoryPathsAndPackSizesAreIndependentOfPurchaseQuantity(): void
+    {
+        $items = [
+            ['name'=>'TEA 100g','unit'=>'KOM','quantity'=>'1'],
+            ['name'=>'Juice 1.5L','unit'=>'шт','quantity'=>'2'],
+            ['name'=>'Apples','unit'=>'kg','quantity'=>'1'],
+            ['name'=>'Rice 5KG','unit'=>'KOM','quantity'=>'1'],
+            ['name'=>'Bag','unit'=>'KOM','quantity'=>'2'],
+        ];
+        $data = compact('items');
+        $context = ['categories'=>['123'=>'Еда / Напитки','fruits'=>'Еда / Фрукты','one'=>'Другое','two'=>'Другое'],
+            'unknown'=>array_map(fn($i)=>['row'=>$i],array_keys($items)),'hints'=>[]];
+        $answer = ['suggestions'=>[
+            ['row'=>0,'category'=>'Еда / Напитки','title'=>'Чай'],
+            ['row'=>1,'category'=>'Еда / Напитки','title'=>'Сок 1,5 л'],
+            ['row'=>2,'category'=>'Еда / Фрукты','title'=>'Яблоки'],
+            ['row'=>3,'category'=>'Другое','title'=>'Рис 1 кг'],
+            ['row'=>4,'category'=>'Несуществующая категория','title'=>'Пакет, ___ кг'],
+        ]];
+        $client = new Drengi\AiClient(Drengi\AiClient::DEFAULTS+['token'=>'test'],static fn()=>[
+            'choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode($answer)]]],
+        ]);
+        Drengi\ReceiptAi::suggest($client,$context,$data);
+        self::assertSame(['123','123','fruits'],array_column($data['items'],'ref'));
+        self::assertSame(['Чай 100 г(, ___ шт)','Сок 1,5 л(, ___ шт)','Яблоки, ___ кг','Rice 5KG(, ___ шт)'],
+            array_column($data['items'],'template'));
+        self::assertSame($items[4],$data['items'][4]);
+    }
+
     public function testNetAndVatMustIndependentlyExplainTheFinalCent(): void
     {
         $qr = ReceiptME::read(str_replace('72.00','5.00',self::LINK));

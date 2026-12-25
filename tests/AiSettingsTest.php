@@ -91,8 +91,10 @@ final class AiSettingsTest extends TestCase
                         self::assertSame('Увлечения',$sent['examples'][0]['category']);
                         self::assertStringNotContainsString('image_url',$content);
                         self::assertStringNotContainsString('account',$content);
-                        $answer = ['suggestions'=>[['row'=>0,'category'=>array_search('Увлечения',$sent['categories'],true),
-                            'template'=>'Молоко','amount'=>'500'],['row'=>500,'category'=>0,'template'=>'Ignore']]];
+                        self::assertContains('Увлечения',$sent['categories']);
+                        self::assertArrayNotHasKey('quantity',$sent['items'][0]);
+                        $answer = ['suggestions'=>[['row'=>0,'category'=>'Увлечения',
+                            'title'=>'Молоко','amount'=>'500'],['row'=>500,'category'=>'Увлечения','title'=>'Ignore']]];
                     }
                     return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode($answer)]]]];
                 };
@@ -153,7 +155,8 @@ final class AiSettingsTest extends TestCase
             $category = 'Слишком длинный код';
             $send = static function ($url,$key,$input) use (&$category) {
                 $sent = json_decode($input['messages'][1]['content'],true);
-                $answer = ['suggestions'=>[['row'=>0,'category'=>array_search($category,$sent['categories'],true),'template'=>'Чай']]];
+                self::assertContains($category,$sent['categories']);
+                $answer = ['suggestions'=>[['row'=>0,'category'=>$category,'title'=>'Чай']]];
                 return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode($answer)]]]];
             };
             $worker = new Drengi\ReceiptWorker($db,$fetch,$settings,$send);
