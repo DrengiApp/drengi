@@ -88,7 +88,9 @@ final class AiSettingsTest extends TestCase
                     } else {
                         self::assertSame('receipt_suggestions',$name);
                         $sent = json_decode($content,true);
-                        self::assertSame('Увлечения',$sent['examples'][0]['category']);
+                        self::assertArrayNotHasKey('examples',$sent);
+                        self::assertSame('Увлечения',$sent['items'][0]['examples'][0]['category']);
+                        if (isset($sent['items'][1])) self::assertArrayNotHasKey('examples',$sent['items'][1]);
                         self::assertStringNotContainsString('image_url',$content);
                         self::assertStringNotContainsString('account',$content);
                         self::assertContains('Увлечения',$sent['categories']);
@@ -134,6 +136,29 @@ final class AiSettingsTest extends TestCase
                     self::assertStringContainsString('не совпадает',$retry['receipt']['issue']);
                 }
             }
+        },true,'me');
+    }
+
+    public function testReceiptExamplesMatchTheProductRatherThanItsPackSizeOrAnotherRow(): void
+    {
+        Database::inBook($this->db,'personal',function (Connection $db) {
+            $db->executeStatement("INSERT INTO receipt_rules(id,shop,name,unit,template,ref) VALUES
+                (repeat('a',64),'demo','Glue 500G','шт','Клей','home'),
+                (repeat('b',64),'demo','Onion 200 g','шт','Лук','food'),
+                (repeat('c',64),'demo','STEAM iron','шт','Утюг','home'),
+                (repeat('d',64),'demo','ЧАЙ чёрный','шт','Чай','hobby'),
+                (repeat('e',64),'demo','KIFLA','шт','Булочка','food'),
+                (repeat('f',64),'demo','Kifla, mak','шт','Булочка с маком','cafe')");
+            $context = Drengi\ReceiptAi::context($db,['items'=>[
+                ['name'=>'KIFLA MAK 500g'],['name'=>'Tea','ref'=>'0'],['name'=>'JOGURT 200 G'],
+                ['name'=>'Tea'],['name'=>'Чай 100г'],['name'=>'GLUE','skip'=>true],
+            ]]);
+            self::assertSame([0,2,3,4],array_column($context['unknown'],'row'));
+            [$roll,$yogurt,$tea,$other] = $context['unknown'];
+            self::assertSame(['Kifla, mak','KIFLA'],array_column($roll['examples'],'name'));
+            self::assertArrayNotHasKey('examples',$yogurt);
+            self::assertArrayNotHasKey('examples',$tea);
+            self::assertSame(['Увлечения'],array_column($other['examples'],'category'));
         },true,'me');
     }
 

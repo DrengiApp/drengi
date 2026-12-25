@@ -87,11 +87,11 @@ final class ReceiptTest extends TestCase
         ];
         $data = compact('items');
         $context = ['categories'=>['123'=>'Еда / Напитки','fruits'=>'Еда / Фрукты','one'=>'Другое','two'=>'Другое'],
-            'unknown'=>array_map(fn($i)=>['row'=>$i],array_keys($items)),'hints'=>[]];
+            'unknown'=>array_map(fn($i)=>['row'=>$i],array_keys($items))];
         $answer = ['suggestions'=>[
+            ['row'=>2,'category'=>'Еда / Фрукты','title'=>'Яблоки'],
             ['row'=>0,'category'=>'Еда / Напитки','title'=>'Чай'],
             ['row'=>1,'category'=>'Еда / Напитки','title'=>'Сок 1,5 л'],
-            ['row'=>2,'category'=>'Еда / Фрукты','title'=>'Яблоки'],
             ['row'=>3,'category'=>'Другое','title'=>'Рис 1 кг'],
             ['row'=>4,'category'=>'Несуществующая категория','title'=>'Пакет, ___ кг'],
         ]];
