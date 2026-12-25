@@ -105,7 +105,8 @@ final readonly class Budgets
     public function people(bool $admin, bool $canReset): array
     {
         $reset = $canReset ? ',EXISTS(SELECT FROM resettable_otp WHERE member=book_people.id) AS "canResetOtp"' : '';
-        $people = $this->db->fetchAllAssociative("SELECT *$reset FROM book_people
+        $zone = $admin ? ',(SELECT timezone FROM service_timezones WHERE member=book_people.id) AS timezone' : '';
+        $people = $this->db->fetchAllAssociative("SELECT *$reset$zone FROM book_people
             ORDER BY admin DESC,active DESC,linked DESC,lower(name),id");
         $invitations = $admin ? $this->db->fetchAllAssociative("SELECT i.id,i.target,coalesce(p.name,i.suggested_name) AS name,
             extract(epoch FROM i.expires)::bigint AS expires, r.id IS NOT NULL AND p.linked IS NOT TRUE AS \"canRegister\"
@@ -179,7 +180,18 @@ final readonly class Budgets
             'Сервисный аккаунт с таким именем уже есть. Выбери его в списке.',409);
         $id = 'u'.bin2hex(random_bytes(12));
         $this->db->fetchOne('SELECT create_service_account(?,?)',[$name,$id]);
+        if (isset($p['timezone'])) $this->serviceTimezone($id,$p['timezone'],null);
         return compact('id');
+    }
+
+    private function serviceTimezone(string $id, mixed $next, mixed $previous): void
+    {
+        Problem::check(($next===null || is_string($next)) && ($previous===null || is_string($previous)),
+            'Проверь часовой пояс сервисного аккаунта.');
+        if ($next!==null) Clock::zone($next);
+        Problem::check($this->db->executeStatement('UPDATE service_timezones SET timezone=?
+            WHERE member=? AND timezone IS NOT DISTINCT FROM CAST(? AS text)',[$next,$id,$previous])===1,
+            'Часовой пояс или доступ уже изменился. Открой профиль заново.',409);
     }
 
     public static function invitationHours(array $p): int
@@ -296,10 +308,16 @@ final readonly class Budgets
         $name = self::name($p['name']??'');
         $icon = $p['icon']??null;
         Icons::check($this->db,$icon);
-        $before = $this->db->fetchAssociative('SELECT name,icon,active FROM book_people WHERE id=?',[$target]);
+        $before = $this->db->fetchAssociative('SELECT name,icon,active,service FROM book_people WHERE id=?',[$target]);
         Problem::check($before && ($p['previous']['name']??null)===$before['name']
             && ($p['previous']['icon']??null)===$before['icon'] && ($p['previous']['active']??null)===$before['active'],
             'Профиль уже изменился. Открой его заново.',409);
+        if (array_key_exists('timezone',$p)) {
+            Problem::check($viewer['admin'] && $before['active'] && $before['service'],
+                'Менять здесь можно только пояс активного сервисного аккаунта.',403);
+            Problem::check(array_key_exists('timezone',$p['previous']),'Передай прежний часовой пояс.');
+            $this->serviceTimezone($target,$p['timezone'],$p['previous']['timezone']);
+        }
         $this->db->executeStatement("UPDATE objects SET name=?,icon=? WHERE id=? AND kind='author'",[$name,$icon,$target]);
         return compact('name','icon');
     }

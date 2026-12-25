@@ -83,7 +83,7 @@ export type AiConfig = AiUsage&{version:string|null;own:boolean;base:string;mode
 export const telegramLogin=ref(false)
 export const registration=ref<Registration>('invite')
 type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;headerColor:string;ids:string[]}[];setup?:boolean;zones?:string[]}
-export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;assigned_to:string|null;canResetOtp?:boolean}
+export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;timezone?:string|null;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   redirect?:string;expires?:number|null;canExtend?:boolean
   scope:'identity'|'catalog'|'balances'|'ledger'

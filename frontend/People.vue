@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
-import {api,bootstrap,changes,icon,notice,state,toast,type Go,type Invitation as Pending,type Person} from './model'
+import {api,bootstrap,changes,icon,notice,state,timezones,toast,type Go,type Invitation as Pending,type Person} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Icon from './Icon.vue'
@@ -21,12 +21,13 @@ function total(person:Person){
   if(totals)return Object.hasOwn(totals,person.id)?totals[person.id]:0
 }
 const selected=ref<Person>(), inviting=ref(false), target=ref<Person>(), canInviteUser=ref(false)
-const creatingService=ref(false), serviceName=ref(''), resetting=ref(false)
+const creatingService=ref(false), serviceName=ref(''), serviceZone=ref(''), resetting=ref(false)
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
 const listError=ref(''), loading=ref(true)
 const mine=computed(()=>selected.value?.id===viewer.value.member)
 const editable=computed(()=>viewer.value.admin||mine.value)
-const dirty=computed(()=>!!selected.value && (name.value!==selected.value.name||avatar.value!==(selected.value.icon||'')))
+const zoneChanged=computed(()=>selected.value?.service&&serviceZone.value!==(selected.value.timezone||''))
+const dirty=computed(()=>!!selected.value && (name.value!==selected.value.name||avatar.value!==(selected.value.icon||'')||zoneChanged.value))
 const onlyAdmin=computed(()=>selected.value?.admin&&people.value.filter(o=>o.admin).length===1)
 const invitation=computed(()=>pending.value.find(i=>i.target===selected.value?.id))
 const assignedName=(person:Person)=>people.value.find(o=>o.id===person.assigned_to)?.name
@@ -50,6 +51,7 @@ const action=computed(()=>confirm.value==='admin'?'Сделать админис
   mine.value?'Покинуть бюджет':'Закрыть доступ к бюджету')
 function edit(person:Person){
   selected.value=person;name.value=person.name;avatar.value=person.icon||''
+  serviceZone.value=person.timezone||''
   confirm.value=undefined;assignment.value=undefined;error.value='';resetting.value=false
 }
 function close(){
@@ -76,7 +78,7 @@ async function createService(){
   if(busy.value)return
   busy.value=true;error.value=''
   try{
-    const {id}=await api('createServiceAccount',{name:serviceName.value})
+    const {id}=await api('createServiceAccount',{name:serviceName.value,timezone:serviceZone.value||null})
     await refresh()
     creatingService.value=false
     const person=people.value.find(o=>o.id===id)
@@ -110,7 +112,8 @@ async function apply(){
       if(mine.value&&confirm.value==='leave'){location.replace('/');return}
     }else{
       await api('profile',{target:person.id,name:name.value,icon:avatar.value||null,
-        previous:{name:person.name,icon:person.icon,active:person.active}})
+        ...(zoneChanged.value?{timezone:serviceZone.value||null}:{}),
+        previous:{name:person.name,icon:person.icon,active:person.active,timezone:person.timezone}})
     }
     await bootstrap();changes.value++
     if(!p.self)await refresh()
@@ -132,7 +135,7 @@ function entries(person:Person){
     </div>
     <template v-if="viewer.admin&&!self">
       <button class="primary" @click="invite()"><Icon name="add"/>Пригласить участника</button>
-      <button class="soft" @click="serviceName='';error='';creatingService=true"><Icon name="key"/>Создать сервисный аккаунт</button>
+      <button class="soft" @click="serviceName='';serviceZone='';error='';creatingService=true"><Icon name="key"/>Создать сервисный аккаунт</button>
     </template>
     <small v-if="notice" role="status" class="mint">{{notice}}</small>
     <Notice :error="listError||countError"/>
@@ -170,6 +173,9 @@ function entries(person:Person){
       <label class="field">Имя сервисного аккаунта
         <input v-model.trim="serviceName" name="service" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Бот для чеков" :disabled="busy">
       </label>
+      <div class="field">Часовой пояс
+        <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" empty="По умолчанию (UTC)" glyph="time" :disabled="busy"/>
+      </div>
       <small>Аккаунт для бота или скрипта в бюджете «{{state?.book.name}}». Входа по паролю нет. API-ключи можно создать в карточке аккаунта.</small>
       <Notice :error="error"/>
       <button type="submit" class="primary" :disabled="busy">Создать аккаунт</button>
@@ -209,6 +215,10 @@ function entries(person:Person){
             <label for="profile-name">Имя в этом бюджете</label>
             <input id="profile-name" name="profile" v-model="name" maxlength="80" required :autocomplete="mine?'nickname':'off'">
           </form>
+        </div>
+        <div v-if="selected.service&&selected.active&&viewer.admin" class="field">Часовой пояс
+          <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" empty="По умолчанию (UTC)" glyph="time" :disabled="busy"/>
+          <small>Действует для всех ключей этого аккаунта в API и MCP. Время прежних операций сохранится.</small>
         </div>
         <small>Изменения видны только в этом бюджете. Подписи в истории правок сохраняются.</small>
         <button type="submit" form="profile-form" class="primary" :disabled="busy||!dirty">Сохранить профиль</button>
