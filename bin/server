@@ -52,6 +52,7 @@ if [[ ! -f $config ]]; then
   fi
   echo "2/3 · Ключи и база $ledger"
   keys
+  compose up -d --no-build --wait db
   migrate
   ticket=$(admin php bin/console server init)
   mv "$config.pending" "$config"
@@ -99,8 +100,10 @@ case "$action" in
     echo "HTTPS и API доступны на $DRENGI_ORIGIN" ;;
   backup) backup ;;
   update)
-    echo '2/3 · Остановка записи и резервная копия'
-    compose --profile prices stop app rates telegram receipts
+    echo '2/3 · Завершение фоновых заданий, остановка записи и резервная копия'
+    # Keep HTTP available while workers finish. The final dump requires all writers to be stopped.
+    compose --profile prices stop rates telegram receipts
+    compose stop app
     backup
     echo '3/3 · Миграции и запуск'
     migrate

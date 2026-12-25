@@ -73,26 +73,22 @@ keys() {
     -e DRENGI_HOME=/private -e DRENGI_PORT -e DRENGI_ORIGIN "$DRENGI_IMAGE" php /keys.php
 }
 migrate() {
-  compose up -d --no-build --wait db
   admin php bin/console migrations:migrate --no-interaction --allow-no-migration
 }
 prepare() {
   compose build app
   keys
+  compose up -d --no-build --wait db
   migrate
 }
 start() {
-  compose up -d --no-build --wait app receipts
-  if [[ $DRENGI_DATABASE == drengi && ${DRENGI_TELEGRAM:-on} != off ]]; then
-    compose up -d --no-build --wait telegram
-  elif [[ $DRENGI_DATABASE == drengi ]]; then
-    compose stop telegram
+  local services=(app receipts) disabled=()
+  if [[ $DRENGI_DATABASE == drengi ]]; then
+    if [[ ${DRENGI_TELEGRAM:-on} == off ]]; then disabled+=(telegram); else services+=(telegram); fi
+    if [[ ${DRENGI_RATES:-on} == off ]]; then disabled+=(rates); else services+=(rates); fi
+    if ((${#disabled[@]})); then compose --profile prices stop "${disabled[@]}"; fi
   fi
-  if [[ $DRENGI_DATABASE == drengi && ${DRENGI_RATES:-on} != off ]]; then
-    compose up -d --no-build --wait rates
-  elif [[ $DRENGI_DATABASE == drengi ]]; then
-    compose --profile prices stop rates
-  fi
+  compose --profile prices up -d --no-build --wait "${services[@]}"
   if [[ -n $DRENGI_ORIGIN ]]; then
     echo "$DRENGI_ORIGIN/  ·  127.0.0.1:$DRENGI_PORT"
   else
