@@ -16,7 +16,17 @@ export function price(value:string,currency:string){
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g,' ')+(tail?','+tail:'')+suffix
 }
 export function description(item:ReceiptItem){
-  return (item.template?.trim()||item.name||'').replaceAll('___',numberText(item.quantity)||'___')
+  const template=item.template?.trim()||item.name||''
+  const value=numberText(item.quantity)
+  if(!value||!template.includes('___'))return template
+  return template.replace(/\(([^()]*___[^()]*)\)/g,value==='1'?'':'$1').replaceAll('___',value).trim()
+}
+export function byPiece(unit?:string){
+  return /^(?:шт|уп|упак|kom|komad|pcs?)\.?$/iu.test(unit?.trim()||'')
+}
+export function showQuantity(item:ReceiptItem){
+  if(!item.quantity||item.template?.includes('___'))return false
+  return numberText(item.quantity)!=='1'||!!item.unit&&!byPiece(item.unit)
 }
 export function missing(item:ReceiptItem){
   if(!item.amount)return 'Укажи сумму'

@@ -3,7 +3,7 @@ import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} 
 import {accounts,api,changes,Failure,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,zone,
   type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
 import {instants,localDate} from './dateTime'
-import {description,missing,numberPattern,numberText,price} from './receipt'
+import {description,missing,numberPattern,numberText,price,showQuantity} from './receipt'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
@@ -325,7 +325,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
               <span class="field price">
                 <strong v-if="numberText(r.item.amount)==='0'">Подарок</strong>
                 <strong v-else-if="r.item.amount">{{price(r.item.amount,data.currency)}}</strong>
-                <small v-if="r.item.quantity&&!r.item.template?.includes('___')">{{r.item.unit?'':'× '}}{{numberText(r.item.quantity)}} {{r.item.unit}}</small>
+                <small v-if="showQuantity(r.item)">{{r.item.unit?'':'× '}}{{numberText(r.item.quantity)}} {{r.item.unit}}</small>
                 <Money v-if="(foreign||Number(data.discount?.replace(',','.'))>0)&&
                     (r.item.minor||preview?.amounts[r.i])" :asset="data.asset" :n="r.item.minor||preview!.amounts[r.i]"/>
               </span>

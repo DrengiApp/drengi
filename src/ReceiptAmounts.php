@@ -29,7 +29,9 @@ final class ReceiptAmounts
     {
         if (!str_contains($template,'___')) return $template;
         Problem::check($quantity!=='','Укажи количество для подстановки в примечание.');
-        return str_replace('___',str_replace('.',',',self::decimal($quantity)),$template);
+        $value = self::decimal($quantity);
+        $text = preg_replace('/\(([^()]*___[^()]*)\)/',$value==='1' ? '' : '$1',$template);
+        return trim(str_replace('___',str_replace('.',',',$value),$text));
     }
 
     /** Amounts include item discounts. The receipt discount is an absolute amount in the original currency.

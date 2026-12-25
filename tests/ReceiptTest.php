@@ -38,6 +38,18 @@ final class ReceiptTest extends TestCase
         ReceiptME::document($qr,['issuerTaxNumber'=>'11111111']+$response);
     }
 
+    public function testOptionalQuantityOmitsOnlyItsOwnGroupForOne(): void
+    {
+        $template = 'Чай (зелёный) 100 г(, ___ шт)';
+        self::assertSame('Чай (зелёный) 100 г',ReceiptAmounts::note($template,'01,000'));
+        self::assertSame('Чай (зелёный) 100 г, 2 шт',ReceiptAmounts::note($template,'2'));
+        self::assertSame('Яблоки, 1 кг',ReceiptAmounts::note('Яблоки, ___ кг','1.0'));
+        self::assertSame('Яблоки, 1,7 кг',ReceiptAmounts::note('Яблоки(, ___ кг)','1.70'));
+        self::assertSame('Набор 1',ReceiptAmounts::note('Набор ___( × ___)( по ___ шт)','1'));
+        $this->expectException(Problem::class);
+        ReceiptAmounts::note($template,'');
+    }
+
     public function testNetAndVatMustIndependentlyExplainTheFinalCent(): void
     {
         $qr = ReceiptME::read(str_replace('72.00','5.00',self::LINK));

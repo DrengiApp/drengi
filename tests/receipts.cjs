@@ -60,7 +60,20 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
       assert.equal(await note.inputValue(),'Бананы, ___ кг')
       await pg.getByText('Бананы, 1,7 кг',{exact:true}).waitFor()
     }
-    if(index===2)await field('Не запоминать в этот раз').check()
+    if(index===2){
+      await field('Не запоминать в этот раз').check()
+      await field('Количество').fill('1,000')
+      await field('Ед. изм.').fill('шт')
+      const note=field('Примечание')
+      await note.fill('Хлеб')
+      await click('Количество')
+      assert.equal(await note.inputValue(),'Хлеб(, ___ шт)')
+      const preview=dialog('Позиция 2').locator('strong.mint')
+      assert.equal(await preview.innerText(),'Хлеб')
+      await field('Количество').fill('2')
+      assert.equal(await preview.innerText(),'Хлеб, 2 шт')
+      await field('Количество').fill('1')
+    }
     await button(dialog('Позиция '+index),'Добавить позицию').click()
   }
   await review.locator('.position').first().getByText(/9,50/).waitFor()
@@ -93,6 +106,7 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
   const done=await (await confirmed).json()
   assert.equal(done.receipt.op,receipt.op)
   assert.deepEqual(done.receipt.data.items.map(v=>v.minor),['950','570','0'])
+  assert.equal(done.receipt.data.items[1].note,'Хлеб')
   assert.equal(done.count,0)
   await click('Разобранные')
   await card.getByText('Рынок',{exact:true}).click()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,useId} from 'vue'
 import {list,type ReceiptItem} from './model'
-import {description,numberPattern,numberText} from './receipt'
+import {byPiece,description,numberPattern,numberText} from './receipt'
 import {useData} from './useData'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -25,8 +25,18 @@ const filled=computed(()=>({...row.value,ref:chosen.value,template:note.value}))
 const qty=computed(()=>note.value.includes('___'))
 function insert(){
   const input=template.value!
+  const unit=row.value.unit?.trim()
+  let start=input.selectionStart!, text='___'
+  const end=input.selectionEnd!
+  if(unit&&end===input.value.length){
+    const prefix=input.value.slice(0,start).replace(/,?\s*$/,'')
+    start=prefix.length
+    const name=input.value?'':row.value.name.trim()
+    text+=' '+unit
+    if(prefix||name)text=name+(byPiece(unit)?'(, '+text+')':', '+text)
+  }
   input.focus()
-  input.setRangeText('___',input.selectionStart!,input.selectionEnd!,'end')
+  input.setRangeText(text,start,end,'end')
   row.value.template=input.value
 }
 function save(){
@@ -73,7 +83,7 @@ function save(){
           <label :for="id+'-template'">Примечание</label>
           <button type="button" class="link" @click="insert"><Icon name="add" :size="15"/>Количество</button>
         </div>
-        <small :id="id+'-help'">Вместо ___ подставим количество. Например, «Бананы, ___ кг».</small>
+        <small :id="id+'-help'">Вместо ___ подставим количество. В «Чай(, ___ шт)» одна штука даст «Чай», две — «Чай, 2 шт».</small>
         <input ref="template" :id="id+'-template'" name="template" :aria-describedby="id+'-help'" :value="note"
           @input="row.template=($event.target as HTMLInputElement).value"
           :placeholder="row.name" maxlength="1500">
