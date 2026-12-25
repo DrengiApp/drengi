@@ -10,8 +10,9 @@ import Notice from './Notice.vue'
 import Pager from './Pager.vue'
 import Picker from './Picker.vue'
 import TagInput from './TagInput.vue'
+import TimeEdit from './TimeEdit.vue'
 
-const p=defineProps<{item?:Item|Asset;filter?:Filters;disabled?:boolean;precise?:boolean}>()
+const p=defineProps<{item?:Item|Asset;filter?:Filters;disabled?:boolean;precise?:boolean;range?:Filters['interval']}>()
 const emit=defineEmits<{done:[]}>()
 const actions={
   category:'Заменить категорию расходов',source:'Заменить источник доходов',tagAdd:'Добавить тег',tagRemove:'Убрать тег',
@@ -120,6 +121,7 @@ function describe(row:Line){
         </small>
       </div>
       <template v-if="!plan">
+        <TimeEdit v-if="precise&&filter&&!source" :filter="filter" :range="range" :disabled="busy" @done="open=false;emit('done')"/>
         <label v-if="!item" class="field">Действие
           <select v-model="field" :disabled="busy" @change="reset"><option v-for="(name,key) in actions" :value="key" :key="key">{{name}}</option></select>
         </label>

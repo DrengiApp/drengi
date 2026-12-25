@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef} from 'vue'
-import {api,changes,kindOf,requestKey,singular,toast,type Operation} from './model'
+import {api,changes,kindOf,prefs,requestKey,singular,toast,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
 import History from './History.vue'
@@ -9,6 +9,7 @@ import LineList from './LineList.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
+import TimeEdit from './TimeEdit.vue'
 
 const p=defineProps<{op:string}>()
 const emit=defineEmits<{close:[];saved:[d:string];receipt:[id:string]}>()
@@ -51,6 +52,7 @@ async function remove(){
       <LineList :lines="data.lines" detail/>
       <div v-if="kind!=='opening'" class="flex wrap operation-actions">
         <button class="primary" @click="start('edit')"><Icon name="edit" :size="16"/>Изменить</button>
+        <TimeEdit v-if="prefs.fineTime" :operation="data" @done="emit('close')"/>
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
         <button v-if="data.receipt" class="soft" @click="emit('receipt',data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</button>
         <button v-else-if="kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>

@@ -179,14 +179,19 @@ final readonly class BulkEdit
             'Выбрана только одна сторона перевода. Уточни фильтр или выбери сторону явно.');
     }
 
-    private function flush(array &$updates, array &$history, string $actor, string $reason): void
+    public function flush(array &$updates, array &$history, string $actor, string $reason, bool $timeOnly=false): void
     {
-        $n=$this->db->executeStatement(<<<'SQL'
+        $sql=$timeOnly ? <<<'SQL'
+            UPDATE entries e SET wall=v.wall,moment=v.moment,zone=v.zone
+            FROM jsonb_to_recordset(CAST(? AS jsonb)) v(id bigint,op text,wall timestamp,moment timestamptz,zone text)
+            WHERE e.id=v.id AND e.op=v.op
+            SQL : <<<'SQL'
             UPDATE entries e SET account=v.account,ref=v.ref,asset=v.asset,minor=v.minor,note=v.note,tags=v.tags,mentions=v.mentions
             FROM jsonb_to_recordset(CAST(? AS jsonb))
                 v(id bigint,op text,account text,ref text,asset text,minor bigint,note text,tags text[],mentions jsonb)
             WHERE e.id=v.id AND e.op=v.op
-            SQL,[json_encode($updates,JSON_THROW_ON_ERROR)]);
+            SQL;
+        $n=$this->db->executeStatement($sql,[json_encode($updates,JSON_THROW_ON_ERROR)]);
         Problem::check($n===count($updates),'Выборка изменилась. Проверь изменения заново.',409);
         $this->db->executeStatement(<<<'SQL'
             INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id)

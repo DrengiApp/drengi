@@ -119,8 +119,9 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const writer=await connect({scope:'ledger',writes:['create','update','void'],catalogWrites:['create']})
   const {call,rpc}=writer
   const tools=(await rpc('tools/list')).result.tools
-  assert.equal(tools.length,16)
-  assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','void_transaction'])
+  assert.equal(tools.length,18)
+  assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','apply_time_change','void_transaction'])
+  assert.ok(tools.find(t=>t.name==='preview_time_change').annotations.readOnlyHint)
   assert.ok(tools.every(t=>t.annotations.readOnlyHint || t.annotations.idempotentHint && t.inputSchema.required.includes('requestId')))
   const restricted=await connect({scope:'catalog',writes:['create']})
   assert.deepEqual(await restricted.list(),['get_budget','find_catalog','create_expense','create_income','create_transfer','create_exchange','request_status'])
@@ -196,6 +197,30 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
     fee:{amount:'0.02'},requestId:randomUUID()})
   assert.deepEqual(exchanged.transaction.lines.map(l=>l.amount),['-1.00','1.234','-0.02'])
   assert.equal(exchanged.transaction.lines[2].categoryId,'fee')
+  const adjust={rules:[{id:moved.transactionId,expectedVersion:moved.version,mode:'shift',shiftSeconds:3,targetZone:'UTC'}]}
+  const preview=await call('preview_time_change',adjust)
+  assert.equal(preview.counts.change,1)
+  assert.equal(preview.items[0].lines[0].account,'Проекты / Мастерская')
+  assert.equal(preview.items[0].lines[2].after.occurredAt,'2026-10-25T00:30:03Z')
+  const approved={...adjust,requestId:randomUUID(),previewToken:preview.previewToken}
+  const time=await call('apply_time_change',approved)
+  assert.equal(time.operations,1)
+  assert.equal((await call('apply_time_change',approved)).replayed,true)
+  assert.equal((await call('request_status',{requestId:approved.requestId})).version,time.version)
+  const restored={undoVersion:time.version}
+  const back=await call('preview_time_change',restored)
+  await call('apply_time_change',{...restored,requestId:randomUUID(),previewToken:back.previewToken})
+  const original=await call('get_transaction',{id:moved.transactionId,timeDetails:true})
+  assert.deepEqual(original.lines.map(l=>l.occurredAt),Array(3).fill('2026-10-25T00:30:00Z'))
+  const match=await call('preview_time_change',{rules:[{filter:{from:'2026-10-25',to:'2026-10-25',account:accountId,type:'exchange'},
+    mode:'keepInstant',targetOffset:'+02:00'}]})
+  assert.equal(match.total,1)
+  await browser('settings',{request:randomUUID(),account:'cash',through:'2020-01-01T00:00:00Z',revision:(await browser('catalog')).revision})
+  const past={rules:[{id:original.id,expectedVersion:original.version,mode:'set',wall:'2020-01-01T00:00:00',targetZone:'UTC'}]}
+  const locked=await call('preview_time_change',past)
+  assert.equal(locked.counts.locked,1)
+  await call('apply_time_change',{...past,previewToken:locked.previewToken,requestId:randomUUID()},'account_reconciled')
+  assert.equal((await call('get_transaction',{id:original.id})).version,original.version)
   await writer.revoke()
   await restricted.revoke()
   console.log('OK MCP: five catalogs, create-only rights, receipts, atomic transfers, edits, cancellations, replay and conflicts')

@@ -1048,6 +1048,46 @@
         }
       }
     },
+    "/api/v1/budgets/{budget}/time-changes/preview": {
+      "post": {
+        "operationId": "previewTimeChange",
+        "summary": "Проверить правку времени или её отмену",
+        "description": "Требуется transactions:update. Чтение без записи. Повторяй те же правила и previewToken при переходе между страницами.",
+        "parameters": [{"$ref":"#/components/parameters/budget"}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TimePreviewRequest"}}}},
+        "responses": {
+          "200": {"description":"Предпросмотр без записи","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TimePreview"}}}},
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/time-changes": {
+      "post": {
+        "operationId": "applyTimeChange",
+        "summary": "Применить подтверждённую правку времени или её отмену",
+        "description": "Требуется transactions:update. Повтори правила или undoVersion и передай previewToken. Фиксация истории действует для всех позиций до и после.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TimeApplyRequest"}}}},
+        "responses": {
+          "200": {"description":"Подтверждение записи","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TimeReceipt"}}}},
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
     "/api/v1/budgets/{budget}/transactions": {
       "get": {
         "operationId": "listTransactions",
@@ -1926,6 +1966,88 @@
           }
         }
       },
+      "TimeSelection": {
+        "type":"object","additionalProperties":false,
+        "oneOf":[{"required":["from","to"]},{"required":["timeBasis","fromAt","beforeAt"]}],
+        "properties":{
+          "from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},
+          "timeBasis":{"type":"string","enum":["wall","instant"]},"fromAt":{"type":"string"},"beforeAt":{"type":"string"},
+          "recordedZone":{"type":"string"},"recordedOffset":{"type":"string"},
+          "account":{"type":"string"},"asset":{"type":"string"},"type":{"enum":["expense","income","transfer","exchange"]},
+          "category":{"type":"string"},"source":{"type":"string"},"author":{"type":"string"},"tag":{"type":"string"},"text":{"type":"string","maxLength":160}
+        }
+      },
+      "TimeRule": {
+        "type":"object","additionalProperties":false,"required":["mode"],
+        "oneOf":[{"required":["id","expectedVersion"]},{"required":["filter"]}],
+        "anyOf":[{"required":["targetZone"]},{"required":["targetOffset"]}],
+        "properties":{
+          "id":{"type":"string"},"expectedVersion":{"type":"string"},"filter":{"$ref":"#/components/schemas/TimeSelection"},
+          "mode":{"enum":["keepWall","keepInstant","shift","set"]},
+          "targetZone":{"type":"string","description":"Имя пояса IANA."},
+          "targetOffset":{"type":"string","description":"Смещение от UTC со знаком. При указании пояса проверяется на дату каждой операции."},
+          "shiftSeconds":{"type":"integer","description":"Поправка со знаком в секундах."},
+          "wall":{"type":"string","description":"Местные дата и время с секундами без смещения."}
+        },
+        "allOf":[
+          {"if":{"properties":{"mode":{"const":"shift"}}},"then":{"required":["shiftSeconds"]},"else":{"not":{"required":["shiftSeconds"]}}},
+          {"if":{"properties":{"mode":{"const":"set"}}},"then":{"required":["id","wall"]},"else":{"not":{"required":["wall"]}}}
+        ]
+      },
+      "TimeRequest": {
+        "type":"object","oneOf":[{"required":["rules"]},{"required":["undoVersion"]}],
+        "properties":{
+          "rules":{"type":"array","minItems":1,"maxItems":100,"items":{"$ref":"#/components/schemas/TimeRule"}},
+          "undoVersion":{"type":"string","description":"Версия группы из ответа на применение."},
+          "timezone":{"type":"string"},"previewToken":{"type":"string"}
+        }
+      },
+      "TimePreviewRequest": {
+        "type":"object","allOf":[{"$ref":"#/components/schemas/TimeRequest"}],"unevaluatedProperties":false,
+        "properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100,"default":60},
+          "status":{"enum":["change","same","locked","conflict"]}}
+      },
+      "TimeApplyRequest": {
+        "type":"object","allOf":[{"$ref":"#/components/schemas/TimeRequest"}],"unevaluatedProperties":false,"required":["previewToken"],
+        "properties":{"excludeIds":{"type":"array","items":{"type":"string"},"uniqueItems":true},
+          "excludeBlocked":{"type":"boolean","default":false},"reason":{"type":"string","maxLength":500}}
+      },
+      "RecordedTime": {
+        "type":"object","required":["wall","occurredAt","localTime","recordedZone","recordedOffset","calculatedOffset"],
+        "properties":{"wall":{"type":"string"},"occurredAt":{"type":"string","format":"date-time"},
+          "localTime":{"type":"string","format":"date-time"},"recordedZone":{"type":["string","null"]},
+          "recordedOffset":{"type":["string","null"]},"calculatedOffset":{"type":"boolean"}}
+      },
+      "TimePreviewLine": {
+        "type":"object","required":["id","type","accountId","assetId","amount","minor","note","before","after"],
+        "properties":{
+          "id":{"type":"string"},"type":{"type":"string"},"accountId":{"type":"string"},
+          "categoryId":{"type":["string","null"]},"sourceId":{"type":["string","null"]},"authorId":{"type":["string","null"]},
+          "assetId":{"type":"string"},"amount":{"type":"string"},"minor":{"type":"string"},"note":{"type":"string"},
+          "before":{"$ref":"#/components/schemas/RecordedTime"},"after":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/RecordedTime"}]}
+        }
+      },
+      "TimePreview": {
+        "type":"object","required":["previewToken","timezone","total","counts","crossings","items","nextOffset"],
+        "properties":{
+          "previewToken":{"type":"string"},"timezone":{"type":"string"},"total":{"type":"integer"},
+          "counts":{"type":"object","required":["change","same","locked","conflict"],"additionalProperties":{"type":"integer"}},
+          "crossings":{"type":"object","required":["day","month","year"],"additionalProperties":{"type":"integer"}},
+          "nextOffset":{"type":["integer","null"]},
+          "items":{"type":"array","items":{
+            "type":"object","required":["id","version","rule","status","lines"],
+            "properties":{"id":{"type":"string"},"version":{"type":"string"},"rule":{"type":["integer","null"]},
+              "status":{"enum":["change","same","locked","conflict"]},"crossing":{"enum":["day","month","year",null]},
+              "issue":{"type":"string"},"code":{"type":"string"},"offsets":{"type":"array","items":{"type":"string"}},
+              "lines":{"type":"array","items":{"$ref":"#/components/schemas/TimePreviewLine"}}}
+          }}
+        }
+      },
+      "TimeReceipt": {
+        "type":"object","required":["requestId","action","operations","version","links"],
+        "properties":{"requestId":{"type":"string","format":"uuid"},"action":{"const":"timeChange"},"operations":{"type":"integer"},
+          "version":{"type":"string"},"links":{"$ref":"#/components/schemas/Links"},"replayed":{"type":"boolean"}}
+      },
       "TimeCounts": {
         "type":"array","items":{"type":"object","required":["value","count"],"properties":{"value":{"type":"string"},"count":{"type":"integer"}}}
       },
@@ -2213,7 +2335,7 @@
         "if": {"properties":{"action":{"const":"merge"}}},
         "then": {"required":["targetId"]}
       },
-      "WriteReceipt": {"oneOf":[{"$ref":"#/components/schemas/Receipt"},{"$ref":"#/components/schemas/CatalogReceipt"}]},
+      "WriteReceipt": {"oneOf":[{"$ref":"#/components/schemas/Receipt"},{"$ref":"#/components/schemas/CatalogReceipt"},{"$ref":"#/components/schemas/TimeReceipt"}]},
       "CreateCatalogEntry": {
         "type": "object",
         "required": ["name"],

@@ -29,6 +29,7 @@ final class McpBudget
             'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],
                 !empty($args['timeDetails'])?['timeDetails'=>'true']:[]))+['timezone'=>$this->zone],
             'search_transactions','statement'=>$this->page($tool,$args),
+            'preview_time_change'=>$this->timePreview($args),
             'balances','summary'=>$this->totals($tool,$args),
             'request_status'=>self::receipt($this->api->read('request',$args['requestId'],[])),
             default=>$this->write($tool,$args),
@@ -42,10 +43,19 @@ final class McpBudget
         return $data;
     }
 
+    private function timePreview(array $args): array
+    {
+        $args['limit']??=20;
+        $preview=$this->api->mcpWrite('timePreview',null,'',$args);
+        foreach ($preview['items'] as &$item) $item['lines']=array_map($this->describe(...),$item['lines']);
+        return $preview;
+    }
+
     private function write(string $tool, array $args): array
     {
         $request = $args['requestId'];
         unset($args['requestId']);
+        if ($tool==='apply_time_change') return self::receipt($this->api->mcpWrite('timeChange',null,$request,$args));
         if ($tool==='create_catalog_item') {
             $catalog = $args['catalog'];
             Problem::check(isset(ApiCatalog::ITEMS[$catalog]),'Выбери справочник.');

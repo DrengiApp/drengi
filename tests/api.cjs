@@ -203,7 +203,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
     assert.ok(!JSON.stringify(body).includes(key.token))
     if(res.status===201)assert.equal(res.headers.get('location'),body.links.resource||body.links.transaction||body.links.self)
     if(res.ok){
-      assert.equal(body.requestId,request.toLowerCase())
+      if(!action.href.endsWith('/time-changes/preview'))assert.equal(body.requestId,request.toLowerCase())
       record(action.method,action.href)
     }
     return body
@@ -320,6 +320,17 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
     revision:(await browser('catalog')).revision,...change})
   await settings({through:'2025-02-01T16:00:00Z'})
   const locked=(await read(editor,links.self)).links.updates
+  const applyTime={method:'POST',href:links.self+'/time-changes'}
+  const previewTime={method:'POST',href:applyTime.href+'/preview'}
+  await get(previewTime.href,405,{headers:headers(editor)},'POST')
+  const setZone={mode:'keepInstant',targetZone:'Europe/Podgorica'}
+  const transferClock={rules:[{id:move.id,expectedVersion:move.version,...setZone}]}
+  await send(undo,previewTime,transferClock,403)
+  await send(bot,applyTime,transferClock,403)
+  const frozen=await send(revise,previewTime,transferClock,200,'')
+  assert.equal(frozen.counts.locked,1)
+  assert.equal(frozen.items[0].lines.length,3)
+  assert.equal((await send(revise,applyTime,{...transferClock,previewToken:frozen.previewToken},409)).error.code,'account_reconciled')
   for(const [action,body] of [[create,payment],[move.actions.update,patch('Комиссия')],[reverse.actions.void,voidMove]]){
     assert.equal((await send(editor,action,body,409)).error.code,'account_reconciled')
   }
@@ -335,6 +346,35 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const noFee=await send(revise,move.actions.update,{expectedVersion:changed.version,lines:[{id:changed.lines[2].id,remove:true}]})
   assert.equal((await read(editor,sent.links.transaction)).lines.length,2)
   await send(undo,reverse.actions.void,{...voidMove,expectedVersion:noFee.version})
+  const fresh=await send(editor,create,{lines:[{...line,occurredAt:'2021-10-25T05:10:15Z'}]},201)
+  const selection={from:'2021-10-25',to:'2021-10-25',account:'cash',category:'food',type:'expense'}
+  const time={timezone:'Europe/Sofia',rules:[{filter:selection,...setZone}]}
+  for(const bad of [{...time,once:true},{...time,reason:'Проверка'},{rules:[]},{rules:[{...setZone,filter:{}}]},
+    {rules:[{...setZone,filter:{...selection,type:''}}]},
+    {rules:[{id:fresh.transactionId,...setZone}]},{rules:[{filter:selection,...setZone,shiftSeconds:120}]},
+    {rules:[{...setZone,filter:{...selection,timeBasis:'instant'}}]},{rules:[{filter:selection,...setZone,amount:'1'}]}]){
+    await send(revise,previewTime,bad,422)
+  }
+  const pp=await send(revise,previewTime,time,200,'')
+  assert.equal(pp.total,1)
+  assert.equal(pp.items[0].lines[0].after.wall,'2021-10-25T07:10:15')
+  const plan={...time,previewToken:pp.previewToken}
+  await send(revise,applyTime,time,422)
+  await send(revise,applyTime,plan,400,'')
+  assert.equal((await send(editor,applyTime,plan,409)).error.code,'preview_changed')
+  const timeId=randomUUID()
+  const applied=await send(revise,applyTime,plan,200,timeId)
+  assert.equal(applied.action,'timeChange')
+  assert.equal(applied.operations,1)
+  assert.equal((await send(revise,applyTime,plan,200,timeId)).replayed,true)
+  assert.equal((await read(revise,applied.links.self)).operations,1)
+  assert.equal((await read(revise,fresh.links.transaction+'?timeDetails=true')).lines[0].recordedZone,'Europe/Podgorica')
+  const restore={undoVersion:applied.version}
+  const revert=await send(revise,previewTime,restore,200,'')
+  await send(revise,applyTime,{...restore,previewToken:revert.previewToken})
+  const restored=await read(editor,fresh.links.transaction)
+  assert.equal(restored.lines[0].occurredAt,'2021-10-25T05:10:15Z')
+  await send(editor,restored.actions.void,{expectedVersion:restored.version,reason:'Проверка времени завершена'})
   for(const key of [revise,undo])await browser('revokeApiKey',{id:key.id})
 
   // A fee added in UTC must share both the instant and the original local time of the transfer.

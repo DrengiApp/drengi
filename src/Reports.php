@@ -336,6 +336,58 @@ final readonly class Reports
         if ($lines) yield $lines;
     }
 
+    /** Match all rules against one snapshot. Keep missing IDs for conflict reporting. */
+    public function timeGroups(array $rules,int $lastId,?array $undo): \Generator
+    {
+        $parts=$params=$ids=[];
+        foreach ($rules as $i=>$rule) {
+            if (isset($rule['id'])) {
+                $ids[]=['op'=>$rule['id'],'idx'=>$i];
+                continue;
+            }
+            [$where,$values]=$this->filter($rule['filter']);
+            $names=[];
+            foreach ($values as $key=>$v) {
+                $name='r'.$i.'_'.$key;
+                $names[':'.$key]=':'.$name;
+                $params[$name]=$v;
+            }
+            $params['lastId']=$lastId;
+            $parts[]="SELECT op,$i AS idx,count(*) AS hits FROM entries WHERE id<=:lastId AND ".strtr($where,$names).' GROUP BY op';
+        }
+        if ($ids) {
+            $params['direct']=json_encode($ids,JSON_THROW_ON_ERROR);
+            $parts[]='SELECT op,idx,NULL::bigint AS hits FROM jsonb_to_recordset(CAST(:direct AS jsonb)) d(op text,idx int)';
+        }
+        if ($undo) {
+            $selection="SELECT op,version AS edited,prior,NULL AS idx,NULL AS hits FROM history
+                WHERE version>:since AND version<:until AND action='edit'";
+            $params=['since'=>$undo['since'],'until'=>$undo['until']];
+        } else {
+            $selection='SELECT op,NULL AS edited,NULL AS prior,CASE WHEN count(*)=1 THEN min(idx) END AS idx,max(hits) AS hits
+                FROM ('.implode(' UNION ALL ',$parts).') matches GROUP BY op';
+        }
+        $sql="WITH selected AS ($selection)
+            SELECT s.op AS selected_op,s.idx,s.hits,s.edited,
+                CASE WHEN e.id=min(e.id) OVER (PARTITION BY s.op) THEN s.prior END AS prior,
+                coalesce((SELECT max(version) FROM history h WHERE h.op=s.op),0) AS version,{$this->fields()}
+            FROM selected s LEFT JOIN entries e ON e.op=s.op
+            ORDER BY max(e.moment) OVER (PARTITION BY s.op) DESC,s.op,e.id";
+        $group=null;
+        foreach ($this->db->iterateAssociative($sql,$params) as $row) {
+            if (!$group || $group['id']!==$row['selected_op']) {
+                if ($group) yield $group;
+                $group=['id'=>$row['selected_op'],'version'=>(string)$row['version'],'idx'=>$row['idx'],
+                    'hits'=>$row['hits'],'edited'=>$row['edited'],'prior'=>$row['prior'],'lines'=>[]];
+            }
+            if ($row['id']===null) continue;
+            unset($row['selected_op'],$row['idx'],$row['hits'],$row['edited'],$row['prior'],$row['version']);
+            self::decode($row);
+            $group['lines'][]=$row;
+        }
+        if ($group) yield $group;
+    }
+
     public function journal(array $q): array
     {
         [$where,$p] = $this->filter($q);
@@ -615,10 +667,13 @@ final readonly class Reports
     {
         [, $limit] = self::page($q);
         $op = $q['op']??null;
+        $timeEdit="action='bulk' AND op LIKE 'time-%' AND fingerprint<>''";
+        $where=$op!==null?'WHERE op=?':(!empty($q['timeOnly'])?"WHERE $timeEdit":'');
         $rows = $this->db->fetchAllAssociative("SELECT op,version,action,actor,changed,reason,
+            $timeEdit AS \"timeEdit\",
             CASE WHEN action='asset' THEN prior-'prices' ELSE prior END prior,
             CASE WHEN action='asset' THEN result-'prices' ELSE result END result,
-            count(*) OVER() AS total FROM history ".($op!==null ? 'WHERE op=?' : '')." ORDER BY version DESC $limit", $op!==null ? [$op] : []);
+            count(*) OVER() AS total FROM history $where ORDER BY version DESC $limit", $op!==null ? [$op] : []);
         foreach ($rows as &$r) {
             $r['prior'] = json_decode($r['prior']??'null');
             $r['result'] = json_decode($r['result']??'null');

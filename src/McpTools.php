@@ -43,7 +43,7 @@ final class McpTools
     {
         $fields = ['budget'=>self::object(['id'=>self::TEXT,'name'=>self::TEXT],['id','name'])]+$output;
         return new Tool($name,$title,self::object($input,$required),$description,
-            new ToolAnnotations(readOnlyHint:!$write,destructiveHint:in_array($name,['edit_transaction','void_transaction'],true),
+            new ToolAnnotations(readOnlyHint:!$write,destructiveHint:in_array($name,['edit_transaction','apply_time_change','void_transaction'],true),
                 idempotentHint:true,openWorldHint:false),
             outputSchema:self::object($fields,array_keys($fields),true));
     }
@@ -167,7 +167,8 @@ final class McpTools
         }
         $edit = $request+['id'=>$id,'expectedVersion'=>['type'=>'string','pattern'=>'^(0|[1-9][0-9]*)$']];
         if ($can('transactions:update')) {
-            $patch = self::object(['id'=>$id,'type'=>['type'=>'string','enum'=>['expense','income','transfer','exchange']],
+            $datedType=['type'=>'string','enum'=>['expense','income','transfer','exchange']];
+            $patch = self::object(['id'=>$id,'type'=>$datedType,
                 'add'=>['type'=>'boolean','const'=>true],'remove'=>['type'=>'boolean','const'=>true],
                 'occurredAt'=>$when,'categoryId'=>$id,'sourceId'=>$id,
                 'amount'=>['type'=>'string','pattern'=>'^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$']]+$account+$notes);
@@ -175,6 +176,29 @@ final class McpTools
                 'Read get_transaction first. Pass changed lines by line id, with signed amounts (negative for expense, debit or fee). '
                 .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true to append one with the same defaults as creation.',
                 $edit+['lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion','lines'],$saved,true);
+            $filter=self::object(self::FILTERS+self::EXACT+['from'=>self::DATE,'to'=>self::DATE,
+                'type'=>$datedType,'category'=>$id,'source'=>$id,'text'=>$text]);
+            $rule=self::object(['id'=>$id,'expectedVersion'=>$edit['expectedVersion'],'filter'=>$filter,
+                'mode'=>['type'=>'string','enum'=>['keepWall','keepInstant','shift','set']],
+                'targetZone'=>$text+['description'=>'IANA zone. Optional if targetOffset is given.'],
+                'targetOffset'=>$text+['description'=>'Signed UTC offset such as +02:00. Must agree with targetZone if both supplied.'],
+                'shiftSeconds'=>['type'=>'integer','description'=>'Signed correction, shift only.'],
+                'wall'=>$text+['description'=>'For set on one ID only. YYYY-MM-DDTHH:mm:ss without offset.']],['mode']);
+            $time=self::ZONE+['rules'=>['type'=>'array','items'=>$rule,'minItems'=>1,'maxItems'=>100],
+                'undoVersion'=>$text+['description'=>'Use the version of a previous time change instead of rules.'],
+                'previewToken'=>$text];
+            yield self::tool('preview_time_change','Проверить правку времени',
+                'Rare historical corrections only. Select each rule by id + expectedVersion or journal filter with a period. '
+                .'Use keepWall to reinterpret recorded clocks, keepInstant to preserve UTC, shift for elapsed seconds or set for one exact local time. '
+                .'All matches across pages. Repeat the same rules or undoVersion with previewToken and nextOffset to review more.',
+                $time+self::PAGE+self::OFFSET+['status'=>['type'=>'string','enum'=>['change','same','locked','conflict']]],[],
+                ['previewToken'=>$text,'total'=>['type'=>'integer'],'counts'=>['type'=>'object'],'crossings'=>['type'=>'object']]
+                    +self::ZONE+self::items(['id'=>$id,'status'=>$text])+self::NEXT);
+            yield self::tool('apply_time_change','Применить правку времени',
+                'Rare historical corrections only. Show all changes and wait for explicit approval. Repeat preview rules or undoVersion '
+                .'and previewToken. Never unfreeze an account. Exclude blocked transactions only if explicitly requested.',
+                $request+$time+['excludeIds'=>['type'=>'array','items'=>$id,'uniqueItems'=>true],'excludeBlocked'=>['type'=>'boolean']],
+                ['requestId','previewToken'],$receipt+['operations'=>['type'=>'integer'],'replayed'=>['type'=>'boolean']],true);
         }
         if ($can('transactions:void')) {
             yield self::tool('void_transaction','Отменить операцию',

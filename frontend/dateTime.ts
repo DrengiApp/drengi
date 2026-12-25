@@ -8,13 +8,18 @@ export function offsetText(seconds:number){
   return (seconds<0?'-':'+')+[Math.floor(n/3600),Math.floor(n%3600/60),...(n%60?[n%60]:[])].map(v=>pad(String(v))).join(':')
 }
 
-export type TimeRange={basis:'wall'|'instant';start:string;end:string;zone:string;startChoice?:number;endChoice?:number}
+export type TimeRange={basis:'wall'|'instant';start:string;end:string;zone:string;offset?:string;startChoice?:number;endChoice?:number}
 export const seconds=(text:string)=>text.length===16?text+':00':text
 export function precisePeriod(range:TimeRange){
   function edge(key:'start'|'end'){
     const text=seconds(range[key])
     if(!text)throw Error('Укажи обе границы периода.')
     if(range.basis==='wall')return text
+    if(!range.zone){
+      const offset=range.offset?.trim()||''
+      if(!/^[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)$/.test(offset))throw Error('Укажи смещение границ, например +03:00.')
+      return new Date(text+offset).toISOString().slice(0,19)+'Z'
+    }
     const options=instants(text,range.zone)
     if(!options.length)throw Error('При переводе часов такого времени нет. Выбери другое время.')
     const ms=options.length===1?options[0]:options.find(t=>t===range[key==='start'?'startChoice':'endChoice'])

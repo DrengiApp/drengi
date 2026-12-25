@@ -25,7 +25,14 @@ export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;r
 export type Line = {op:string;id:string;when:string;wall:string;moment:string;zone:string;minor:string;
   mentions?:{parts:string[];manual:string[]}|null;tagNames?:Record<string,string>;
   asset:string;kind:Kind|'opening';note:string;account:string;ref:string|null;author:string;tags:string[];matched?:boolean;running?:string;converted?:string|null;peer?:string}
-export type Change = {version:number;op:string;action:'create'|'edit'|'void'|'merge'|'assign'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
+export type Change = {version:number;op:string;timeEdit?:boolean;action:'create'|'edit'|'void'|'merge'|'assign'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
+export type TimeStatus='change'|'same'|'conflict'|'locked'
+export type RecordedClock={wall:string;occurredAt:string;localTime:string;recordedZone:string|null;recordedOffset:string|null;calculatedOffset:boolean}
+type Crossing='year'|'month'|'day'
+export type TimePreview={previewToken:string;total:number;counts:Record<TimeStatus,number>;crossings:Record<Crossing,number>;timezone:string
+  items:{id:string;version:string;rule:number|null;crossing:Crossing|null;status:TimeStatus;issue?:string;offsets?:string[]
+    lines:{id:string;type:Kind;minor:string;assetId:string;accountId:string;authorId:string|null;categoryId:string|null;sourceId:string|null
+      note:string;before:RecordedClock;after:RecordedClock|null}[]}[]}
 export type BulkPlan = {matched:number;operations:number;lines:number;openings:number;links:Record<string,number>;rows:[Line,Line][];token:string}
 type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:string|null;code?:string;scale?:number}
 export type History = {changes:Change[];changeCount:number}
@@ -394,11 +401,14 @@ export const historyTime=(row:Line)=>localDate(instant(row),zone.value)
 export const operationTime=(when:string)=>formatDay(when,true)+' · '+when.slice(11,prefs.fineTime?19:16)
 export function recordedTime(row:Line){
   const delta=(Date.parse(row.wall.replace(' ','T')+'Z')-instant(row).valueOf())/1000
-  const source=row.zone==='archive'?'Из архива · расчётное смещение':/^[+-]/.test(row.zone)?'':zoneName(row.zone)
+  const source=row.zone==='archive'?'Время из архива · расчётное смещение':/^[+-]/.test(row.zone)?'':zoneName(row.zone)
   return [iso(row.wall)+' '+row.wall.slice(11,19),source,Math.abs(delta)<=50400?'UTC'+offsetText(delta):'Смещение неизвестно'].filter(Boolean).join(' · ')
 }
 export function originalTime(row:Line){
-  if(prefs.fineTime)return recordedTime(row)
+  if(prefs.fineTime){
+    const utc=instant(row).toISOString()
+    return recordedTime(row)+' · '+iso(utc)+' '+utc.slice(11,19)+' UTC'
+  }
   if(row.wall.slice(0,16)===row.when.slice(0,16))return ''
   return operationTime(row.wall)+' · '+(row.zone==='archive'?'Архив':zoneName(row.zone))
 }
@@ -492,8 +502,8 @@ type Answers = {
   openings:{through:string|null;rows:Line[]}
   operation:Operation; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
-  bulkPreview:BulkPlan
-} & Record<'save'|'void'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
+  bulkPreview:BulkPlan; timePreview:TimePreview
+} & Record<'save'|'void'|'timeChange'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
   constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;passwordOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
@@ -531,7 +541,7 @@ type Answer<K extends keyof Answers> = K extends 'import'|'export'|'exportTable'
 export async function api<K extends keyof Answers>(action:K,data:object={}, signal?:AbortSignal):Promise<Answer<K>> {
   if(replaced.value) throw new Failure('Данные бюджета заменены. Перезагрузи страницу.')
   const catalog=action==='myTimezone'||action==='saveOpenings'||catalogWrites.some(k=>k===action)||(action==='save'&&updatesCatalog(data))
-  const write=catalog||action==='save'||action==='void'||action==='addReceipt'||action==='uploadReceipt'
+  const write=catalog||action==='save'||action==='void'||action==='timeChange'||action==='addReceipt'||action==='uploadReceipt'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',

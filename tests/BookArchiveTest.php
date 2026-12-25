@@ -428,6 +428,29 @@ final class BookArchiveTest extends TestCase
         self::assertTrue($this->db->fetchOne("SELECT moment=to_timestamp(1704193200) FROM entries WHERE op='p102'"));
     }
 
+    public function testCorrectedDrebedengiClockSurvivesFullRestoreWithItsHistory(): void
+    {
+        SnapshotFixture::create($this->path);
+        $this->load($this->load()['confirm']);
+        $read=new Reports($this->db,'UTC');
+        $filter=['from'=>'2024-01-02','to'=>'2024-01-02','recordedZone'=>'archive'];
+        $before=$read->journal($filter)['ops'][0][0];
+        self::assertSame('p102',$before['op']);
+        $plan=['rules'=>[['filter'=>$filter,'mode'=>'keepInstant','targetZone'=>'Europe/Podgorica']]];
+        $plan['previewToken']=(new Drengi\TimeEdit($this->db,'UTC','fixture'))->preview($plan)['previewToken'];
+        (new Editor($this->db,'UTC',session:'fixture'))->run('timeChange',[
+            'plan'=>$plan,'request'=>$this->db->fetchOne('SELECT gen_random_uuid()'),
+        ]);
+        file_put_contents($this->path,$this->archive->export());
+        $this->load($this->load()['confirm']);
+        self::assertSame(0,$read->journal($filter)['total']);
+        $after=$read->operation('p102');
+        self::assertSame('Europe/Podgorica',$after['lines'][0]['zone']);
+        foreach (['wall','moment','original'] as $key) self::assertSame($before[$key],$after['lines'][0][$key]);
+        self::assertSame('archive',$after['changes'][0]['prior'][0]->zone);
+        self::assertSame(0,$read->history(['timeOnly'=>true])['changeCount']);
+    }
+
     public function testConversionAndTwoFullRestores(): void
     {
         // Compare in a clean book. A real second participant is intentionally retained across imports.

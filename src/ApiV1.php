@@ -23,6 +23,7 @@ final class ApiV1
         'tagMerge'=>self::BUDGET.'/tags/{id}/merge',
         'balances'=>self::BUDGET.'/balances', 'rates'=>self::BUDGET.'/rates',
         'summary'=>self::BUDGET.'/summary',
+        'timePreview'=>self::BUDGET.'/time-changes/preview', 'timeChange'=>self::BUDGET.'/time-changes',
         'transactions'=>self::BUDGET.'/transactions', 'transaction'=>self::BUDGET.'/transactions/{id}',
         'void'=>self::BUDGET.'/transactions/{id}/void', 'request'=>self::BUDGET.'/requests/{id}',
         'statement'=>self::BUDGET.'/accounts/{id}/statement', 'changes'=>self::BUDGET.'/changes',
@@ -68,6 +69,7 @@ final class ApiV1
         return match ($resource) {
             'transactions'=>['POST'=>'transactions:create'],
             'transaction'=>['PATCH'=>'transactions:update'],
+            'timePreview','timeChange'=>['POST'=>'transactions:update'],
             'void'=>['POST'=>'transactions:void'],
             default=>[],
         };
@@ -217,18 +219,18 @@ final class ApiV1
         return $rows[0];
     }
 
-    private function mergeSession(): string
+    private function previewKey(string $purpose): string
     {
         $key = @file_get_contents('/run/secrets/login');
         if (!is_string($key) || strlen($key)!==64) throw new \RuntimeException('Не удалось подтвердить предпросмотр.');
-        return hash_hmac('sha256','api-merge:'.$this->identity['id'],$key);
+        return hash_hmac('sha256','api-'.$purpose.':'.$this->identity['id'],$key);
     }
 
     private function mergePreview(string $resource, string $id, array $q): array
     {
         Problem::check(array_keys($q)===['targetId'],'Укажи только targetId.');
         $command = ApiCatalog::merge($this->db,$resource,$id,$q['targetId']);
-        $plan = (new BulkEdit($this->db,$this->zone,$this->mergeSession(),$this->identity['member']))->preview($command);
+        $plan = (new BulkEdit($this->db,$this->zone,$this->previewKey('merge'),$this->identity['member']))->preview($command);
         $kind = $command['field']==='folder'?'account':$command['field'];
         $links = $plan['links'];
         // A catalog key need not have access to the journal. Do not expose the editor's rows or snapshots.
@@ -278,12 +280,15 @@ final class ApiV1
     {
         $request = strtolower($request);
         $row = preg_match(Editor::REQUEST_ID,$request) ? $this->db->fetchAssociative(
-            "SELECT op,action,version,".self::CATALOG_TARGET."
+            "SELECT op,action,version,result->>'operations' AS operations,".self::CATALOG_TARGET."
                 FROM history WHERE request=? AND api_key_id=? AND fingerprint<>''",
             [$request,$this->identity['id']]) : false;
         Problem::check((bool)$row,'Запрос не найден.',404);
         $links = ['self'=>$this->url('request',$request),'budget'=>$this->url('budget')];
         $receipt = ['requestId'=>$request,'version'=>(string)$row['version']];
+        if ($row['action']==='bulk' && str_starts_with($row['op'],'time-')) {
+            return $receipt+['action'=>'timeChange','operations'=>(int)$row['operations'],'links'=>$links];
+        }
         if ($target = $this->catalogTarget($row)) {
             $target['links'] = $links + ($target['links']??[]);
             $action = match ($row['action']) {'add'=>'create','remove'=>'delete','merge'=>'merge',default=>'edit'};
@@ -299,7 +304,7 @@ final class ApiV1
     {
         $right = self::writes($resource)[$method]??null;
         Problem::check($right!==null && !array_diff((array)$right,$this->permissions),'Ключ не даёт права на это действие.',403);
-        if (!preg_match(Editor::REQUEST_ID,$token)) {
+        if ($resource!=='timePreview' && !preg_match(Editor::REQUEST_ID,$token)) {
             throw new Problem('Передай уникальный UUID в заголовке Idempotency-Key.',400,['code'=>'invalid_idempotency_key']);
         }
         return $right;
@@ -349,14 +354,30 @@ final class ApiV1
             unset($body->expectedVersion);
         }
         if (property_exists($body,'reason')) {
-            Problem::check(is_string($body->reason),'Причина должна быть строкой.');
+            Problem::check($resource!=='timePreview' && is_string($body->reason),'Причину передавай строкой при записи.');
             $data['reason'] = $body->reason;
             unset($body->reason);
         }
         $actor = $this->identity;
-        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$merge?$this->mergeSession():'',
+        $time=$resource==='timeChange' || $resource==='timePreview';
+        $key=$time?$this->previewKey('time'):($merge?$this->previewKey('merge'):'');
+        if ($time) {
+            Problem::check(in_array('transactions:read',$this->permissions,true),'Нужен доступ к журналу.',403);
+            if (property_exists($body,'timezone')) {
+                Problem::check(is_string($body->timezone),'Укажи пояс просмотра.');
+                $data['timezone']=$this->zone=Clock::zone($body->timezone)->getName();
+                unset($body->timezone);
+            }
+            $data['plan']=TimeEdit::external($body);
+            if ($resource==='timePreview') {
+                return (new TimeEdit($this->db,$this->zone,$key,$actor['member'],$actor['id']))->preview($data['plan']);
+            }
+        }
+        $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$key,
             createTags:in_array('create',$actor['catalogWrites'],true));
-        if ($catalog) {
+        if ($time) {
+            $saved=$editor->run('timeChange',$data,$actor['id']);
+        } elseif ($catalog) {
             $fields = (array)$body;
             ksort($fields);
             $saved = $editor->run('catalog',$data+compact('resource','id','fields'),$actor['id']);

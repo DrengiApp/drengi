@@ -43,7 +43,7 @@ const display=computed(()=>p.rows.map((rows,i)=>{
             <AccountName v-for="(id,i) in o.accounts" :key="id" :account="id" :arrow="o.paired&&i>0?'→':undefined" :class="{subtle:!o.paired}"/>
           </button>
           <LineNotes :rows="o.notes" separator=", " :fallback="o.group"/>
-          <small v-if="prefs.fineTime && dated" class="recorded-time">{{recordedTime(o.notes[0])}}</small>
+          <small v-if="prefs.fineTime && dated" class="recorded-time">{{recordedTime(o.notes.find(line=>line.when===o.when)!)}}</small>
         </span>
         <span class="entry-value">
           <template v-if="o.paired">

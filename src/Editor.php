@@ -50,7 +50,11 @@ final class Editor
             Problem::check(is_int($revision) && $revision >= $this->read->catalogVersion() && $revision <= $this->read->version(),
                 'Справочник изменился. Обнови его и повтори действие.',409);
         }
-        if ($action === 'bulk') {
+        if ($action==='timeChange') {
+            [$action,$before,$result,$reason]=(new TimeEdit($this->db,$this->zone,$this->session,$this->member,$apiKeyId))
+                ->apply($data['plan']??null,$this->actor,$reason);
+            $op='time-'.bin2hex(random_bytes(12));
+        } elseif ($action === 'bulk') {
             [$action,$before,$result,$description] = (new BulkEdit($this->db,$this->zone,$this->session,$this->member,$apiKeyId))->apply($data,$this->actor);
             $reason = $description.($apiKeyId!==null && $reason!==''?' · '.$reason:'');
             $op = 'bulk-'.bin2hex(random_bytes(12));

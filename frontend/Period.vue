@@ -22,10 +22,10 @@ function set(title:string,from:string,to:string){
 function precisePeriod(){
   const f=model.value
   if(f.interval){delete f.interval;return}
-  const start=f.after?afterCut(f.after).replace(' ','T'):f.from+'T00:00:00'
+  const start=f.after?afterCut(f.after).replace(' ','T'):f.from?f.from+'T00:00:00':''
   const basis=f.after?'instant':'wall'
   ownDates()
-  f.interval={basis,start,end:addDays(f.to,1)+'T00:00:00',zone:zone.value}
+  f.interval={basis,start,end:f.to?addDays(f.to,1)+'T00:00:00':'',zone:zone.value}
 }
 watch(choices,(next,previous)=>{
   const i=previous.findIndex(([title,from,to])=>title===preset.value&&from===model.value.from&&to===model.value.to)

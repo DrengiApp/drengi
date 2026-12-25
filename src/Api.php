@@ -8,7 +8,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 
 final class Api
 {
-    private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon','myTimezone','import','convert',
+    private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','timeChange','icon','myTimezone','import','convert',
         'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','releaseReceiptFiles','prepareExport',
         'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
@@ -63,7 +63,7 @@ final class Api
             Problem::check($resource!=='missing','Ресурс не найден.',404);
             $method = $request->getRealMethod();
             $methods = ApiV1::writes($resource);
-            $allowed = [...($resource==='void'?[]:['GET','HEAD']),...array_keys($methods)];
+            $allowed = [...(in_array($resource,['void','timePreview','timeChange'],true)?[]:['GET','HEAD']),...array_keys($methods)];
             Problem::check(in_array($method,$allowed,true),'Метод недоступен для этого ресурса.',405);
             $write = $methods[$method]??null;
             if ($resource==='openapi') {
@@ -75,7 +75,7 @@ final class Api
                 $identity = $keys->authenticate($request->headers->get('Authorization',''));
                 $api = new ApiV1($db,$this->origin(),$identity);
                 return $write===null ? $api->read($resource,$id,$request->query->all()) : $api->write($resource,$id,$request);
-            },$write!==null);
+            },$write!==null && $resource!=='timePreview');
             if ($write==='transactions:create' || $write==='catalog:create') {
                 $links = $result['links'];
                 return self::json($result,201,['Location'=>$links['resource']??$links['transaction']??$links['self']]);
@@ -384,8 +384,10 @@ final class Api
             }
             if (isset($p['purchase'])) $p['purchase'] = json_decode($p['purchase'],true,16,JSON_THROW_ON_ERROR);
         }
+        $session=in_array($action,['timePreview','timeChange'],true)
+            ? $this->confirmationKey($request,'time:'.$viewer['access_id']) : $this->digest($request);
         $edit = fn(string $command,array $data) =>
-            (new Editor($db,$zone,$viewer['member'],$viewer['name'],$this->digest($request)))->run($command,$data);
+            (new Editor($db,$zone,$viewer['member'],$viewer['name'],$session))->run($command,$data);
         // Keep both settings under one request ID in the same transaction as the name/ID change.
         if ($action==='renameBook') {
             $settings=[];
@@ -464,7 +466,8 @@ final class Api
             'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false)+[
                 'receipt'=>$db->fetchOne('SELECT id FROM receipts WHERE op=?',[$p['op']])?:null],
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
-            'save','void','saveOpenings','add','settings','asset','move','remove','bulk','icon' => $edit($action,$p),
+            'timePreview' => (new TimeEdit($db,$zone,$session,$viewer['member']))->preview($p['plan']??null),
+            'save','void','saveOpenings','add','settings','asset','move','remove','bulk','timeChange','icon' => $edit($action,$p),
             default => throw new Problem('Команда не найдена.',404),
         };
         return $result + ['revision'=>$r->version()];

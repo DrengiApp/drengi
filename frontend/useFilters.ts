@@ -9,13 +9,14 @@ export function hasFilters(f:Filters){
 
 export const exceptionLabels={exclude:'Без исключительных операций',only:'Только исключительные операции'}
 export const currency=(a:Asset)=>[a.name,a.code===a.name?'':a.code,a.hidden?'архив':''].filter(Boolean).join(' · ')
-export function filterScope(f:Filters) {
-  const period=f.timeBasis?(f.timeBasis==='wall'?'По часам записи':'По моменту')+' · с '+f.fromAt+' до '+f.beforeAt+' (не включая)':
+export function filterScope(f:Filters,includePeriod=true) {
+  const at=(s:string)=>iso(s)+' '+s.slice(11,19)+(s.endsWith('Z')?' UTC':'')
+  const period=f.timeBasis?(f.timeBasis==='wall'?'По часам записи':'По моменту')+' · с '+at(f.fromAt!)+' до '+at(f.beforeAt!)+' (не включая)':
     f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
-  return [period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
+  return [includePeriod&&period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
     path(f.account),path(f.ref)+(f.exactRef?' (без вложенных)':''),f.tag&&'#'+path(f.tag),label(f.author),
-    f.recordedZone?.replace('unnamed','Без названия пояса').replace('archive','Из архива'),f.recordedOffset?.split(',').map(o=>'UTC'+o).join(', '),
-    f.exceptions&&exceptionLabels[f.exceptions],f.text?.trim()&&'«'+f.text.trim()+'»',f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
+    f.recordedZone?.replace('unnamed','Без названия пояса').replace('archive','Время из архива'),f.recordedOffset?.split(',').map(o=>'UTC'+o).join(', '),
+    f.exceptions&&exceptionLabels[f.exceptions],f.text?.trim()&&'«'+f.text.trim()+'»',includePeriod&&f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
 }
 
 export function useFilters(filters:Ref<Filters>){

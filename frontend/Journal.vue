@@ -36,7 +36,7 @@ const timeFields=['recordedZone','recordedOffset'] as const
 type TimeField=typeof timeFields[number]
 function caption(field:TimeField,value:string){
   if(field==='recordedOffset')return 'UTC'+value
-  if(value==='archive')return 'Из архива'
+  if(value==='archive')return 'Время из архива'
   return value==='unnamed'?'Без названия пояса':zoneName(value)
 }
 function selectTime(field:TimeField,values:string[]){
@@ -62,9 +62,11 @@ const timeFilters=computed(()=>timeFields.map(field=>{
   const selected=filter.value[field]?.split(',')||[]
   const label=field==='recordedOffset'?'Смещение от UTC':'Пояс записи'
   const counts=new Map(data.value?.timeCounts?.[field].map(r=>[r.value,r.count]))
-  const options=[...new Set([...counts.keys(),...selected])].map(id=>({
-    id,name:caption(field,id),hint:(field==='recordedZone'&&id!=='unnamed'?id+' · ':'')+'Операций — '+(counts.get(id)||0).toLocaleString('ru')
-  }))
+  const options=[...new Set([...counts.keys(),...selected])].map(id=>{
+    const hint=field==='recordedOffset'?'':id==='archive'?'Смещение вычислено по часам записи и UTC':
+      id==='unnamed'?'Включая время из архива':id
+    return {id,name:caption(field,id),hint:[hint,'Операций — '+(counts.get(id)||0).toLocaleString('ru')].filter(Boolean).join(' · ')}
+  })
   return {field,label,selected,options}
 }))
 const previous=computed(()=>p.daily && !filtered.value && day.value===today.value && data.value?.total===0 ? data.value.earlier : null)
@@ -105,13 +107,13 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         <template v-if="!daily">
           <button class="link muted journal-sort" @click="filter.asc=!filter.asc"><Icon name="history" :size="16"/>{{filter.asc?'Сначала старые':'Сначала новые'}}</button>
           <TableExport view="journal" :query="clean.value" :data="data" :loading="loading" :error="clean.error||error"/>
-          <BulkActions :filter="clean.value" :disabled="loading||!data?.total" :precise="precise" @done="offset=0"/>
+          <BulkActions :filter="clean.value" :disabled="loading||!data?.total" :precise="precise" :range="filter.interval" @done="offset=0"/>
         </template>
       </template>
       <template v-if="precise" #time>
         <div class="cut-fields">
           <Picker v-for="f in timeFilters" :key="f.field" :selection="f.selected" :options="f.options"
-            :label="f.label" :placeholder="f.label" small glyph="time" @update:selection="selectTime(f.field,$event||[])"/>
+            :label="f.label" :placeholder="f.field==='recordedOffset'?'Смещение':f.label" small glyph="time" @update:selection="selectTime(f.field,$event||[])"/>
         </div>
       </template>
       <Picker :model-value="filter.target||''" @pick="filter.target=$event" :options="unitOptions" small empty="Без пересчёта" label="Валюта итога журнала"/>

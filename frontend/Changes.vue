@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {cutLabel,zone,historyTime,icon,iso,knownUnit,path,ruleText,type AssetChange,type Change,type Item} from './model'
+import {cutLabel,zone,historyTime,icon,iso,knownUnit,path,prefs,ruleText,type AssetChange,type Change,type Item} from './model'
+import TimeEdit from './TimeEdit.vue'
 import LineList from './LineList.vue'
 defineProps<{rows:Change[]}>()
 const names={create:'Добавлена операция',edit:'Операция изменена',void:'Операция удалена',settings:'Настройки счёта',
@@ -7,6 +8,7 @@ const names={create:'Добавлена операция',edit:'Операция
   add:'Дополнен справочник',remove:'Удалено из справочника',merge:'Объединение в справочнике',bulk:'Массовая правка',
   assign:'Привязка профиля'}
 function action(row:Change){
+  if(row.timeEdit)return 'Правка времени'
   const lines=row.result||row.prior
   if(Array.isArray(lines)&&lines[0]?.kind==='opening')
     return row.action==='void'?'Начальный остаток удалён':row.action==='create'?'Задан начальный остаток':'Начальный остаток изменён'
@@ -41,6 +43,7 @@ function summary(v:Item|AssetChange){
       <strong>{{action(row)}}</strong> <small>{{stamp(row.changed)}} · {{row.actor}}</small>
     </summary>
     <p v-if="row.reason" class="note">{{row.reason}}</p>
+    <TimeEdit v-if="row.timeEdit&&prefs.fineTime" :undo-version="row.version"/>
     <template v-for="(v,i) of [row.prior,row.result]" :key="i">
       <div v-if="v&&row.action!=='bulk'">
         <h3>{{i?'Стало':'Было'}}</h3>
