@@ -127,7 +127,7 @@ final class ReceiptAi
             if (!is_int($i) || !isset($remaining[$i]) || !is_int($category) || !is_string($note)
                 || mb_strlen($note)>1500 || str_contains($note,"\0")) continue;
             unset($remaining[$i]);
-            if (isset($ids[$category])) $data['items'][$i]['ref'] = $ids[$category];
+            if (isset($ids[$category])) $data['items'][$i]['ref'] = (string)$ids[$category];
             if ($note!=='' && (!str_contains($note,'___') || ($data['items'][$i]['quantity']??'')!=='')) {
                 $data['items'][$i]['template'] = $note;
             }

@@ -179,6 +179,8 @@ final readonly class ReceiptWorker
             if (!($current['details']??false) || $current['version']!==$config['version']) return;
             $proposed = $data;
             ReceiptAi::suggest($config['client'],['unknown'=>$items]+$context,$proposed);
+            // Reject bad suggestions before they can replace the seller's valid document.
+            ReceiptDocument::check($proposed);
             $current = $this->connection($job,$task);
             if (!($current['details']??false) || $current['version']!==$config['version']) return;
             $data = $proposed;

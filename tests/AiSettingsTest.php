@@ -135,6 +135,50 @@ final class AiSettingsTest extends TestCase
         },true,'me');
     }
 
+    public function testFiscalItemsSurviveInvalidSuggestionsAndNumericCatalogIds(): void
+    {
+        $settings = $this->settings;
+        $settings->manage(true,true,['own'=>true,'receiptItems'=>true,'token'=>bin2hex(random_bytes(16))]
+            +$settings->manage(true,false));
+        Database::inBook($this->db,'personal',function (Connection $db) use ($settings) {
+            $db->executeStatement("UPDATE objects SET hidden=true WHERE kind='account'");
+            $db->executeStatement("INSERT INTO objects(book,id,kind,name) VALUES
+                ('personal','123','account','Карта'),('personal','456','category','Покупки'),
+                ('personal',repeat('x',161),'category','Слишком длинный код')");
+            $inbox = new Drengi\Receipts($db,'UTC','me','Demo');
+            $source = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic=aaaa0000111122223333444455556666&crtd=2026-03-03T11:00:00Z&prc=5';
+            $id = $inbox->add(['source'=>$source,'request'=>$db->fetchOne('SELECT gen_random_uuid()')])['receipt']['id'];
+            $fetch = static fn($qr)=>['issuerTaxNumber'=>'00000000','iic'=>$qr['query']['iic'],'totalPrice'=>5,
+                'seller'=>['name'=>'Demo'],'items'=>[['name'=>'Tea','priceAfterVat'=>5]]];
+            $category = 'Слишком длинный код';
+            $send = static function ($url,$key,$input) use (&$category) {
+                $sent = json_decode($input['messages'][1]['content'],true);
+                $answer = ['suggestions'=>[['row'=>0,'category'=>array_search($category,$sent['categories'],true),'template'=>'Чай']]];
+                return ['choices'=>[['finish_reason'=>'stop','message'=>['content'=>json_encode($answer)]]]];
+            };
+            $worker = new Drengi\ReceiptWorker($db,$fetch,$settings,$send);
+            self::assertTrue($worker->process());
+            $row = $inbox->show($id)['receipt'];
+            self::assertTrue($row['evidence'],$row['issue']);
+            self::assertSame('Demo',$row['data']['seller']);
+            self::assertSame('Tea',$inbox->fiscal($id)['document']['items'][0]['name']);
+            self::assertArrayNotHasKey('ref',$row['data']['items'][0]);
+            self::assertStringContainsString('ИИ',$row['issue']);
+            self::assertSame('123',$row['data']['account']);
+            self::assertNotNull($row['op']);
+
+            $category = 'Покупки';
+            $inbox->change(['id'=>$id,'version'=>$row['revision'],'action'=>'retry']);
+            self::assertTrue($worker->process());
+            $retry = $inbox->show($id)['receipt'];
+            self::assertSame('',$retry['issue']);
+            self::assertSame('456',$retry['data']['items'][0]['ref']);
+            self::assertSame('Чай',$retry['data']['items'][0]['template']);
+            self::assertSame($row['op'],$retry['op']);
+            self::assertSame(1,$db->fetchOne('SELECT count(*) FROM history'));
+        },true,'me');
+    }
+
     public function testOnlyConsentingParticipantCanUseSelectedProvider(): void
     {
         $db = $this->db;

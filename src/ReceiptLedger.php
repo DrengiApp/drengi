@@ -60,7 +60,7 @@ final class ReceiptLedger
         if (empty($data['account'])) {
             $account = $preferences['receiptAccounts'][$method]??(($data['fallback']??'') ?: ($preferences['defaultAccount']??''));
             $accounts = array_keys($this->visible,'account',true);
-            if ($account==='' && count($accounts)===1) $account = $accounts[0];
+            if ($account==='' && count($accounts)===1) $account = (string)$accounts[0];
             if (($this->visible[$account]??'')==='account') $data['account'] = $account;
         }
         if (empty($data['asset'])) {
