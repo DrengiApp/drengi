@@ -472,8 +472,13 @@ async function main(){
     const [file]=fs.readdirSync(home+'/backups').filter(f=>f.endsWith('.tar'))
     const archive=home+'/backups/'+file
     assert.equal(fs.statSync(archive).mode&0o077,0)
-    run('tar',['-xf',archive,'-C',dir])
-    for(const key of ['login','init','server'])assert.ok(fs.readFileSync(dir+'/'+key).equals(fs.readFileSync(home+'/'+key)))
+    // bin/drengi sets umask 077. Preserve the Compose secrets' modes inside the private directory.
+    assert.equal(fs.statSync(dir).mode&0o077,0)
+    run('tar',['-xpf',archive,'-C',dir])
+    for(const key of ['login','init','server']){
+      assert.ok(fs.readFileSync(dir+'/'+key).equals(fs.readFileSync(home+'/'+key)))
+      assert.equal(fs.statSync(dir+'/'+key).mode&0o777,fs.statSync(home+'/'+key).mode&0o777)
+    }
     run('docker',[...postgres,'createdb','restore_test'])
     run('docker',[...postgres,'pg_restore','--exit-on-error','-d','restore_test'],true,fs.readFileSync(dir+'/ledger.dump'))
     assert.equal(sql(verify,'restore_test'),expected)
