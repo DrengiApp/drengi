@@ -317,10 +317,10 @@ async function main(){
       const tag=await change(data.actions.createTag,{name:'Проверка'},201)
       const renamed=await change(tag.actions.update,{expectedVersion:tag.version,name:'Поездка'},200)
       // Two different instants with the same wall time in Berlin.
-      const tx=await change(data.actions.createTransaction,{lines:[{type:'income',assetId:'usd',
+      const tx=await change(data.actions.createTransaction,{timezone:'Europe/Berlin',lines:[{type:'income',assetId:'usd',
         tagIds:[tag.id],accountId:'cash',amount:'1.20',occurredAt:'2025-10-26T02:30:00+02:00'}]},201)
       if(!tx.lines[0].sourceId)throw new Error('Missing default source')
-      const updated=await change(tx.actions.update,{expectedVersion:tx.version,
+      const updated=await change(tx.actions.update,{expectedVersion:tx.version,timezone:'Europe/Berlin',
         lines:[{id:tx.lines[0].id,occurredAt:'2025-10-26T02:30:00+01:00'}]},200)
       const unused=await change(data.actions.createTag,{name:'Свободный'},201)
       const deleted=await change(unused.actions.delete,undefined,200)

@@ -148,9 +148,12 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const [source]=(await call('find_catalog',{catalog:'sources',limit:1})).items
   assert.ok(category.isDefault && source.isDefault && !found.items[0].isDefault)
   await call('create_catalog_item',{requestId:randomUUID(),catalog:'tags',name:'Новый тег'},'invalid_parameter')
-  const common={accountId,assetId:'eur',occurredAt:'2026-10-25T02:30:00+02:00'}
+  const common={accountId,assetId:'eur',occurredAt:'2026-10-25T02:30:00+02:00',timezone:'Europe/Podgorica'}
   const requestId=randomUUID()
   const check={...common,requestId,items:[{amount:'2.40',categoryId,tagIds:[tag]},{amount:'1'}]}
+  const {timezone,...withoutZone}=check
+  await call('create_expense',withoutZone,'invalid_parameter')
+  await call('create_expense',{...check,timezone:'UTC'},'invalid_parameter')
   const both=await Promise.all([call('create_expense',check),call('create_expense',check)])
   assert.deepEqual(both.map(t=>t.replayed).sort(),[false,true])
   const tx=both.find(t=>!t.replayed).transaction
@@ -159,6 +162,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   assert.equal(tx.lines[0].category,'Дом / Ремонт')
   assert.equal(tx.lines[1].categoryId,category.id)
   assert.equal(tx.lines[0].occurredAt,'2026-10-25T00:30:00Z')
+  assert.equal((await call('get_transaction',{id:tx.id,timeDetails:true})).lines[0].recordedZone,timezone)
   assert.equal((await call('request_status',{requestId})).transactionId,tx.id)
   await restricted.call('request_status',{requestId},'not_found')
   await call('create_expense',{...check,items:[check.items[0]]},'idempotency_conflict')
@@ -187,7 +191,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const credited=await call('get_transaction',{id:limited.transactionId})
   assert.equal(credited.lines[0].source,'Грант')
   assert.equal(credited.lines[1].sourceId,source.id)
-  const transfer={occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
+  const transfer={timezone,occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
     amount:'10',requestId:randomUUID(),fee:{amount:'0.01'}}
   const moved=await call('create_transfer',transfer)
   assert.deepEqual(moved.transaction.lines.map(l=>l.amount),['-10.00','10.00','-0.01'])
@@ -221,6 +225,18 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   assert.equal(locked.counts.locked,1)
   await call('apply_time_change',{...past,previewToken:locked.previewToken,requestId:randomUUID()},'account_reconciled')
   assert.equal((await call('get_transaction',{id:original.id})).version,original.version)
+  const {name}=(await browser('catalog')).book
+  await browser('renameBook',{name,previous:name,previousTimezone:null,defaultTimezone:'Europe/Sofia'})
+  assert.equal((await call('get_budget')).timezone,'Europe/Sofia')
+  const local=await call('create_expense',{...withoutZone,requestId:randomUUID(),occurredAt:'2026-12-24T16:41:17'})
+  const detail=await call('get_transaction',{id:local.transactionId,timeDetails:true})
+  assert.ok(detail.lines.every(l=>l.recordedZone==='Europe/Sofia' && l.occurredAt==='2026-12-24T14:41:17Z'))
+  await call('edit_transaction',{requestId:randomUUID(),id:detail.id,expectedVersion:detail.version,timezone,
+    lines:detail.lines.map(l=>({id:l.id,occurredAt:l.wall}))})
+  const updated=await call('get_transaction',{id:detail.id,timeDetails:true})
+  assert.ok(updated.lines.every(l=>l.recordedZone===timezone && l.occurredAt==='2026-12-24T15:41:17Z'))
+  await call('void_transaction',{requestId:randomUUID(),id:detail.id,expectedVersion:updated.version,reason:'Проверка пояса'})
+  await browser('renameBook',{name,previous:name,previousTimezone:'Europe/Sofia',defaultTimezone:null})
   await writer.revoke()
   await restricted.revoke()
   console.log('OK MCP: five catalogs, create-only rights, receipts, atomic transfers, edits, cancellations, replay and conflicts')

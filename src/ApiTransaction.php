@@ -8,9 +8,11 @@ use Doctrine\DBAL\Connection;
 /** Adapt public line fields to Editor. Never forward client-supplied authors, overrides or book settings. */
 final class ApiTransaction
 {
+    public const TIME = '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?$';
+
     private array $scales;
 
-    public function __construct(private Connection $db, private string $zone) {}
+    public function __construct(private Connection $db, private string $zone, private ?string $recordingZone=null) {}
 
     public function __invoke(array $items, array $before): array
     {
@@ -19,7 +21,7 @@ final class ApiTransaction
         foreach ($items as $item) {
             if (!$before || ($item['add']??null)===true) {
                 if ($before) unset($item['add']);
-                $added[] = $this->line($item,[],$before[0]['moment']??null);
+                $added[] = $this->line($item,[],$before[0]??null);
                 continue;
             }
             $id = $item['id']??null;
@@ -42,7 +44,7 @@ final class ApiTransaction
         return $lines;
     }
 
-    private function line(array $item, array $row, ?string $firstMoment=null): array
+    private function line(array $item, array $row, ?array $first=null): array
     {
         $kind = $row['kind']??$item['type']??null;
         Problem::check(in_array($kind,['expense','income','transfer','exchange'],true),'Проверь тип позиции.');
@@ -78,16 +80,22 @@ final class ApiTransaction
         }
         if (array_key_exists('occurredAt',$item)) {
             $text = $item['occurredAt'];
-            Problem::check(is_string($text) && preg_match('/T\d\d:\d\d:\d\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/D',$text),
-                'Укажи occurredAt с точностью до секунды и часовым смещением.');
-            [,$instant] = Clock::imported($text,$this->zone);
-            $time = (new \DateTimeImmutable($instant))->setTimezone(Clock::zone($this->zone));
-            $row['when'] = $time->format(Clock::FORMAT);
-            // At the same instant Editor preserves the original clock, including for an added fee.
-            $previous = $row['moment']??$firstMoment;
-            if (!$previous || strtotime($previous)!==$time->getTimestamp()) {
-                // Disambiguate a repeated hour using the offset supplied by the client.
-                $row['fold'] = Clock::at($row['when'],$this->zone,null,0)[1]===$time->format('c') ? 0 : 1;
+            Problem::check(is_string($text) && preg_match('/'.self::TIME.'/D',$text,$match),
+                'Укажи occurredAt с датой и временем до секунды.');
+            $offset = $match[1]??null;
+            Problem::check($offset===null || $offset==='Z' || $this->recordingZone!==null,
+                'Для числового смещения укажи timezone с именем пояса IANA. Для UTC используй Z.');
+            $zone = $this->recordingZone??($offset==='Z'?'UTC':$this->zone);
+            $wall = str_replace('T',' ',substr($text,0,19));
+            [,$moment] = Clock::at($wall,$zone,offset:$offset==='Z'?'+00:00':$offset);
+            // Echoing an unchanged instant or adding a fee must preserve the original clock.
+            $previous = isset($row['moment']) ? $row : $first;
+            if ($previous && $this->recordingZone===null && strtotime($previous['moment'])===strtotime($moment)) {
+                $row += array_intersect_key($previous,array_flip(['when','wall','moment','zone']));
+            } else {
+                $row['when'] = $row['wall'] = $wall;
+                $row['moment'] = $moment;
+                $row['zone'] = $zone;
             }
         }
         Problem::check(isset($row['when'],$row['asset'],$row['account']),'Нужны occurredAt, assetId и accountId.');

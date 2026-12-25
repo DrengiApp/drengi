@@ -70,8 +70,7 @@ final class McpBudget
             unset($args['id']);
             $saved = $this->api->mcpWrite($resource,$id,$request,$args);
         } else {
-            $fields = ['lines'=>self::createLines($tool,$args)];
-            if (isset($args['reason'])) $fields['reason'] = $args['reason'];
+            $fields = ['lines'=>self::createLines($tool,$args)]+array_intersect_key($args,array_flip(['reason','timezone']));
             $saved = $this->api->mcpWrite('transactions',null,$request,$fields);
         }
         // A replay can refer to an operation edited or cancelled later. Keep the historical receipt intact.

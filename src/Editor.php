@@ -19,7 +19,7 @@ final class Editor
     }
 
     /** Called inside Database::inBook's write transaction. No partial transfer or receipt. */
-    public function run(string $action, array $data, ?string $apiKeyId=null, ?callable $prepareLines=null): array
+    public function run(string $action, array $data, ?string $apiKeyId=null, ?ApiTransaction $prepareLines=null): array
     {
         $token = $data['request'] ?? '';
         Problem::check(is_string($token) && preg_match(self::REQUEST_ID,$token)===1,
@@ -118,9 +118,7 @@ final class Editor
                 Problem::check($before && preg_match('/\S/u',$reason), 'Напиши причину удаления.');
                 $after = [];
             } else {
-                // Map partial updates only after replay and version checks, while the book is locked.
-                if ($prepareLines) $data['lines'] = $prepareLines($data['lines'],$before);
-                $after = $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId));
+                $after = $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId),$prepareLines);
                 $action = $before ? 'edit' : 'create';
             }
             (new PostingRules($this->db,$this->zone))->check($before, $after, ($data['once']??false) === true);
@@ -274,9 +272,11 @@ final class Editor
         return trim($text);
     }
 
-    private function validate(array $data, array $before, callable $createTag): array
+    private function validate(array $data, array $before, callable $createTag, ?ApiTransaction $prepareLines=null): array
     {
         $items = $data['lines'] ?? [];
+        // Map partial updates only after replay and version checks, while the book is locked.
+        if ($prepareLines) $items = $prepareLines($items,$before);
         $limit = $this->purchaseAuthor!==null ? 1000 : max(150,count($before));
         // Splitting an imported expense also preserves an unknown (NULL) author.
         $author = $this->purchaseAuthor!==null && $before ? $before[0]['author'] : ($this->purchaseAuthor??$this->member);
@@ -320,7 +320,12 @@ final class Editor
                 'transfer','exchange' => $ref===null,
                 default => false,
             }, 'Проверь тип, знак суммы и категорию.');
-            [$wall,$moment,$zone] = Clock::at($item['when']??'', $this->zone, $old ?? $before[0] ?? null, $item['fold']??null);
+            if ($prepareLines) {
+                // ApiTransaction only supplies validated clocks and unchanged database values.
+                ['wall'=>$wall,'moment'=>$moment,'zone'=>$zone]=$item;
+            } else {
+                [$wall,$moment,$zone] = Clock::at($item['when']??'', $this->zone, $old ?? $before[0] ?? null, $item['fold']??null);
+            }
             $note = $item['note']??'';
             if (!$old || $note!==$old['note']) $note = self::text($note,1500);
             if (isset($item['previousNote'])) {

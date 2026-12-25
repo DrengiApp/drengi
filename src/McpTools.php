@@ -15,7 +15,7 @@ final class McpTools
     private const OFFSET = ['offset'=>['type'=>'integer','minimum'=>0]];
     private const NEXT = ['nextOffset'=>['type'=>['integer','null']]];
     private const MONEY = ['assetId'=>self::ID,'assetCode'=>self::TEXT,'amount'=>self::TEXT];
-    private const ZONE = ['timezone'=>['type'=>'string','description'=>'IANA zone. Defaults to member zone or UTC.']];
+    private const ZONE = ['timezone'=>['type'=>'string','description'=>'IANA zone. Defaults to the member or service account zone, then the budget zone, then UTC.']];
     private const PERIOD = ['from'=>self::DATE,'to'=>self::DATE]+self::ZONE;
     private const EXACT = [
         'timeBasis'=>['type'=>'string','enum'=>['instant','wall'],'description'=>'Use fromAt and beforeAt instead of from/to. Wall = recorded clock.'],
@@ -135,7 +135,9 @@ final class McpTools
         $request = ['requestId'=>$uuid,'reason'=>$reason];
         $receipt = ['requestId'=>$text,'action'=>$text,'version'=>$text];
         $saved = $receipt+['transactionId'=>$text,'replayed'=>['type'=>'boolean']];
-        $when = ['type'=>'string','format'=>'date-time','description'=>'To the second with Z or a UTC offset.'];
+        $when = ['type'=>'string','pattern'=>ApiTransaction::TIME,
+            'description'=>'YYYY-MM-DDTHH:mm:ss in timezone or the account/budget default. Z means UTC. Numeric offsets require a matching explicit timezone.'];
+        $recording = ['timezone'=>$text+['description'=>'IANA zone for supplied occurredAt values, e.g. Europe/Podgorica. For repeated hours include the matching offset in occurredAt.']];
         $amount = ['type'=>'string','pattern'=>'^(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$',
             'description'=>'Positive decimal string, no rounding.'];
         $notes = ['note'=>['type'=>'string','maxLength'=>1500],
@@ -145,7 +147,7 @@ final class McpTools
         $can = static fn($scope)=>in_array($scope,$permissions,true);
 
         if ($can('transactions:create')) {
-            $create = $request+['occurredAt'=>$when];
+            $create = $request+['occurredAt'=>$when]+$recording;
             foreach (['expense'=>'categoryId','income'=>'sourceId'] as $type=>$ref) {
                 $item = self::object([$ref=>$id,'amount'=>$amount]+$notes,['amount']);
                 yield self::tool('create_'.$type,$type==='expense'?'Добавить расход':'Добавить доход',
@@ -175,7 +177,7 @@ final class McpTools
             yield self::tool('edit_transaction','Исправить операцию',
                 'Read get_transaction first. Pass changed lines by line id, with signed amounts (negative for expense, debit or fee). '
                 .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true to append one with the same defaults as creation.',
-                $edit+['lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion','lines'],$saved,true);
+                $edit+$recording+['lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion','lines'],$saved,true);
             $filter=self::object(self::FILTERS+self::EXACT+['from'=>self::DATE,'to'=>self::DATE,
                 'type'=>$datedType,'category'=>$id,'source'=>$id,'text'=>$text]);
             $rule=self::object(['id'=>$id,'expectedVersion'=>$edit['expectedVersion'],'filter'=>$filter,

@@ -187,7 +187,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
 }
 
 async function writes({get,record,browser,owner,base,links,member,token,defaultCategory,defaultSource}){
-  const service=await owner('createServiceAccount',{name:'Импорт чеков'})
+  const service=await owner('createServiceAccount',{name:'Импорт чеков',timezone:'Europe/Podgorica'})
   const bot=await owner('createApiKey',{owner:service.id,name:'Загрузка',scope:'catalog',writes:['create']})
   const editor=await browser('createApiKey',{owner:member.member,name:'Сверка',scope:'ledger',writes:['create','update','void']})
   const headers=key=>({Authorization:'Bearer '+key.token})
@@ -217,7 +217,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   await read(bot,links.balances,403)
   const view=await read(editor,base+'api/v1')
   assert.deepEqual(view.permissions.slice(-3),['transactions:create','transactions:update','transactions:void'])
-  const line={type:'expense',occurredAt:'2025-02-01T17:00:00+01:00',accountId:'cash',assetId:'eur',
+  const line={type:'expense',occurredAt:'2025-02-01T16:00:00Z',accountId:'cash',assetId:'eur',
     categoryId:'food',amount:'-12.50',note:'Суп',tagIds:[]}
   const payload={lines:[line]}, request=randomUUID()
   await send({token},create,payload,403)
@@ -229,7 +229,8 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   for(const invalid of [{...payload,once:true},{...payload,owner:'me'},{...payload,expectedVersion:'0'},[],
     ...[{amount:-12.5},{amount:'-1.234'},{minor:'-1250'},{authorId:'me'},{id:'1'},{tagIds:[null]},
       {categoryId:''},{categoryId:null},{categoryId:'missing'},{categoryId:defaultSource},
-      {type:'opening'},{occurredAt:'2025-02-01T17:00:00'},{occurredAt:'2025-02-30T17:00:00Z'}].map(i=>({lines:[{...line,...i}]}))]){
+      {type:'opening'},{occurredAt:'2025-02-01T17:00'},{occurredAt:'2025-02-30T17:00:00Z'},
+      {occurredAt:'2025-02-01T17:00:00+01:00'},{occurredAt:'2025-02-01T16:00:00+00:00'}].map(i=>({lines:[{...line,...i}]}))]){
     await send(bot,create,invalid,422)
   }
   const [a,b]=await Promise.all([send(bot,create,payload,201,request),send(bot,create,payload,201,request)])
@@ -248,6 +249,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const tx=await read(editor,links.transactions+'/'+a.transactionId)
   assert.equal(tx.lines[0].authorId,bot.owner)
   assert.equal(tx.lines[0].occurredAt,'2025-02-01T16:00:00Z')
+  assert.equal((await read(editor,tx.links.self+'?timeDetails=true')).lines[0].recordedZone,'UTC')
   assert.equal(tx.lines[0].minor,'-1250')
   assert.equal((await browser('operation',{op:tx.id})).changes[0].actor,'Импорт чеков · API')
   const {update,void:cancel}=tx.actions, id=tx.lines[0].id
@@ -265,6 +267,8 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   await send(editor,update,{...split,lines:[{id,categoryId:''}]},422)
   await send(editor,update,{...split,lines:[{id,note:'1'},{id,note:'2'}]},422)
   await send(editor,update,{...split,lines:[{id,remove:true}]},422)
+  await send(editor,update,{expectedVersion:tx.version,timezone:'Europe/Sofia',lines:[{id,note:'Обед'}]},422)
+  await send(editor,update,{expectedVersion:tx.version,lines:[{id,occurredAt:'2025-02-01T17:00:00+01:00'}]},422)
   const editId=randomUUID()
   const edited=await send(editor,update,split,200,editId)
   assert.equal((await send(editor,update,split,200,editId)).replayed,true)
@@ -319,6 +323,8 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const settings=async change=>browser('settings',{request:randomUUID(),account:'card',
     revision:(await browser('catalog')).revision,...change})
   await settings({through:'2025-02-01T16:00:00Z'})
+  const localPayment={timezone:'Europe/Podgorica',lines:pair.map(l=>({...l,occurredAt:'2025-02-01T17:00:00'}))}
+  assert.equal((await send(editor,create,localPayment,409)).error.code,'account_reconciled')
   const locked=(await read(editor,links.self)).links.updates
   const applyTime={method:'POST',href:links.self+'/time-changes'}
   const previewTime={method:'POST',href:applyTime.href+'/preview'}
@@ -395,6 +401,36 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   assert.deepEqual(small.lines.map(l=>l.minor),['-100','1'])
   await catalogs({read,send,browser,owner,editor,bot,member,links,token,tx:small,create,payload})
   await send(editor,small.actions.void,{expectedVersion:small.version,reason:'Проверка обмена'})
+  const local=(occurredAt,timezone)=>({timezone,lines:[{...line,occurredAt}]})
+  const city='Europe/Podgorica',fold='2026-10-25T02:30:00'
+  for(const zone of [null,'device','+01:00','archive',42])await send(bot,create,local(fold,zone),422)
+  await send(bot,create,local('2026-03-29T02:30:00'),422)
+  await send(bot,create,local('2026-03-29T02:30:00+01:00',city),422)
+  await send(bot,create,local('2026-07-12T12:00:00+01:00',city),422)
+  await send(bot,create,local('2026-07-12T12:00:00Z',city),422)
+  const ambiguous=await send(bot,create,local(fold),409)
+  assert.match(ambiguous.error.message,/Europe\/Podgorica.*\+02:00.*\+01:00/)
+  const clockRequest=randomUUID(),winter=local('2026-12-24T16:41:17')
+  const saved=await send(bot,create,winter,201,clockRequest)
+  const inspect=()=>read(editor,links.transactions+'/'+saved.transactionId+'?timeDetails=true')
+  const winterTx=await inspect()
+  const clockOf=t=>[t.lines[0].wall,t.lines[0].recordedZone,t.lines[0].occurredAt]
+  assert.deepEqual(clockOf(winterTx),['2026-12-24T16:41:17',city,'2026-12-24T15:41:17Z'])
+  await owner('profile',{target:service.id,name:'Импорт чеков',timezone:'Europe/Sofia',
+    previous:{name:'Импорт чеков',icon:null,active:true,timezone:city}})
+  assert.ok((await send(bot,create,winter,201,clockRequest)).replayed)
+  assert.equal((await send(bot,create,{...winter,timezone:city},409,clockRequest)).error.code,'idempotency_conflict')
+  const changeClock=async(t,fields,timezone)=>{
+    await send(editor,t.actions.update,{expectedVersion:t.version,timezone,lines:[{id:t.lines[0].id,...fields}]})
+    return inspect()
+  }
+  const annotated=await changeClock(winterTx,{note:'Ужин'})
+  assert.deepEqual(clockOf(annotated),clockOf(winterTx))
+  const firstHour=await changeClock(annotated,{occurredAt:fold+'+02:00'},city)
+  assert.deepEqual(clockOf(firstHour),[fold,city,'2026-10-25T00:30:00Z'])
+  const secondHour=await changeClock(firstHour,{occurredAt:fold+'+01:00'},city)
+  assert.deepEqual(clockOf(secondHour),[fold,city,'2026-10-25T01:30:00Z'])
+  await send(editor,secondHour.actions.void,{expectedVersion:secondHour.version,reason:'Проверка пояса'})
   await owner('revokeApiKey',{id:bot.id})
   await send(bot,create,payload,401)
   await browser('revokeApiKey',{id:editor.id})

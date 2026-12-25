@@ -385,7 +385,7 @@ final class ApiV1
             Problem::check(!(array)$body,'Проверь поля запроса.');
             $saved = $editor->run('void',$data,$actor['id']);
         } else {
-            Problem::check(!array_diff(array_keys((array)$body),['lines']),'Проверь поля запроса.');
+            Problem::check(!array_diff(array_keys((array)$body),['lines','timezone']),'Проверь поля запроса.');
             $lines = $body->lines??null;
             Problem::check(is_array($lines) && count($lines)>=1 && count($lines)<=150,'Передай от 1 до 150 позиций.');
             foreach ($lines as $line) {
@@ -394,7 +394,12 @@ final class ApiV1
                 ksort($item); // Object field order does not change the identity of a request.
                 $data['lines'][] = $item;
             }
-            $saved = $editor->run('save',$data,$actor['id'],new ApiTransaction($this->db,$this->zone));
+            if (property_exists($body,'timezone')) {
+                Problem::check(is_string($body->timezone) && array_column($data['lines'],'occurredAt'),
+                    'Передай timezone вместе с occurredAt.');
+                $data['timezone'] = Clock::zone($body->timezone)->getName();
+            }
+            $saved = $editor->run('save',$data,$actor['id'],new ApiTransaction($this->db,$this->zone,$data['timezone']??null));
         }
         return $this->receipt($data['request'])+['replayed'=>$saved['replayed']];
     }

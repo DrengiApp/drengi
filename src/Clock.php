@@ -76,9 +76,9 @@ final class Clock
     }
 
     // Preserve the recorded instant, including the correct occurrence of a repeated hour.
-    public static function at(string $text, string $zone, ?array $old=null, ?int $fold=null): array
+    public static function at(string $text, string $zone, ?array $old=null, ?int $fold=null, ?string $offset=null): array
     {
-        if ($old && $text === $old['when'] && $fold === null) {
+        if ($old && $text === $old['when'] && $fold === null && $offset===null) {
             return [$old['wall'], $old['moment'], $old['zone']];
         }
         self::day(substr($text,0,10));
@@ -94,8 +94,13 @@ final class Clock
             }
         }
         Problem::check((bool)$options, 'При переводе часов такого времени нет. Выбери другое время.');
+        if ($offset!==null) {
+            Problem::check(isset($options[$offset]),'Смещение не подходит к поясу на эту дату. Проверь перевод часов.');
+            return [$text,$options[$offset]->format('c'),$zone];
+        }
         if (count($options)>1 && !in_array($fold, [0,1], true)) {
-            throw new Problem('Часы перевели назад. Уточни смещение.', 409, ['offsets'=>array_keys($options)]);
+            $offsets = array_keys($options);
+            throw new Problem('Часы перевели назад. Уточни смещение для '.$zone.' ('.implode(' или ',$offsets).').',409,compact('offsets'));
         }
         $d = array_values($options)[count($options)>1 ? $fold : 0];
         return [$text, $d->format('c'), $zone];
