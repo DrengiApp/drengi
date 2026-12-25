@@ -117,7 +117,7 @@ if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.s
 export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
 const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
-  pickerFolded:[] as string[],
+  pickerFolded:[] as string[],favoriteAccounts:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,fineTime:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
   balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
@@ -344,6 +344,15 @@ export function placement(value:string) {
 }
 export const accounts = computed(()=>list('account'))
 export const groupAccounts = computed(()=>list('account',true))
+// Удалённый счёт мог остаться в личных настройках с другого устройства.
+export const favoriteAccounts=computed(()=>prefs.favoriteAccounts.filter(id=>{
+  const kind=items.value[id]?.kind
+  return kind==='account'||kind==='folder'
+}))
+export function toggleFavorite(id:string){
+  const ids=favoriteAccounts.value
+  prefs.favoriteAccounts=ids.includes(id)?ids.filter(key=>key!==id):[...ids,id]
+}
 export function defaultAccount():string {
   const rows = accounts.value.filter(x=>!x.hidden)
   if(rows.some(o=>o.id===prefs.defaultAccount))return prefs.defaultAccount
@@ -684,6 +693,7 @@ async function legacySettings(next:Catalog){
   if(raw && !Object.keys(viewer.preferences).length){
     const values:Partial<Preferences>={}
     for(const [key,v] of Object.entries(defaults)){
+      if(key==='favoriteAccounts')continue
       const value=raw[key]
       if(Array.isArray(v)?Array.isArray(value)&&value.length<=4000&&value.every(i=>typeof i==='string'&&i.length<=128):
         typeof v==='boolean'?typeof value==='boolean':key!=='headerColor'&&key!=='defaultAccount'&&next.assets.some(a=>a.id===value))

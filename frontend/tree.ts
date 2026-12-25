@@ -8,7 +8,22 @@ const sections=[
   {id:':category',name:'Категории расходов'}, {id:':source',name:'Источники доходов'}
 ]
 
-export function treeRows(options:Choice[],matches:Choice[],folds:string[]){
+// Первая видимая звезда в ветке задаёт место всей ветки среди соседей.
+export function accountOrder(favorites:string[], visible:Set<string>){
+  const rank=new Map<string,number>()
+  for(const id of favorites){
+    if(!visible.has(id))continue
+    let key:string|null=id
+    while(key&&!rank.has(key)){
+      rank.set(key,rank.size)
+      const row:Item|undefined=items.value[key]
+      key=row?.parent || (row?.excluded?':excluded':row?.debt?':debt':null)
+    }
+  }
+  return (a:Choice,b:Choice)=>(rank.get(a.id)??rank.size)-(rank.get(b.id)??rank.size)
+}
+
+export function treeRows(options:Choice[],matches:Choice[],folds:string[],favorites:string[]=[]){
   const allowed=new Set(options.map(o=>o.id))
   const mixed=options.some(o=>items.value[o.id]?.kind==='source') && options.some(o=>items.value[o.id]?.kind==='category')
   const ids=new Set<string>()
@@ -30,7 +45,13 @@ export function treeRows(options:Choice[],matches:Choice[],folds:string[]){
     result.push({...row,guides,branch,folded,group:!allowed.has(row.id),folder:!items.value[row.id]||items.value[row.id].kind==='folder'})
     if(!folded)sub.forEach((child,i)=>visit(child,[...guides,{id:row.id,trunk:i<sub.length-1}]))
   }
-  for(const root of children.get(null)||[])visit(root,[])
-  for(const section of sections)if(children.has(section.id)||matches.some(o=>o.id===section.id))visit(section,[])
+  const roots:Choice[]=[...children.get(null)||[]]
+  for(const section of sections)if(children.has(section.id)||matches.some(o=>o.id===section.id))roots.push(section)
+  if(favorites.length){
+    const compare=accountOrder(favorites,ids)
+    roots.sort(compare)
+    for(const group of children.values())group.sort(compare)
+  }
+  for(const root of roots)visit(root,[])
   return result
 }

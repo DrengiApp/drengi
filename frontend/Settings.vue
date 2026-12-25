@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,accounts,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
+import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
@@ -170,10 +170,6 @@ async function save(){
     <template v-else-if="screen==='preferences'">
       <MemberZone v-model:busy="busy"/>
       <label class="inline"><input type="checkbox" v-model="prefs.fineTime">Тонкая работа со временем</label>
-      <div class="field">
-        <span>Счёт по умолчанию</span>
-        <Picker v-model="prefs.defaultAccount" :options="accounts.filter(a=>!a.hidden)" label="Счёт по умолчанию" empty="Автоматически"/>
-      </div>
       <div class="field">
         <span>Валюта отчётов</span>
         <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>

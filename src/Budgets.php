@@ -401,8 +401,11 @@ final readonly class Budgets
                     ($value==='' || ($field==='defaultAccount'
                         ? $this->db->fetchOne("SELECT 1 FROM objects WHERE kind='account' AND id=?",[$value])
                         : $this->db->fetchOne('SELECT 1 FROM assets WHERE id=?',[$value]))),
-                'pickerFolded','catalogFolded','folded' => is_array($value) && array_is_list($value)
-                    && count($value)<=4000 && array_all($value,static fn($v)=>is_string($v) && strlen($v)<=256 && !str_contains($v,"\0")),
+                'pickerFolded','catalogFolded','folded','favoriteAccounts' => is_array($value) && array_is_list($value)
+                    && count($value)<=4000 && array_all($value,static fn($v)=>is_string($v) && strlen($v)<=256 && !str_contains($v,"\0"))
+                    && ($field!=='favoriteAccounts' || !$value || count($value)===(int)$this->db->fetchOne(
+                        "SELECT count(*) FROM objects WHERE kind IN ('account','folder') AND id IN (SELECT jsonb_array_elements_text(?::jsonb))",
+                        [json_encode($value,JSON_THROW_ON_ERROR)])),
                 'masked','month','monthFolded','tags','debts','archive','zeros','balanceFilters','dailyFilter',
                 'dailyFollowForm','journalFilters','reportFilters','journalTotals','reportByAccount','totalOpen',
                 'balanceConvert','reportCurrent','statementCurrent','receiptAuto','fineTime' => is_bool($value),

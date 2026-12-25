@@ -2,6 +2,8 @@
 import {computed,nextTick,reactive,ref,shallowRef,watch} from 'vue'
 import {api,archivedBy,assetKind,bootstrap,changes,clean,cutLabel,excludedFolder,icon,instruments,items,list,parentsFor,path,placement,prefs,requestKey,state,toast,today,toggleFold,unitOptions,units,type Choice,type Filters,type Go,type Item} from './model'
 import Account from './Account.vue'
+import AccountFavorite from './AccountFavorite.vue'
+import AccountChoices from './AccountChoices.vue'
 import CatalogActions from './CatalogActions.vue'
 import IconGallery from './IconGallery.vue'
 import {useOrder} from './order'
@@ -113,7 +115,8 @@ async function save(){
       <button v-for="(label,k) of labels" :key="k" :aria-pressed="tab===k" @click="tab=k">{{label}}</button>
     </div>
     <div class="flex wrap">
-      <div class="searchbox"><Icon name="search"/><input type="search" aria-label="Найти в справочнике" v-model="search" placeholder="Поиск по названию"></div>
+      <div class="searchbox"><Icon name="search"/><input type="search" aria-label="Найти в справочнике" v-model="search" :placeholder="tab==='account'?'Найти счёт':'Поиск по названию'"></div>
+      <AccountChoices v-if="tab==='account'"/>
       <label class="inline muted micro" v-if="archive||hiddenCount"><input type="checkbox" v-model="archive">Показать скрытые{{q?' ('+hiddenCount+')':''}}</label>
     </div>
     <div class="empty" v-if="!rows.length">Совпадений нет</div>
@@ -150,6 +153,7 @@ async function save(){
           <Icon name="list" class="journal-icon"/><span class="inline">В журнал<Icon name="next" :size="14"/></span>
         </button>
       </div>
+      <AccountFavorite v-if="tab==='account'&&!r.group" :id="r.id"/>
       <button v-if="!r.group" class="iconbtn" title="Настроить" @click="configure(r.id)"
         :aria-label="'Настроить '+rowName(r)"><Icon name="settings"/></button>
       <button v-if="movable(r)" class="iconbtn grip" :disabled="order.busy"
