@@ -3,7 +3,7 @@ import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} 
 import {accounts,api,changes,Failure,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,zone,
   type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
 import {instants,localDate} from './dateTime'
-import {description,missing,numberPattern,numberText,price,showQuantity} from './receipt'
+import {description,missing,numberPattern,numberText,price,receiptIssue,showQuantity} from './receipt'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import Icon from './Icon.vue'
@@ -48,6 +48,8 @@ const items=computed(()=>(data.value?.items||[]).map((item,i)=>({
 })))
 const pending=computed(()=>items.value.filter(r=>r.missing||r.ai))
 const visible=computed(()=>only.value?pending.value:items.value)
+const retryQr=computed(()=>row.value?.fiscal&&!row.value.evidence&&!row.value.completed&&!row.value.pending
+  &&!data.value?.duplicate&&!items.value.length)
 const free=computed(()=>numberText(data.value?.total)==='0')
 const method=(code:string)=>code==='CASH'?'Наличные':code==='CARD'?'Карта':code
 const singlePayment=computed(()=>{
@@ -74,7 +76,8 @@ function set(result:ReceiptReview){
   receiptCount.value=result.count
   before.value=JSON.stringify(data.value)
   newer.value=undefined
-  details.value=!!issue.value
+  details.value=!!issue.value||!data.value.items.length
+  if(!data.value.items.length)only.value=false
   different.value=false
   error.value=''
 }
@@ -198,7 +201,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
     <template v-if="row&&data">
       <div class="between headline">
         <div class="field">
-          <h3>{{data.seller||'Без названия'}}</h3>
+          <h3>{{data.seller||(retryQr?'Чек по QR-коду':'Без названия')}}</h3>
           <small>{{label(row.buyer)}} · {{iso(data.when)}} {{data.when.slice(11,16)}}<template v-if="zone!==data.zone"> · {{data.zone}}</template></small>
           <small v-if="data.estimated&&!row.completed">Взято время отправки чека</small>
         </div>
@@ -224,7 +227,10 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
           {{f.mime==='application/pdf'?'PDF':'Снимок'}} {{f.page}}{{f.stored?'':' · нет файла'}}
         </button>
       </div>
-      <p v-if="row.issue" class="warn">{{row.issue}}</p>
+      <div v-if="row.issue||retryQr" class="warn">
+        <span role="status"><template v-if="retryQr">QR-код прочитан. </template>{{receiptIssue(row.issue)||'Чек продавца не сохранён.'}}</span>
+        <button v-if="retryQr" type="button" class="soft" :disabled="busy" @click="ask='retry'">Распознать заново</button>
+      </div>
       <div v-if="row.pending" class="stack">
         <p class="inline muted" role="status"><Icon name="time"/>Чек в обработке. Можно закрыть и вернуться позже.</p>
         <button class="soft" :disabled="busy" @click="change('draft')">Перейти к ручному вводу</button>
@@ -301,9 +307,9 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
             <small>Укажи общую скидку суммой, только если она ещё не учтена в товарах. Доли посчитаем по итоговой сумме.</small>
           </details>
         </template>
-        <div class="between wrap" v-if="data.items.length">
+        <div class="between wrap" v-if="data.items.length||!row.completed">
           <h3>Товары</h3>
-          <div class="segment flex" v-if="!row.completed">
+          <div class="segment flex" v-if="!row.completed&&data.items.length">
             <button type="button" :aria-pressed="!only" @click="only=false">Все {{items.length}}</button>
             <button type="button" :aria-pressed="only" @click="only=true">Проверить {{pending.length}}</button>
           </div>
@@ -334,6 +340,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
           </li>
         </ol>
         <p v-else-if="only" class="muted micro">Нет спорных позиций. Подтверждение сохранит весь чек.</p>
+        <small v-else-if="!row.completed">{{row.evidence?'В чеке продавца нет списка товаров.':'Список товаров пуст.'}} Добавь позиции вручную<template v-if="data.total"> или внеси итог одной строкой</template>.</small>
         <div v-if="!row.completed&&!data.fiscalItems" class="flex wrap">
           <button type="button" class="link" :disabled="busy" @click="edit=data.items.length"><Icon name="add" :size="17"/>Добавить позицию</button>
           <button type="button" v-if="!data.items.length&&data.total" class="soft" :disabled="busy" @click="single">Внести итог одной строкой</button>
@@ -349,12 +356,12 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
           </div>
           <div class="flex wrap">
             <button class="soft" type="button" :disabled="busy" @click="change('draft')">Сохранить черновик</button>
-            <button class="primary" type="button" :disabled="busy" @click="confirm">{{next?'Подтвердить и далее':'Подтвердить разбор'}}</button>
+            <button class="primary" type="button" :disabled="busy||!items.length" @click="confirm">{{next?'Подтвердить и далее':'Подтвердить разбор'}}</button>
           </div>
         </div>
       </template>
       <div class="between wrap">
-        <button type="button" v-if="!row.pending&&!row.completed" class="link muted" :disabled="busy" @click="ask='retry'">Распознать заново</button>
+        <button type="button" v-if="!row.pending&&!row.completed&&!retryQr" class="link muted" :disabled="busy" @click="ask='retry'">Распознать заново</button>
         <button type="button" class="link negative" :disabled="busy" @click="ask='delete'">Удалить чек</button>
       </div>
       <ReceiptPosition v-if="edit!==undefined" :position="edit+1" :item="data.items[edit]||preset" :currency="data.currency"
@@ -377,7 +384,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
     <button class="danger" @click="change('delete')">Удалить чек</button>
   </Modal>
   <Modal v-if="ask==='retry'" title="Распознать чек заново?" @close="ask=undefined">
-    <p>Новые данные могут заменить черновик. Для чека без расхода действуют настройки автоматического списания.</p>
+    <p>Новые данные могут заменить черновик. {{row?.op?'Привязанный расход останется в журнале. Повторного списания не будет.':'Для чека без расхода действуют настройки автоматического списания.'}}</p>
     <button class="primary" @click="change('retry')">Распознать заново</button>
   </Modal>
   <Modal v-if="printed" title="Чек продавца" wide @close="printed=false">

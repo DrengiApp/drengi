@@ -1,6 +1,10 @@
 import {archivedBy,hidden,items,unitOptions,type ReceiptItem} from './model'
 
 export const numberPattern=String.raw`\d{1,19}([.,]\d{1,18})?`
+export function receiptIssue(issue:string){
+  // Older workers stored a form validation error when they discarded the parsed document.
+  return issue==='Проверь поля чека.'?'Не удалось сохранить результат распознавания.':issue
+}
 export function numberText(value?:string){
   return (value||'').trim().replace('.',',').replace(/^0+(?=\d)/,'').replace(/(,\d*?)0+$/,'$1').replace(/,$/,'')
 }

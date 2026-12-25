@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {onActivated,onBeforeUnmount,onDeactivated,ref,watch} from 'vue'
 import {changes,iso,label,receiptCount,type ReceiptRow} from './model'
-import {price} from './receipt'
+import {price,receiptIssue} from './receipt'
 import {useData} from './useData'
 import Icon from './Icon.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
@@ -66,7 +66,7 @@ function status(row:ReceiptRow){
             <span class="field">
               <strong>{{title(row)}}</strong>
               <small>{{iso(row.when||row.created)}} · {{(row.when||row.created).slice(11,16)}} · {{label(row.buyer)}}<template v-if="row.items"> · Товаров {{row.items}}</template></small>
-              <small v-if="row.issue" class="negative">{{row.issue}}</small>
+              <small v-if="row.issue" class="negative">{{receiptIssue(row.issue)}}</small>
               <small v-else-if="row.pending">В обработке</small>
               <small v-else-if="row.ai&&!completed" class="inline ai"><Icon name="sparkle" :size="14"/>Распознал ИИ</small>
             </span>
