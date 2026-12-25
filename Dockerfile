@@ -25,14 +25,17 @@ FROM base AS packages
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 RUN apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates
 COPY composer.json composer.lock ./
-RUN composer install --no-plugins --no-scripts --no-dev --prefer-dist --no-progress --no-interaction --no-autoloader
+# Set dependency permissions in the cached layer, before copying application code.
+RUN composer install --no-plugins --no-scripts --no-dev --prefer-dist --no-progress --no-interaction --no-autoloader \
+    && chmod -R a+rX vendor
 COPY src/ src/
 COPY migrations/ migrations/
 COPY contracts/openapi.json contracts/openapi.json
 COPY VERSION LICENSE ./
 COPY bin/console bin/console
 COPY public/index.php public/index.php
-RUN composer dump-autoload --no-dev --classmap-authoritative --no-plugins --no-scripts && chmod -R a+rX /app
+RUN composer dump-autoload --no-dev --classmap-authoritative --no-plugins --no-scripts \
+    && chmod -R a+rX bin src migrations contracts public VERSION LICENSE composer.json composer.lock
 
 FROM packages AS tests
 RUN composer install --no-plugins --no-scripts --prefer-dist --no-progress --no-interaction
