@@ -8,6 +8,10 @@ version=$(<VERSION)
   echo 'Проверь номер сборки в VERSION.' >&2; exit 1;
 }
 if [[ ${1:-} == version ]]; then echo "$version"; exit; fi
+if [[ ${1:-} == release ]]; then
+  [[ $# == 1 && -f tools/release.py ]] || { echo 'Запусти bin/drengi release в рабочей копии Git.' >&2; exit 2; }
+  exec python3 tools/release.py
+fi
 if [[ ${1:-} == bundle ]]; then
   # Only tracked build inputs, never the working directory or its local settings.
   mkdir -p var
@@ -151,7 +155,7 @@ case "${1:-}" in
     compose run -T --rm --no-deps rates php -d extension=pcntl bin/console rates "$@" ;;
   backup) backup ;;
   test) source bin/test ;;
-  *) echo 'bin/drengi version | bundle
+  *) echo 'bin/drengi version | bundle | release
 bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | update
 bin/drengi [sandbox] setup | start | open | rates [--full] | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | stop | update | test [ui|accounts|ci]' >&2; exit 2 ;;
 esac
