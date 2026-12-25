@@ -17,7 +17,7 @@ export const activeAccountTree=computed(()=>{
 })
 
 // Первая видимая звезда в ветке задаёт место всей ветки среди соседей.
-export function accountOrder(favorites:string[], visible:Set<string>){
+export function favoriteOrder(favorites:string[], visible:Set<string>){
   const rank=new Map<string,number>()
   for(const id of favorites){
     if(!visible.has(id))continue
@@ -28,7 +28,8 @@ export function accountOrder(favorites:string[], visible:Set<string>){
       key=row?.parent || (row?.excluded?':excluded':row?.debt?':debt':null)
     }
   }
-  return (a:Choice,b:Choice)=>(rank.get(a.id)??rank.size)-(rank.get(b.id)??rank.size)
+  const position=(o:Choice)=>items.value[o.id]?.is_default?-1:rank.get(o.id)??rank.size
+  return (a:Choice,b:Choice)=>position(a)-position(b)
 }
 
 export function treeRows(options:Choice[],matches:Choice[],folds:string[],favorites:string[]=[]){
@@ -56,7 +57,7 @@ export function treeRows(options:Choice[],matches:Choice[],folds:string[],favori
   const roots:Choice[]=[...children.get(null)||[]]
   for(const section of sections)if(children.has(section.id)||matches.some(o=>o.id===section.id))roots.push(section)
   if(favorites.length){
-    const compare=accountOrder(favorites,ids)
+    const compare=favoriteOrder(favorites,ids)
     roots.sort(compare)
     for(const group of children.values())group.sort(compare)
   }

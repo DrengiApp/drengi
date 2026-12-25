@@ -333,6 +333,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .pick-value {display:flex;align-items:center;gap:10px;border-radius:9px;padding:10px;min-height:42px;flex:none;overflow-wrap:anywhere;cursor:pointer;font-weight:500;line-height:1.25}
 .favorite[aria-pressed=true] .icon {color:var(--gold);fill:currentColor}
 .pick-value .favorite {margin-inline:5px -7px;outline-offset:-3px}
+.pick-value[role=option]:has(.favorite) {padding-block:0}
+.pick-value[role=option]:has(.favorite) .choice-name {padding-block:4px}
 @media (pointer:coarse) {.favorite {min-width:44px;min-height:44px}}
 .choice-name {flex:1}
 .choice-name small {display:block;margin-top:2px;font-weight:400}
@@ -746,8 +748,11 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .catalog-main .link>span {display:none}
   .catalog-main .journal-icon {display:block}
   .catalog-item .iconbtn {width:26px}
-  .catalog-item:has(>.favorite) {container:account-row / inline-size}
-  @container account-row (width < 310px) {
+  .catalog-item:has(>.favorite):has(>img,>.icon) {container:favorite-row / inline-size}
+  @media (max-width:360px) {
+    .catalog-item.child:has(>.favorite) {container:favorite-row / inline-size}
+  }
+  @container favorite-row (width < 310px) {
     .catalog-main {display:contents}
     .catalog-main .row-info {flex-basis:calc(100% - 62px)}
     .catalog-main .link,.catalog-main:not(:has(.link))+.favorite {margin-left:auto}

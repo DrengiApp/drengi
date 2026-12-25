@@ -118,6 +118,7 @@ export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
 const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
+  favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteAssets:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,fineTime:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
   balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
@@ -344,14 +345,26 @@ export function placement(value:string) {
 }
 export const accounts = computed(()=>list('account'))
 export const groupAccounts = computed(()=>list('account',true))
-// Удалённый счёт мог остаться в личных настройках с другого устройства.
-export const favoriteAccounts=computed(()=>prefs.favoriteAccounts.filter(id=>{
-  const kind=items.value[id]?.kind
-  return kind==='account'||kind==='folder'
-}))
-export function toggleFavorite(id:string){
-  const ids=favoriteAccounts.value
-  prefs.favoriteAccounts=ids.includes(id)?ids.filter(key=>key!==id):[...ids,id]
+export const favoriteFields={account:'favoriteAccounts',category:'favoriteCategories',source:'favoriteSources',asset:'favoriteAssets'} as const
+export type FavoriteKind=keyof typeof favoriteFields
+// После удаления, слияния или смены основной валюты в настройках могут остаться старые ID.
+export function canFavorite(kind:FavoriteKind,id:string){
+  if(kind==='asset')return !!units.value[id]&&!units.value[id].main
+  const o=items.value[id]
+  return !!o&&!o.is_default&&(o.kind===kind||kind==='account'&&o.kind==='folder')
+}
+export function favoriteIds(kind:FavoriteKind){
+  return prefs[favoriteFields[kind]].filter(id=>canFavorite(kind,id))
+}
+export const favoriteAccounts=computed(()=>favoriteIds('account'))
+export function favoriteName(kind:FavoriteKind,id:string){
+  if(kind!=='asset')return path(id)
+  const a=units.value[id]
+  return a.name===a.code?a.name:a.name+' · '+a.code
+}
+export function toggleFavorite(kind:FavoriteKind,id:string){
+  const ids=favoriteIds(kind)
+  prefs[favoriteFields[kind]]=ids.includes(id)?ids.filter(key=>key!==id):[...ids,id]
 }
 export function defaultAccount():string {
   const rows = accounts.value.filter(x=>!x.hidden)
@@ -693,7 +706,7 @@ async function legacySettings(next:Catalog){
   if(raw && !Object.keys(viewer.preferences).length){
     const values:Partial<Preferences>={}
     for(const [key,v] of Object.entries(defaults)){
-      if(key==='favoriteAccounts')continue
+      if(key.startsWith('favorite'))continue
       const value=raw[key]
       if(Array.isArray(v)?Array.isArray(value)&&value.length<=4000&&value.every(i=>typeof i==='string'&&i.length<=128):
         typeof v==='boolean'?typeof value==='boolean':key!=='headerColor'&&key!=='defaultAccount'&&next.assets.some(a=>a.id===value))

@@ -1406,10 +1406,16 @@ async function test(browser){
   await api(bob,'myTimezone',{...member,previous:null,timezone:'Europe/Helsinki'})
   for(const favoriteAccounts of ['cash',['cash','cash'],['food'],['secret'],[':debt'],[42]])
     await api(bob,'preferences',{...member,values:{favoriteAccounts}},422)
+  for(const values of [{favoriteCategories:['cash']},{favoriteCategories:['uncategorized']},{favoriteSources:['food']},
+    {favoriteSources:['unsourced']},{favoriteAssets:['usd']},{favoriteAssets:['eur','eur']},{favoriteAssets:['secret']}])
+    await api(bob,'preferences',{...member,values},422)
+  const lists={favoriteCategories:['fee','food'],favoriteSources:[],favoriteAssets:['btc','eur']}
+  await api(bob,'preferences',{...member,values:lists})
   await api(bob,'preferences',{...member,values:{showAccountShortcuts:'false'}},422)
   await api(bob,'preferences',{...member,values:{favoriteAccounts:['card','cash'],showAccountShortcuts:false,defaultAccount:'cash',tags:false,masked:true,headerColor:'teal'}})
   const memberPrefs=(await catalog(bob,family)).viewer.preferences
   assert.deepEqual(memberPrefs.favoriteAccounts,['card','cash'])
+  for(const [key,ids] of Object.entries(lists))assert.deepEqual(memberPrefs[key],ids)
   assert.equal(memberPrefs.showAccountShortcuts,false)
   assert.equal(await color(bob,family),'teal')
   assert.equal(await color(owner,family),'indigo')

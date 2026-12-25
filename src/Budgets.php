@@ -393,6 +393,12 @@ final readonly class Budgets
     {
         $values = $p['values']??null;
         Problem::check(is_array($values) && count($values)>0);
+        $favorites = [
+            'favoriteAccounts'=>"objects WHERE kind IN ('account','folder')",
+            'favoriteCategories'=>"objects WHERE kind='category' AND NOT is_default",
+            'favoriteSources'=>"objects WHERE kind='source' AND NOT is_default",
+            'favoriteAssets'=>'assets WHERE NOT main',
+        ];
         foreach ($values as $field=>$value) {
             $valid = match ($field) {
                 'headerColor' => in_array($value,['','rose','coral','orange','amber','lime','green',
@@ -401,15 +407,13 @@ final readonly class Budgets
                     ($value==='' || ($field==='defaultAccount'
                         ? $this->db->fetchOne("SELECT 1 FROM objects WHERE kind='account' AND id=?",[$value])
                         : $this->db->fetchOne('SELECT 1 FROM assets WHERE id=?',[$value]))),
-                'pickerFolded','catalogFolded','folded','favoriteAccounts' => is_array($value) && array_is_list($value)
-                    && count($value)<=4000 && array_all($value,static fn($v)=>is_string($v) && strlen($v)<=256 && !str_contains($v,"\0"))
-                    && ($field!=='favoriteAccounts' || !$value || count($value)===(int)$this->db->fetchOne(
-                        "SELECT count(*) FROM objects WHERE kind IN ('account','folder') AND id IN (SELECT jsonb_array_elements_text(?::jsonb))",
-                        [json_encode($value,JSON_THROW_ON_ERROR)])),
+                'pickerFolded','catalogFolded','folded' => self::idList($value),
                 'masked','month','monthFolded','tags','showAccountShortcuts','debts','archive','zeros','balanceFilters','dailyFilter',
                 'dailyFollowForm','journalFilters','reportFilters','journalTotals','reportByAccount','totalOpen',
                 'balanceConvert','reportCurrent','statementCurrent','receiptAuto','fineTime' => is_bool($value),
-                default => false,
+                default => isset($favorites[$field]) && self::idList($value) && (!$value || count($value)===(int)$this->db->fetchOne(
+                    "SELECT count(*) FROM ".$favorites[$field]." AND id IN (SELECT jsonb_array_elements_text(?::jsonb))",
+                    [json_encode($value,JSON_THROW_ON_ERROR)])),
             };
             Problem::check($valid,'Проверь личные настройки бюджета.');
         }
@@ -417,5 +421,11 @@ final readonly class Budgets
             WHERE member=current_setting('drengi.member') AND book=current_setting('drengi.book')",
             [json_encode($values,JSON_THROW_ON_ERROR)]);
         return ['ok'=>true];
+    }
+
+    private static function idList(mixed $value): bool
+    {
+        return is_array($value) && array_is_list($value) && count($value)<=4000
+            && array_all($value,static fn($v)=>is_string($v) && strlen($v)<=256 && !str_contains($v,"\0"));
     }
 }

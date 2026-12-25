@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
-import {archivedBy,clean,excludedFolder,favoriteAccounts,icon,items,prefs,toggleFold,type Choice} from './model'
+import {archivedBy,canFavorite,clean,excludedFolder,favoriteIds,icon,items,mainAsset,prefs,toggleFold,type Choice,type FavoriteKind} from './model'
 import {treeRows,type TreeRow} from './tree'
-import AccountFavorite from './AccountFavorite.vue'
+import FavoriteButton from './FavoriteButton.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 
@@ -23,7 +23,15 @@ const hidden=(o:Choice)=>o.hidden&&!p.showAll&&!selection.value?.includes(o.id)
 const hiddenCount=computed(()=>matches.value.filter(hidden).length)
 const keyboard=ref(false)
 const tree=computed(()=>p.options.some(o=>'parent' in o && items.value[o.id]?.kind!=='author'))
-const accountTree=computed(()=>tree.value && !p.showAll && p.options.some(o=>items.value[o.id]?.kind==='account'))
+const catalogs=computed<FavoriteKind[]>(()=>{
+  if(p.showAll)return []
+  if(!tree.value)return p.options[0]&&'main' in p.options[0]?['asset']:[]
+  const kinds=new Set(p.options.map(o=>items.value[o.id]?.kind))
+  return (['account','category','source'] as const).filter(kind=>kinds.has(kind))
+})
+const stars=computed(()=>catalogs.value.length>0)
+// В фильтрах категории и источники выбираются в одном дереве.
+const catalog=(r:TreeRow)=>catalogs.value.length===1?catalogs.value[0]:items.value[r.id]?.kind==='source'?'source':'category'
 // Фиксируем порядок до закрытия, чтобы можно было отметить подряд несколько строк.
 const favorites=ref<string[]>([])
 const searchFolds=ref<string[]>([])
@@ -46,13 +54,19 @@ const rows=computed<TreeRow[]>(()=>{
   const top:Choice[]=[]
   if(p.empty && !query.value)top.push({id:'',name:p.empty})
   if(tree.value)return [...top,...treeRows(p.options,visible.value,folds.value,favorites.value)]
-  if(!query.value && p.preferred) {
-    for(const id of new Set(p.preferred)){
-      const o=p.options.find(x=>x.id===id && !x.hidden && !x.disabled)
-      if(o)top.push(o)
+  if(!query.value && (p.preferred||favorites.value.length)){
+    const rest=new Map(visible.value.map(o=>[o.id,o]))
+    for(const id of [mainAsset.value,...favorites.value,...(p.preferred||[])]){
+      const o=rest.get(id)
+      if(o&&!o.hidden&&!o.disabled){top.push(o);rest.delete(id)}
     }
+    return [...top,...rest.values()]
   }
-  return [...top,...visible.value.filter(o=>!top.some(t=>t.id===o.id))]
+  return [...top,...visible.value]
+})
+const starIndex=computed(()=>{
+  const row=rows.value[current.value]
+  return row&&canFavorite(catalog(row),row.id)?current.value:rows.value.findIndex(r=>canFavorite(catalog(r),r.id))
 })
 function scroll(){
   nextTick(()=>document.getElementById(id+'-'+Math.max(0,current.value))?.scrollIntoView({block:'nearest'}))
@@ -72,7 +86,12 @@ function position(){
 }
 async function start(seed=''){
   text.value=seed;all.value=false;open.value=true
-  favorites.value=accountTree.value?favoriteAccounts.value.filter(id=>!archivedBy.value.has(id)):[]
+  const ids=catalogs.value.flatMap(favoriteIds)
+  if(tree.value)favorites.value=ids.filter(id=>!archivedBy.value.has(id))
+  else {
+    const available=new Set(p.options.filter(o=>!o.hidden&&!o.disabled).map(o=>o.id))
+    favorites.value=ids.filter(id=>available.has(id))
+  }
   if(tree.value && !favorites.value.length && chosen.value.some(Boolean) && !seed && prefs.pickerFolded.length){
     for(const row of treeRows(p.options,visible.value,[])){
       if(!chosen.value.includes(row.id))continue
@@ -144,9 +163,9 @@ function pick(row?:TreeRow, keyboard=false){
        @input="all=false;position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"
        @keydown.enter.stop.prevent="!$event.isComposing && pick(rows[current],true)"/></div>
     <div class="pick-list" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
-      <component v-for="(r,i) of rows" :is="accountTree?'div':'button'" :type="accountTree?undefined:'button'" class="pick-value"
+      <component v-for="(r,i) of rows" :is="stars?'div':'button'" :type="stars?undefined:'button'" class="pick-value"
         :key="r.id" :id="id+'-'+i" :class="{cursor:keyboard&&i===current}" :disabled="r.disabled"
-        :aria-labelledby="accountTree?id+'-name-'+i+(r.hidden?' '+id+'-archive-'+i:''):undefined"
+        :aria-labelledby="stars?id+'-name-'+i+(r.hidden?' '+id+'-archive-'+i:''):undefined"
         :aria-selected="r.group?undefined:chosen.includes(r.id)" :aria-description="r.keywords||undefined" :role="tree?'treeitem':'option'" tabindex="-1" @mousedown.prevent @click="pick(r)"
         :aria-level="tree?(r.guides?.length||0)+1:undefined" :aria-expanded="r.branch?!r.folded:undefined">
         <template v-if="tree">
@@ -158,10 +177,10 @@ function pick(row?:TreeRow, keyboard=false){
         </template>
         <img v-if="icon(r.icon)" :src="icon(r.icon)" alt="">
         <Icon v-else-if="r.folder||r.id===excludedFolder.id" :name="r.id===excludedFolder.id?'mask':'folder'" :size="17"/>
-        <span class="choice-name" :id="accountTree?id+'-name-'+i:undefined">{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
+        <span class="choice-name" :id="stars?id+'-name-'+i:undefined">{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
         <small v-if="r.hidden" class="pill" :id="id+'-archive-'+i">Архив</small>
         <Icon v-if="chosen.includes(r.id)" name="check" class="accent"/>
-        <AccountFavorite v-if="accountTree&&items[r.id]" :id="r.id" :tabindex="i===Math.max(0,current)?0:-1"/>
+        <FavoriteButton v-if="stars" :kind="catalog(r)" :id="r.id" :tabindex="i===starIndex?0:-1"/>
       </component>
       <p class="empty" v-if="!rows.length">Совпадений нет</p>
     </div>

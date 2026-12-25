@@ -3,7 +3,7 @@ import {computed,ref} from 'vue'
 import {archivedBy,asof,cutLabel,day,today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
-import {accountOrder} from './tree'
+import {favoriteOrder} from './tree'
 import {convert,sums} from './money'
 import Money from './Money.vue'
 import Picker from './Picker.vue'
@@ -25,7 +25,7 @@ type Node={key:string;label:string;level:number;icon?:string;account?:Item;balan
 const view=computed(()=>{
   const tree:Node[]=[],included:MoneyRow[]=[]
   const objects=state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (prefs.archive||!archivedBy.value.has(o.id)))
-  if(prefs.favoriteAccounts.length)objects.sort(accountOrder(prefs.favoriteAccounts,new Set(objects.map(o=>o.id))))
+  if(prefs.favoriteAccounts.length)objects.sort(favoriteOrder(prefs.favoriteAccounts,new Set(objects.map(o=>o.id))))
   const children=Map.groupBy(objects,o=>o.parent)
   const rank=new Map(state.value!.assets.map((c,i)=>[c.id,i]))
   const rows=Map.groupBy((data.value?.balances||[]).slice().sort((a,b)=>rank.get(a.asset)!-rank.get(b.asset)!),r=>r.account)
