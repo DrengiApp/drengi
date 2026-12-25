@@ -20,6 +20,7 @@ final readonly class TelegramApi
             curl_setopt_array($curl,[CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
                 CURLOPT_POSTFIELDS=>json_encode($fields,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
         }
+        if (str_ends_with($url,'/getUpdates')) WorkerStop::interruptible($curl);
         $body = curl_exec($curl);
         return [curl_getinfo($curl,CURLINFO_RESPONSE_CODE),$body];
     }

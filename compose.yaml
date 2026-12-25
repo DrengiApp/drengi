@@ -46,9 +46,11 @@ services:
     restart: unless-stopped
   telegram: &worker
     image: ${DRENGI_IMAGE:-drengi-local:dev}
-    command: ["php", "-d", "memory_limit=512M", "bin/console", "telegram"]
+    command: ["php", "-d", "extension=pcntl", "-d", "memory_limit=512M", "bin/console", "telegram"]
     user: "33:33"
     init: true
+    stop_signal: SIGTERM
+    stop_grace_period: 1m
     environment:
       DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
     depends_on:
@@ -64,15 +66,17 @@ services:
     restart: unless-stopped
   receipts:
     <<: *worker
-    command: ["php", "-d", "memory_limit=512M", "bin/console", "receipts"]
+    command: ["php", "-d", "extension=pcntl", "-d", "memory_limit=512M", "bin/console", "receipts"]
     volumes:
       - socket:/var/run/postgresql:ro
       - exports:/var/lib/drengi-exports
   rates:
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     profiles: [prices]
-    command: ["php", "bin/console", "rates", "--watch"]
+    command: ["php", "-d", "extension=pcntl", "bin/console", "rates", "--watch"]
     user: "65534:65534"
+    init: true
+    stop_signal: SIGTERM
     environment:
       DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
     depends_on:

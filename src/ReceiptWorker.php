@@ -12,11 +12,14 @@ final readonly class ReceiptWorker
 
     public function run(): int
     {
+        WorkerStop::listen();
         $exports = new BookExports($this->db);
-        while (true) {
+        while (!WorkerStop::requested()) {
             $receipt = $this->process();
-            if (!$exports->process() && !$receipt) sleep(2);
+            if (WorkerStop::requested()) break;
+            if (!$exports->process() && !$receipt && !WorkerStop::requested()) sleep(2);
         }
+        return 0;
     }
 
     private function inside(array $job, callable $action): mixed

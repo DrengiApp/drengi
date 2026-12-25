@@ -28,6 +28,7 @@ final class RateCommand extends Command
         $curl=curl_init($url);
         curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FAILONERROR=>true,CURLOPT_MAXFILESIZE=>20000000,
             CURLOPT_ENCODING=>'',CURLOPT_CONNECTTIMEOUT=>12,CURLOPT_TIMEOUT=>120,CURLOPT_USERAGENT=>'Drengi/'.$this->getApplication()->getVersion()]);
+        WorkerStop::interruptible($curl);
         $body=curl_exec($curl);
         if (!is_string($body) || curl_getinfo($curl,CURLINFO_RESPONSE_CODE)!==200) {
             throw new Problem('HTTP '.curl_getinfo($curl,CURLINFO_RESPONSE_CODE).', curl '.curl_errno($curl));
@@ -183,9 +184,11 @@ final class RateCommand extends Command
         }
         $errors=$count=0;
         $run=function (string $source,array $codes,string $from,bool $spot=false,bool $preload=false) use ($output,&$errors,&$count,&$run) {
+            if (WorkerStop::requested()) return;
             try {
                 $count+=$this->load($source,$codes,$from,$spot,$preload);
             } catch (\Throwable $e) {
+                if (WorkerStop::requested()) return;
                 // Isolate a bad instrument without amplifying rate limits or a provider outage.
                 if (count($codes)>1 && $e instanceof Problem && !preg_match('/^HTTP (?!400|404|422)/',$e->getMessage())) {
                     foreach ($codes as $code) $run($source,[$code],$from,$spot,$preload);
@@ -218,6 +221,7 @@ final class RateCommand extends Command
     protected function execute(InputInterface $input,OutputInterface $output): int
     {
         $watch=$input->getOption('watch');
+        if ($watch) WorkerStop::listen();
         $full=$input->getOption('full');
         do {
             $result=Command::SUCCESS;
@@ -235,9 +239,11 @@ final class RateCommand extends Command
             if (!$watch) return $result;
             $full=false;
             $next=time()+900;
-            do {
+            while (!WorkerStop::requested()) {
                 sleep(60);
-            } while (time()<$next && $plan===$this->plan());
-        } while (true);
+                if (time()>=$next || $plan!==$this->plan()) break;
+            }
+        } while (!WorkerStop::requested());
+        return Command::SUCCESS;
     }
 }

@@ -12,16 +12,18 @@ final readonly class TelegramWorker
 
     public function run(): int
     {
+        WorkerStop::listen();
         if (!$this->db->fetchOne("SELECT pg_try_advisory_lock(hashtext('drengi.telegram'),1)")) {
             error_log('Telegram: уже запущен другой получатель.');
             return 1;
         }
         $backoff = 2;
-        while (true) {
+        while (!WorkerStop::requested()) {
             try {
-                if (!$this->poll()) sleep(5);
+                if (!$this->poll() && !WorkerStop::requested()) sleep(5);
                 $backoff = 2;
             } catch (Problem $e) {
+                if (WorkerStop::requested()) break;
                 $code = $e->getCode();
                 $delay = max($backoff,$e->fields['retry']??0,match ($code) {401,404,409=>60,default=>0});
                 error_log("Telegram: $code. ".$e->getMessage()." Повтор через $delay с.");
@@ -33,6 +35,7 @@ final readonly class TelegramWorker
                 return 1;
             }
         }
+        return 0;
     }
 
     private function current(int $bot, string $version): bool
@@ -53,7 +56,7 @@ final readonly class TelegramWorker
         [$bot,$version,$api] = $receiver;
         $this->db->fetchOne("SELECT set_config('drengi.bot',?,false)",[$bot]);
         $this->deliver($bot,$version,$api);
-        if (!$this->current($bot,$version)) return true;
+        if (WorkerStop::requested() || !$this->current($bot,$version)) return true;
         $album = $this->db->fetchOne("SELECT event FROM telegram_albums
             WHERE updated<=clock_timestamp()-interval '3 seconds' ORDER BY updated LIMIT 1");
         $updates = $album ? [null] : $api->call('getUpdates',[
@@ -61,6 +64,7 @@ final readonly class TelegramWorker
             'limit'=>10,'offset'=>$this->offset(),'allowed_updates'=>['message','callback_query','my_chat_member']]);
         Problem::check(is_array($updates) && array_is_list($updates),'Некорректный ответ Telegram.',502);
         foreach ($updates as $update) {
+            if (WorkerStop::requested()) break;
             $id = $update['update_id']??null;
             Problem::check($album || (is_int($id) && $id>=0),'Telegram не вернул номер обновления.',502);
             $event = $album ? ['collected'=>true]+json_decode($album,true,16,JSON_THROW_ON_ERROR) : TelegramChat::incoming($bot,$update);
@@ -111,7 +115,7 @@ final readonly class TelegramWorker
     /** At most one update awaits delivery. A restart can retry a UI call, never the corresponding ledger write. */
     private function deliver(int $bot, string $version, TelegramApi $api): void
     {
-        while ($row = $this->db->fetchAssociative("SELECT *,created<now()-interval '24 hours' AS expired FROM telegram_outbox")) {
+        while (!WorkerStop::requested() && ($row = $this->db->fetchAssociative("SELECT *,created<now()-interval '24 hours' AS expired FROM telegram_outbox"))) {
             $chat = new TelegramChat($this->db,$bot,$row['chat_id']);
             if (!$this->current($bot,$version)) return;
             $authorized = $this->db->transactional(function () use ($chat,$row) {

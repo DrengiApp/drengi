@@ -13,7 +13,7 @@ const instance='test-'+randomUUID().slice(0,12), project='drengi-server-'+instan
 const version=fs.readFileSync('VERSION','utf8').trim()
 const image=project+':'+version
 const home=dir+'/'+project
-const env={...process.env,XDG_DATA_HOME:dir,DRENGI_INSTANCE:instance,DRENGI_RATES:'off',DRENGI_TELEGRAM:'off',DRENGI_HOME:home}
+const env={...process.env,XDG_DATA_HOME:dir,DRENGI_INSTANCE:instance,DRENGI_RATES:'on',DRENGI_TELEGRAM:'on',DRENGI_HOME:home}
 const host='drengi.test', origin='https://'+host
 const port=43191
 const run=(cmd,args,ok=true,input)=>{
@@ -131,6 +131,16 @@ async function main(){
   assert.equal(run('bin/drengi',['version']).trim(),version)
   const initial=code(server('install',origin,String(port)))
   assert.equal(run('docker',[...compose,'exec','-T','app','php','bin/console','--version']).trim(),'Drengi '+version)
+  // No currencies or bots are configured yet. Idle workers must exit before Docker forces a kill.
+  const workers=['telegram','receipts','rates']
+  const ids=run('docker',[...compose,'--profile','prices','ps','-q',...workers]).trim().split('\n')
+  assert.equal(ids.length,workers.length)
+  run('docker',[...compose,'--profile','prices','stop','--timeout','5',...workers])
+  const state='{{.Config.StopSignal}} {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}'
+  assert.deepEqual(run('docker',['inspect','-f',state,...ids]).trim().split('\n'),workers.map(()=>'SIGTERM exited 0 0'))
+  env.DRENGI_RATES=env.DRENGI_TELEGRAM='off'
+  server('start')
+  console.log('OK idle workers stop cleanly on SIGTERM without restarts')
   assert.equal(fs.existsSync(home+'/Drengi.html'),false)
   reject('install','https://other.test')
   assert.equal(sql('SELECT count(*) FROM app_users'),'0')
