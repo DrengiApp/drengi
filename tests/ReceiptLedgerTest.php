@@ -125,6 +125,32 @@ final class ReceiptLedgerTest extends TestCase
         self::assertFalse($this->db->fetchOne('SELECT 1 FROM receipt_rules'));
     }
 
+    public function testOriginalUnitMatchesAfterTranslationAndChangingTheDisplayUnit(): void
+    {
+        $read = fn($n,$unit)=>$this->process($this->add($n)['receipt']['id'],['items'=>[
+            ['name'=>'Tea 100g','unit'=>$unit,'priceAfterVat'=>5,'quantity'=>$n],
+        ]])['receipt'];
+        $row = $read(1,'KOM');
+        self::assertSame('шт',$row['data']['items'][0]['unit']);
+        self::assertSame('KOM',$this->inbox->fiscal($row['id'])['document']['items'][0]['unit']);
+        $data = $row['data'];
+        $data['items'][0] = ['ref'=>'food','template'=>'Чай 100 г(, ___ уп.)','unit'=>'уп.','sourceUnit'=>'kg']+$data['items'][0];
+        $draft = $this->inbox->change(['action'=>'draft','id'=>$row['id'],'version'=>$row['revision'],'data'=>$data])['receipt'];
+        self::assertSame('KOM',$draft['data']['items'][0]['sourceUnit']);
+        $done = $this->inbox->change(['action'=>'confirm','id'=>$row['id'],'version'=>$draft['revision'],'data'=>$draft['data']]);
+        self::assertSame('Чай 100 г',$done['receipt']['data']['items'][0]['note']);
+        $next = $read(2,'KOM')['data']['items'][0];
+        self::assertSame('уп.',$next['unit']);
+        self::assertSame('food',$next['ref']);
+        self::assertSame('Чай 100 г(, ___ уп.)',$next['template']);
+        self::assertSame('food',$read(3,'шт')['data']['items'][0]['ref']);
+        self::assertArrayNotHasKey('ref',$read(4,'kg')['data']['items'][0]);
+
+        $oldKey = Drengi\ReceiptDocument::key($row['data']['issuer'],['name'=>'Tea 100g','unit'=>'KOM'],true);
+        $this->db->executeStatement("UPDATE receipt_rules SET id=?,unit='KOM'",[$oldKey]);
+        self::assertSame('food',$read(5,'KOM')['data']['items'][0]['ref']);
+    }
+
     public function testChangingOneOfTwoMatchingLinesDoesNotOverwriteTheRule(): void
     {
         $row = $this->process($this->add()['receipt']['id'])['receipt'];

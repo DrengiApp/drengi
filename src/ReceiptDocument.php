@@ -44,7 +44,7 @@ final class ReceiptDocument
         $origins = [];
         foreach ($items as $item) {
             Problem::check(is_array($item),'Проверь позицию чека.');
-            self::strings($item,self::ITEM+['note'=>1500,'minor'=>20]);
+            self::strings($item,self::ITEM+['note'=>1500,'minor'=>20,'sourceUnit'=>50]);
             foreach (['ai','overlap','checked','exclude','skip'] as $flag) {
                 Problem::check(!array_key_exists($flag,$item) || is_bool($item[$flag]),'Проверь признаки позиции чека.');
             }
@@ -88,6 +88,7 @@ final class ReceiptDocument
                 $item['name'] = $data['items'][$i]['name'];
             }
             $source = !empty($data['fiscalItems']) ? $data['items'][$i] : ($sources[$row['origin']??-1]??[]);
+            if ($source) $item['sourceUnit'] = $source['sourceUnit']??$source['unit']??'';
             $item += array_intersect_key($source,['origin'=>1,'ai'=>1,'page'=>1,'overlap'=>1]);
             $out['items'][] = $item;
         }
@@ -95,9 +96,19 @@ final class ReceiptDocument
         return $out;
     }
 
-    public static function key(string $shop, array $item): string
+    public static function unit(string $unit): string
     {
-        $text = implode("\0",[$shop,trim($item['name']??''),trim($item['unit']??'')]);
+        return match (rtrim(mb_strtolower(trim($unit)),'.')) {
+            'kom','komad','pcs','pc','шт'=>'шт',
+            'kg','кг'=>'кг', 'g','gr','г'=>'г', 'l','л'=>'л', 'ml','мл'=>'мл',
+            default=>trim($unit),
+        };
+    }
+
+    public static function key(string $shop, array $item, bool $original=false): string
+    {
+        $unit = trim($item['sourceUnit']??$item['unit']??'');
+        $text = implode("\0",[$shop,trim($item['name']??''),$original ? $unit : self::unit($unit)]);
         return hash('sha256',mb_strtolower(preg_replace('/\s+/u',' ',$text)));
     }
 }

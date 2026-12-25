@@ -41,13 +41,23 @@ final class ReceiptLedger
     public function suggest(array &$data): void
     {
         $shop = self::shop($data);
-        if ($shop==='' || !$data['items']) return;
+        if (!$data['items']) return;
+        foreach ($data['items'] as &$item) {
+            if (empty($data['fiscalItems']) && !isset($item['origin'])) continue;
+            $item['sourceUnit'] ??= $item['unit']??'';
+            $item['unit'] = ReceiptDocument::unit($item['sourceUnit']);
+        }
+        unset($item);
+        if ($shop==='') return;
         $keys = array_map(fn($item)=>ReceiptDocument::key($shop,$item),$data['items']);
-        $rules = $this->db->fetchAllAssociativeIndexed('SELECT id,ref,template FROM receipt_rules
-            WHERE shop=? AND id IN (SELECT jsonb_array_elements_text(?::jsonb))',[$shop,json_encode($keys,JSON_THROW_ON_ERROR)]);
+        // Rules saved before unit translation used the literal spelling from the receipt.
+        $legacy = array_map(fn($item)=>ReceiptDocument::key($shop,$item,true),$data['items']);
+        $rules = $this->db->fetchAllAssociativeIndexed('SELECT id,ref,template,unit FROM receipt_rules
+            WHERE shop=? AND id IN (SELECT jsonb_array_elements_text(?::jsonb))',[$shop,json_encode([...$keys,...$legacy],JSON_THROW_ON_ERROR)]);
         foreach ($data['items'] as $i=>&$item) {
-            $rule = $rules[$keys[$i]]??null;
+            $rule = $rules[$keys[$i]]??$rules[$legacy[$i]]??null;
             if ($rule && ($this->visible[$rule['ref']]??null)==='category') {
+                $rule['unit'] = ReceiptDocument::unit($rule['unit']);
                 $item = $rule+$item;
                 unset($item['ai']);
             }
@@ -168,7 +178,7 @@ final class ReceiptLedger
             $name = trim($item['name']??'');
             $template = trim($item['template']??'') ?: $name;
             $ref = $item['ref']??'';
-            $unit = trim($item['unit']??'');
+            $unit = ReceiptDocument::unit($item['unit']??'');
             Problem::check(($this->visible[$ref]??null)==='category','Выбери категорию в строке '.($i+1).'.');
             $note = $item['note'] = ReceiptAmounts::note($template,$item['quantity']??'');
             $item['minor'] = $amounts[$i];
@@ -185,8 +195,8 @@ final class ReceiptLedger
                 $lines[] = $line;
             }
             if ($shop==='' || $name==='' || !empty($item['skip'])) continue;
-            $id = ReceiptDocument::key($shop,compact('name','unit'));
-            Problem::check(!isset($rules[$id]) || ($rules[$id]['ref']===$ref && $rules[$id]['template']===$template),
+            $id = ReceiptDocument::key($shop,$item);
+            Problem::check(!isset($rules[$id]) || ($rules[$id]['ref']===$ref && $rules[$id]['template']===$template && $rules[$id]['unit']===$unit),
                 'Для одного товара выбраны разные правила. Отметь исключение «Не запоминать в этот раз».');
             $rules[$id] = compact('id','shop','name','unit','ref','template');
         }
@@ -195,7 +205,7 @@ final class ReceiptLedger
             $this->db->executeStatement(<<<'SQL'
                 INSERT INTO receipt_rules(id,shop,name,unit,ref,template)
                     SELECT id,shop,name,unit,ref,template FROM jsonb_populate_recordset(NULL::receipt_rules,?::jsonb)
-                ON CONFLICT(book,id) DO UPDATE SET ref=excluded.ref,template=excluded.template
+                ON CONFLICT(book,id) DO UPDATE SET ref=excluded.ref,template=excluded.template,unit=excluded.unit
                 SQL,[json_encode(array_values($rules),JSON_THROW_ON_ERROR)]);
         }
         $method = $data['payments'][0]['method']??'';
