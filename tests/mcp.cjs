@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict')
 const {randomUUID}=require('node:crypto')
+const initParams={protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}}
 
 function client(url,token,modern=false){
   const headers={Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json, text/event-stream'}
@@ -38,8 +39,9 @@ function client(url,token,modern=false){
 module.exports=async function testMcp(base,member,token,browser){
   const url=base+'mcp/'+member.book
   const {rpc,call,headers}=client(url,token)
-  const {result}=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}})
+  const {result}=await rpc('initialize',initParams)
   assert.equal(result.serverInfo.name,'drengi')
+  assert.doesNotMatch(result.instructions,/device timezone/)
   assert.equal(result.protocolVersion,'2025-11-25')
   assert.equal((await fetch(url,{headers})).status,405)
   assert.equal((await fetch(url,{method:'POST',headers:{...headers,Origin:'https://invalid.example'}})).status,403)
@@ -114,11 +116,19 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const url=base+'mcp/'+member.book
   async function connect(options){
     const key=await browser('createApiKey',{owner:member.member,name:randomUUID(),...options})
-    return {...client(url,key.token),revoke:()=>browser('revokeApiKey',{id:key.id})}
+    return {...client(url,key.token),discover:()=>client(url,key.token,true).rpc('server/discover'),
+      revoke:()=>browser('revokeApiKey',{id:key.id})}
   }
   const writer=await connect({scope:'ledger',writes:['create','update','void'],catalogWrites:['create']})
   const {call,rpc}=writer
+  const {instructions}=(await rpc('initialize',initParams)).result
+  assert.equal((await writer.discover()).result.instructions,instructions)
+  const priority=/explicit times.*location at the transaction time.*device timezone.*other reliable context.*only an offset.*get_budget default/
+  assert.match(instructions,priority)
   const tools=(await rpc('tools/list')).result.tools
+  for(const name of ['create_expense','create_income','create_transfer','create_exchange','edit_transaction']){
+    assert.match(tools.find(t=>t.name===name).inputSchema.properties.timezone.description,priority)
+  }
   assert.equal(tools.length,18)
   assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','apply_time_change','void_transaction'])
   assert.ok(tools.find(t=>t.name==='preview_time_change').annotations.readOnlyHint)

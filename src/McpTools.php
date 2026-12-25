@@ -8,6 +8,11 @@ use Mcp\Schema\{Tool,ToolAnnotations};
 /** Declaration and validation use the very same schemas. */
 final class McpTools
 {
+    public const TIME_GUIDANCE = 'For new transactions or requested time changes, respect explicit times, zones, offsets and Z. '
+        ."For local time without a zone, prefer the initiator's known location at the transaction time, then their device timezone at that time, then other reliable context for that event. "
+        .'Never assume your own timezone or a later location. If only an offset is known, keep it without guessing a city. '
+        .'With neither zone nor offset, send local time without timezone to use the get_budget default.';
+
     private const TEXT = ['type'=>'string'];
     private const ID = ['type'=>'string','pattern'=>'^[A-Za-z0-9_-]{1,160}$'];
     private const DATE = ['type'=>'string','format'=>'date'];
@@ -137,7 +142,8 @@ final class McpTools
         $saved = $receipt+['transactionId'=>$text,'replayed'=>['type'=>'boolean']];
         $when = ['type'=>'string','pattern'=>ApiTransaction::TIME,
             'description'=>'YYYY-MM-DDTHH:mm:ss in timezone or the account/budget default. Z means UTC. A numeric offset alone preserves the supplied local time and offset with no named zone.'];
-        $recording = ['timezone'=>$text+['description'=>'Optional IANA zone for supplied occurredAt values. Any supplied offset must match this zone on the operation date. Include the offset for repeated hours.']];
+        $recording = ['timezone'=>$text+['description'=>'Optional IANA zone for supplied occurredAt values. '
+            .'Any supplied offset must match this zone on the operation date. Include the offset for repeated hours. '.self::TIME_GUIDANCE]];
         $amount = ['type'=>'string','pattern'=>'^(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$',
             'description'=>'Positive decimal string, no rounding.'];
         $notes = ['note'=>['type'=>'string','maxLength'=>1500],
