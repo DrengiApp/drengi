@@ -8,7 +8,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
   function record(method,url){
     const path=new URL(url).pathname.replace(/\/$/,'').replace('/budgets/'+member.book,'/budgets/{budget}')
       .replace(/\/(accounts|icons|assets|categories|sources|tags|transactions|requests)\/[^/]+/,'/$1/{id}')
-    visited.add(method+' '+path)
+    visited.add(method+' '+(path.startsWith('/icons/')?'/icons/{token}.png':path))
   }
   async function get(url,status=200,options={headers},allow='GET, HEAD'){
     assert.equal(new URL(url).origin,new URL(base).origin)
@@ -57,7 +57,12 @@ module.exports=async function testApi(base,member,token,browser,owner){
   assert.equal(cash.name,'Наличные')
   assert.equal(cash.description,'')
   assert.equal(cash.iconId,null)
-  assert.ok(!cash.links.icon)
+  assert.ok(!cash.links.icon&&!('icon' in cash))
+  const noIcon=await get(cash.links.self+'?icon=url')
+  assert.equal(noIcon.icon,null)
+  assert.ok(!('iconId' in noIcon))
+  await get(links.accounts+'?icon=png',422)
+  await get(cash.links.self+'?icon=data',401,{})
   await get(links.icons,401,{})
   await get(links.icons,405,{headers,method:'POST'})
   await get(links.icons+'/unknown',404)
@@ -406,7 +411,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
     {...foreign,assetId:'btc',amount:'0.00000001'}]},201)
   const small=await read(editor,exchanged.links.transaction)
   assert.deepEqual(small.lines.map(l=>l.minor),['-100','1'])
-  await catalogs({read,send,browser,owner,editor,bot,member,links,token,tx:small,create,payload})
+  await catalogs({read,send,record,browser,owner,editor,bot,member,links,token,tx:small,create,payload})
   await send(editor,small.actions.void,{expectedVersion:small.version,reason:'Проверка обмена'})
   const local=(occurredAt,timezone)=>({timezone,lines:[{...line,occurredAt}]})
   const fixedTime=local('2026-12-24T01:00:00+01:00'),fixedRequest=randomUUID()
@@ -468,7 +473,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   console.log('OK v1 scoped writes, actor, duplicate requests, receipts, guarded split edits, void and revocation')
 }
 
-async function catalogs({read,send,browser,owner,editor,bot,member,links,token,tx,create,payload}){
+async function catalogs({read,send,record,browser,owner,editor,bot,member,links,token,tx,create,payload}){
   const add=await owner('createApiKey',{owner:bot.owner,name:'Загрузка справочников',scope:'catalog',catalogWrites:['create']})
   const edit=await browser('createApiKey',{owner:member.member,name:'Правка справочников',scope:'catalog',catalogWrites:['update']})
   const budget=await read(add,links.self), actions=budget.actions
@@ -553,16 +558,44 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
   assert.equal((await read(edit,acct.links.self)).description,'')
   const icon=await browser('icon',{request:randomUUID(),pixels:Buffer.alloc(64*64*4,71).toString('base64')})
   const listed=(await read(add,budget.links.icons)).items.find(i=>i.id===icon.op)
-  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','links'])
+  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','links','url'])
   assert.match(listed.createdAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
   assert.equal(listed.links.self,budget.links.icons+'/'+icon.op)
-  const detail=await read(add,listed.links.self)
-  assert.deepEqual([detail.id,detail.createdAt,detail.mimeType],[icon.op,listed.createdAt,'image/png'])
-  assert.equal(detail.png,(await browser('catalog')).icons[icon.op])
+  assert.deepEqual(await read(add,listed.links.self),listed)
+  assert.deepEqual(await read(add,listed.links.self+'?format=url'),listed)
+  const image=new URL(listed.url)
+  assert.equal(image.origin,new URL(links.root).origin)
+  assert.match(image.pathname,/^\/icons\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.png$/)
+  assert.equal(image.href,image.origin+image.pathname)
+  const png=await fetch(image,{redirect:'error'})
+  assert.equal(png.status,200)
+  record('GET',image)
+  assert.equal(png.headers.get('cross-origin-resource-policy'),'cross-origin')
+  assert.equal(png.headers.get('access-control-allow-origin'),'*')
+  assert.match(png.headers.get('cache-control'),/no-store/)
+  assert.equal(png.headers.get('content-type'),'image/png')
+  const encoded=(await browser('catalog')).icons[icon.op]
+  assert.equal(Buffer.from(await png.arrayBuffer()).toString('base64'),encoded)
+  assert.equal((await fetch(image.origin+'/icons/'+randomUUID()+'.png',{redirect:'error'})).status,404)
+  const inline=await read(add,listed.links.self+'?format=data')
+  assert.deepEqual(inline,{...listed,url:'data:image/png;base64,'+encoded,links:{self:listed.links.self+'?format=data'}})
+  const ids='?ids='+[icon.op,...Array(98).fill('unknown'),icon.op].join(',')
+  assert.deepEqual((await read(add,links.icons+ids+'&format=url')).items,[listed])
+  assert.deepEqual((await read(add,links.icons+ids+'&format=data')).items,[inline])
+  assert.deepEqual((await read(add,links.icons+'?ids=unknown')).items,[])
+  const longIds=new URLSearchParams({ids:Array(100).fill('z'.repeat(160)).join(',')})
+  assert.deepEqual((await read(add,links.icons+'?'+longIds)).items,[])
+  for(const query of [ids+',extra','?ids=','?ids=a,,b','?ids=bad.id','?ids='+'a'.repeat(161),'?format=png']){
+    await read(add,links.icons+query,422)
+  }
+  await read(add,listed.links.self+'?ids=unknown',422)
+  await read(add,listed.links.self+'?format=png',422)
   const identity=await browser('createApiKey',{owner:member.member,name:'Без справочников',scope:'identity'})
   assert.ok(!(await read(identity,links.self)).links.icons)
   await read(identity,links.icons,403)
   await read(identity,listed.links.self,403)
+  await read(identity,links.icons+ids+'&format=data',403)
+  await read(identity,links.accounts+'?icon=url',403)
   await browser('revokeApiKey',{id:identity.id})
   await read(add,links.root+'/budgets/personal/icons/'+icon.op,401)
   await send(edit,{method:'PATCH',href:listed.links.self},{},405)
@@ -571,8 +604,20 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
     await browser('settings',{...target,revision:(await browser('catalog')).revision,request:randomUUID(),icon:icon.op})
     const current=await read(edit,item.links.self)
     assert.equal(current.iconId,icon.op)
-    assert.equal(current.links.icon,listed.links.self)
+    assert.ok(!current.links.icon&&!('icon' in current))
     await modify(current,{iconId:null},422)
+    await modify(current,{icon:null},422)
+  }
+  for(const [format,expected] of [['url',listed],['data',inline]]){
+    const query='?icon='+format
+    const {items}=await read(add,links.accounts+query)
+    for(const item of [folder,outside]){
+      for(const entry of [items.find(i=>i.id===item.id),await read(add,item.links.self+query)]){
+        assert.deepEqual(entry.icon,expected)
+        assert.ok(!('iconId' in entry)&&!entry.links.icon)
+      }
+    }
+    assert.equal(items.find(i=>i.id==='cash').icon,null)
   }
   await send(add,actions.createTag,{name:'С описанием',description},422)
   const income=await make('sources',actions.createSource,{name:'Выплаты'})

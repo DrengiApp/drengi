@@ -390,6 +390,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .icon-gallery [aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--mint-text)}
 .icon-status {height:max(42px,3em);font-size:.94rem}
 .icon-status .flex,.icon-status .link {flex:none}
+.icon-links {min-height:44px}
+.icon-links .link {min-height:44px}
 .icon-uses {max-height:2lh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .catalog-item {display:flex;align-items:center;min-height:54px;padding:8px 0;border-top:1px solid var(--rule)}
 .catalog-item>.icon {color:var(--muted)}

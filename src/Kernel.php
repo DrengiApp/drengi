@@ -20,6 +20,8 @@ final class Kernel extends BaseKernel
 
     private function configureRoutes(RoutingConfigurator $routes): void
     {
+        $routes->add('icon_png','/icons/{token}.png')->controller([Api::class,'iconPng'])->methods(['GET'])
+            ->requirements(['token'=>'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}']);
         $routes->add('telegram','/auth/telegram')->controller([Api::class,'telegram'])->methods(['GET']);
         $routes->add('login','/session')->controller([Api::class,'login'])->methods(['POST']);
         $routes->add('change_password','/.well-known/change-password')->controller([Api::class,'changePassword'])->methods(['GET']);

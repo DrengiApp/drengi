@@ -18,7 +18,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq-dev libzi
     && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && printf 'expose_php=Off\nallow_url_fopen=Off\nsession.use_strict_mode=1\n' > "$PHP_INI_DIR/conf.d/drengi.ini" \
     && a2enmod headers && echo 'Listen 8080' > /etc/apache2/ports.conf
-COPY --chmod=0644 docker/web.conf /etc/apache2/sites-enabled/000-default.conf
 WORKDIR /app
 
 FROM base AS packages
@@ -43,6 +42,9 @@ COPY tests/*.php tests/
 USER www-data
 
 FROM base AS app
+# Debian's directory listings reserve /icons/ for Apache's own images.
+RUN sed -i '\|^Alias /icons/ |d' /etc/apache2/mods-available/alias.conf
+COPY --chmod=0644 docker/web.conf /etc/apache2/sites-enabled/000-default.conf
 # Only the CLI workers load pcntl, not the web server.
 RUN docker-php-ext-install pcntl && rm "$PHP_INI_DIR/conf.d/docker-php-ext-pcntl.ini"
 RUN install -d -m 700 -o www-data -g www-data /var/lib/drengi-exports

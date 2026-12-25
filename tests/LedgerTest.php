@@ -1429,6 +1429,17 @@ final class LedgerTest extends TestCase
         self::assertSame($id,$this->reject(compact('pixels'),409,'icon')->fields['existing']);
         $png=base64_decode($this->read->catalog()['icons'][$id]);
         self::assertSame([64,64],array_slice(getimagesizefromstring($png),0,2));
+        $token=fn()=>$this->db->fetchOne('SELECT public_id FROM icons WHERE id=?',[$id]);
+        $rotate=['rotate'=>$id,'previous'=>$token()];
+        $this->db->fetchOne("SELECT set_config('drengi.member','u2',true)");
+        $this->reject($rotate,403,'icon');
+        $this->db->fetchOne("SELECT set_config('drengi.member','me',true)");
+        $this->write($rotate,'icon');
+        $this->reject($rotate,409,'icon');
+        $new=$token();
+        self::assertNotSame($rotate['previous'],$new);
+        self::assertStringNotContainsString($new,json_encode($this->read->history([])));
+        self::assertSame(base64_encode($png),$this->db->fetchOne('SELECT public.icon_png(?)',[$new]));
         $a=$this->write(['kind'=>'account','name'=>'Иконка','icon'=>$id],'add')['op'];
         $change=fn($account,$icon)=>$this->write(compact('account','icon')+['revision'=>$this->read->version()],'settings');
         $change('cash',$id);
@@ -1439,6 +1450,7 @@ final class LedgerTest extends TestCase
         self::assertSame('{fiat}',$this->db->fetchOne("SELECT allowed FROM objects WHERE id='cash'"));
         $this->write(['remove'=>$id],'icon');
         self::assertArrayNotHasKey($id,$this->read->catalog()['icons']);
+        self::assertNull($this->db->fetchOne('SELECT public.icon_png(?)',[$new]));
         $this->reject(['kind'=>'account','name'=>'Дубль','icon'=>$id],422,'add');
         self::assertStringNotContainsString($pixels,json_encode($this->read->history([])));
     }

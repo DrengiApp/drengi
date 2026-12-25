@@ -42,6 +42,17 @@ final class Api
         return JsonResponse::fromJsonString($json,$status,$headers);
     }
 
+    public function iconPng(Request $request, string $token): Response
+    {
+        if (!$this->validHost($request)) return new Response('',403);
+        $png = Database::open()->fetchOne('SELECT public.icon_png(?)',[$token]);
+        $bytes = $png ? base64_decode($png,true) : false;
+        if (!$bytes || !str_starts_with($bytes,"\x89PNG\r\n\x1a\n")) return new Response('',404);
+        return new Response($bytes,200,[
+            'Content-Type'=>'image/png','Access-Control-Allow-Origin'=>'*','X-Robots-Tag'=>'noindex',
+        ]);
+    }
+
     public function mcp(Request $request, string $budget): Response
     {
         if (!$this->validHost($request) || $request->headers->get('origin',$this->origin())!==$this->origin()) {
@@ -403,6 +414,7 @@ final class Api
         }
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
+                'iconTokens'=>$db->fetchAllKeyValue('SELECT id,public_id FROM icons'),
                 'receiptCount'=>$receipts->count()],
             'receipts' => $receipts->listing($p),
             'receipt' => $receipts->show($p['id']??''),

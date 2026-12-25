@@ -12,6 +12,7 @@ const emit=defineEmits<{updated:[version:number]}>()
 const open=ref(false), busy=ref(false), confirming=ref(false), error=ref(''), selected=ref('')
 const input=ref<HTMLInputElement>(), grid=ref<HTMLElement>()
 const ids=computed(()=>Object.keys(state.value!.icons))
+const token=computed(()=>selected.value && state.value?.iconTokens[selected.value])
 const usage=computed(()=>Map.groupBy(state.value!.objects.filter(o=>o.icon),o=>o.icon))
 const users=computed(()=>usage.value.get(selected.value)||[])
 let request=requestKey()
@@ -46,11 +47,12 @@ async function pixels(file:File){
   }finally{image.close()}
 }
 
-async function edit(file?:File){
+async function edit(file?:File|'rotate'){
   if(busy.value||(!file&&!confirming.value))return
+  if(file==='rotate'&&!confirm('Сменить публичную ссылку на иконку? Старая ссылка сразу перестанет работать.'))return
   busy.value=true;error.value=''
   try{
-    const change=file?{pixels:await pixels(file)}:{remove:selected.value}
+    const change=file==='rotate'?{rotate:selected.value,previous:token.value}:file?{pixels:await pixels(file)}:{remove:selected.value}
     const result=await api('icon',request({...change,revision:p.revision}))
     emit('updated',result.version)
     if(!file && model.value===selected.value)model.value=''
@@ -96,6 +98,12 @@ async function edit(file?:File){
       </template>
       <template v-else><small>Не используется</small>
         <button class="link negative" :disabled="busy" @click="confirming=true">Удалить иконку</button></template>
+    </div>
+    <div v-if="manage && ids.length" class="between icon-links">
+      <template v-if="token">
+        <a class="link" :href="'/icons/'+token+'.png'" target="_blank" rel="noreferrer">Публичная ссылка</a>
+        <button v-if="state?.viewer.admin" type="button" class="link" :disabled="busy||confirming" @click="edit('rotate')">Сменить ссылку</button>
+      </template>
     </div>
     <Notice :error="error"/>
     <button v-if="!manage" class="primary" :disabled="busy||confirming||!!selected&&!icon(selected)" @click="model=selected;open=false">Выбрать</button>

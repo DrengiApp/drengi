@@ -97,7 +97,7 @@ export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;can_undo:boolean;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
-  merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>}
+  merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;iconTokens:Record<string,string>}
 
 export const state = shallowRef<Catalog>()
 export const exceptionTags=computed(()=>state.value?.book.exception_tags||[])

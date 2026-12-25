@@ -423,9 +423,13 @@ final class BookArchiveTest extends TestCase
         $dates=$read();
         self::assertNotNull($dates[$profile]);
         self::assertNotNull($dates[$unused]);
+        $token=$db->fetchOne('SELECT public_id FROM icons WHERE id=?',[$unused]);
         $files=$this->contents($this->archive->export());
+        self::assertStringNotContainsString($token,$files['icons.jsonl']);
         $this->load($this->load()['confirm']);
         self::assertSame($dates,$read());
+        self::assertNull($db->fetchOne('SELECT public.icon_png(?)',[$token]));
+        self::assertTrue($db->fetchOne('SELECT public.icon_png(public_id)=png FROM icons WHERE id=?',[$unused]));
 
         $rows=preg_replace('/,"created_at":"[^"]+"/','',$files['icons.jsonl']);
         self::assertStringNotContainsString('created_at',$rows);

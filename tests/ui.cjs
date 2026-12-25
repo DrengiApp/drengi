@@ -1430,6 +1430,23 @@ async function test(browser) {
   await pg.locator('dialog').getByRole('button',{name:'Добавить'}).click()
   await catalogRow('Карты').locator('img').waitFor()
   assert.equal(await field('Найти в справочнике').inputValue(),'')
+  for(const theme of ['Светлая тема','Тёмная тема']){
+    await click(theme)
+    await click('Иконки')
+    await click('Иконка 1')
+    const href=pg.getByRole('link',{name:'Публичная ссылка'})
+    const path=await href.getAttribute('href')
+    assert.match(path,/^\/icons\/[a-f0-9-]{36}\.png$/)
+    await fits()
+    if(theme==='Светлая тема'){
+      pg.once('dialog',d=>d.accept())
+      await click('Сменить ссылку')
+      await pg.locator('.icon-links a:not([href="'+path+'"])').waitFor()
+      assert.equal((await fetch(base+path.slice(1))).status,404)
+      assert.equal((await fetch(base+(await href.getAttribute('href')).slice(1))).status,200)
+    }
+    await click('Закрыть')
+  }
   await click('Настроить Карты')
   assert.equal(await description.inputValue(),'Общие карты')
   await description.fill('Все банки')

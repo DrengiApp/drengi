@@ -15,6 +15,17 @@ final class Icons
 
     public static function edit(Connection $db, array $data): array
     {
+        if (isset($data['rotate'])) {
+            Problem::check($db->fetchOne('SELECT public.book_admin()'),'Только для администратора бюджета.',403);
+            $id = $data['rotate'];
+            $token = $data['previous']??null;
+            Problem::check(is_string($id) && is_string($token) && preg_match(Editor::REQUEST_ID,$token)===1
+                && !isset($data['pixels']) && !isset($data['remove']));
+            Problem::check($db->executeStatement('UPDATE icons SET public_id=DEFAULT WHERE id=? AND public_id=?',[$id,$token])===1,
+                'Ссылка уже изменилась или иконка удалена. Обнови справочник.',409);
+            // Do not copy either public link into history or archives.
+            return [$id,['name'=>'Ссылка отозвана'],['name'=>'Новая ссылка','icon'=>$id]];
+        }
         if (isset($data['remove'])) {
             $id = $data['remove'];
             Problem::check(is_string($id) && !isset($data['pixels']));

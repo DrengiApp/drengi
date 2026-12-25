@@ -25,8 +25,11 @@ final class McpBudget
         }
         $result = match ($tool) {
             'find_catalog'=>$this->find($args),
-            'list_icons'=>self::slice(array_map(self::receipt(...),$this->api->read('icons',null,[])['items']),$args),
-            'get_icon'=>self::receipt($this->api->read('icon',$args['id'],[])),
+            'list_icons'=>self::slice(array_map(self::receipt(...),$this->api->read('icons',null,
+                isset($args['ids']) ? ['ids'=>implode(',',$args['ids'])] : [])['items']),$args),
+            'get_icon'=>self::receipt($this->api->read('icon',$args['id'],[]))+[
+                'mimeType'=>'image/png','png'=>$this->db->fetchOne('SELECT png FROM icons WHERE id=?',[$args['id']]),
+            ],
             'breakdown'=>$this->breakdown($args,$profile),
             'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],
                 !empty($args['timeDetails'])?['timeDetails'=>'true']:[]))+['timezone'=>$this->zone],

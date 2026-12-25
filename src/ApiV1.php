@@ -133,6 +133,9 @@ final class ApiV1
         Problem::check(in_array($resource,$this->allowed,true),'Ключ не даёт доступа к этим данным.',403);
         if (str_ends_with($resource,'Merge')) return $this->mergePreview($resource,$id,$q);
         $params = match ($resource) {
+            'icons'=>['ids','format'],
+            'icon'=>['format'],
+            'accounts','account'=>['icon'],
             'balances'=>['date','through','account','timezone','target'],
             'rates'=>['date','timezone'],
             'summary'=>['from','to','account','asset','tag','author','timezone'],
@@ -144,8 +147,10 @@ final class ApiV1
         };
         foreach ($q as $key=>$value) {
             Problem::check(in_array($key,$params,true),'Неизвестный параметр запроса.');
+            $max = match ($key) { 'ids'=>100*160+99, 'recordedZone','recordedOffset'=>4096, default=>160 };
             Problem::check(is_string($value) && $value!=='' && !str_contains($value,"\0")
-                && mb_check_encoding($value,'UTF-8') && mb_strlen($value)<=(in_array($key,['recordedZone','recordedOffset'],true)?4096:160),'Проверь параметр '.$key.'.');
+                && mb_check_encoding($value,'UTF-8') && mb_strlen($value)<=$max,'Проверь параметр '.$key.'.');
+            if ($key==='format' || $key==='icon') Problem::check(in_array($value,['url','data'],true),'Выбери формат url или data.');
             if (in_array($key,['account','asset','category','source','tag','author','target'],true)) {
                 Problem::check(preg_match('/^[a-zA-Z0-9_-]+$/D',$value)===1,'Проверь идентификатор '.$key.'.');
             }
@@ -155,9 +160,14 @@ final class ApiV1
         $this->reports = new Reports($this->db,$this->zone);
         if (in_array($resource,self::ACCESS['budget:read'],true)) return $this->discovery($resource);
         if (isset($q['limit'])) Problem::check(preg_match('/^([1-9][0-9]?|100)$/D',$q['limit'])===1,'limit должен быть от 1 до 100.');
+        if ($resource==='icon') {
+            $items = $this->icons($q['format']??'url',[$id]);
+            Problem::check((bool)$items,'Иконка не найдена.',404);
+            return $items[0];
+        }
         $result = match ($resource) {
-            'accounts','account','categories','category','sources','source','tags','tag','assets','asset'=>$this->catalog($resource,$id),
-            'icons','icon'=>$this->icons($id),
+            'accounts','account','categories','category','sources','source','tags','tag','assets','asset'=>$this->catalog($resource,$id,$q['icon']??null),
+            'icons'=>['items'=>$this->icons($q['format']??'url',isset($q['ids']) ? self::iconIds($q['ids']) : null)],
             'instruments'=>['items'=>$this->db->fetchAllAssociative('SELECT id,code,kind,name,scale,archived
                 FROM instruments ORDER BY archived,code,id')],
             'authors'=>['items'=>$this->db->fetchAllAssociative('SELECT id,name,active,service,assigned_to AS "assignedTo"
@@ -174,21 +184,31 @@ final class ApiV1
         return $result;
     }
 
-    private function icons(?string $id): array
+    private static function iconIds(string $value): array
     {
-        $items = $id===null
-            ? $this->db->fetchAllAssociative('SELECT id,created_at AS "createdAt" FROM icons ORDER BY id')
-            : $this->db->fetchAllAssociative('SELECT id,created_at AS "createdAt",png FROM icons WHERE id=?',[$id]);
-        foreach ($items as &$item) {
-            if ($item['createdAt']!==null) $item['createdAt'] = Clock::utc($item['createdAt']);
-            $item['links']['self'] = $this->url('icon',$item['id']);
-        }
-        if ($id===null) return compact('items');
-        Problem::check((bool)$items,'Иконка не найдена.',404);
-        return $items[0]+['mimeType'=>'image/png'];
+        $ids = explode(',',$value);
+        Problem::check(count($ids)<=100,'Укажи до 100 иконок.');
+        foreach ($ids as $id) Problem::check(preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$id)===1,'Проверь идентификатор иконки.');
+        return $ids;
     }
 
-    private function catalog(string $resource, ?string $id): array
+    private function icons(string $format, ?array $ids): array
+    {
+        if ($ids===[]) return [];
+        $data = $format==='data';
+        $field = $data ? 'png' : 'public_id';
+        $where = $ids===null ? '' : ' WHERE id IN (SELECT jsonb_array_elements_text(?::jsonb))';
+        $items = $this->db->fetchAllAssociative("SELECT id,created_at AS \"createdAt\",$field AS url FROM icons$where ORDER BY id",
+            $ids===null ? [] : [json_encode($ids,JSON_THROW_ON_ERROR)]);
+        foreach ($items as &$item) {
+            if ($item['createdAt']!==null) $item['createdAt'] = Clock::utc($item['createdAt']);
+            $item['url'] = $data ? 'data:image/png;base64,'.$item['url'] : $this->origin.'/icons/'.$item['url'].'.png';
+            $item['links']['self'] = $this->url('icon',$item['id'],$data ? ['format'=>'data'] : []);
+        }
+        return $items;
+    }
+
+    private function catalog(string $resource, ?string $id, ?string $icon=null): array
     {
         $kind = ApiCatalog::ITEMS[$resource]??$resource;
         $args = $id===null ? [] : [$id];
@@ -201,6 +221,10 @@ final class ApiV1
             default=>$this->db->fetchAllAssociative('SELECT id,name,parent AS "parentId",hidden'.($kind==='tag'?'':',is_default AS "isDefault"').'
                 FROM objects WHERE kind=?'.($id===null?'':' AND id=?').' ORDER BY is_default DESC,position,id',[$kind,...$args]),
         };
+        if ($icon!==null) {
+            $ids = array_values(array_unique(array_filter(array_column($rows,'iconId'),'is_string')));
+            $icons = array_column($this->icons($icon,$ids),null,'id');
+        }
         $version = (string)$this->reports->catalogVersion();
         foreach ($rows as &$row) {
             $key = $row['id'];
@@ -220,7 +244,10 @@ final class ApiV1
                     'ifMatch'=>ApiCatalog::etag($this->identity['id'],$kind,$id,(int)$version)];
             }
             if ($kind!=='account') continue;
-            if ($row['iconId']!==null) $row['links']['icon'] = $this->url('icon',$row['iconId']);
+            if ($icon!==null) {
+                $row['icon'] = $row['iconId']===null ? null : ($icons[$row['iconId']]??null);
+                unset($row['iconId']);
+            }
             $row['allowed'] = json_decode($row['allowed']);
             $row['reconciledThrough'] = $row['through'] ? Clock::utc($row['through']) : null;
             unset($row['through']);

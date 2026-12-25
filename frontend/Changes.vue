@@ -15,7 +15,7 @@ function action(row:Change){
   if(row.op==='book-fee-account')return 'Счёт комиссии бюджета'
   if(row.op==='book-fee-category')return 'Категория комиссии бюджета'
   if(row.op==='book-exception-tags')return 'Теги исключительных операций'
-  if(row.action==='icon')return row.result?'Иконка загружена':'Иконка удалена'
+  if(row.action==='icon')return row.result?(row.prior?'Ссылка на иконку изменена':'Иконка загружена'):'Иконка удалена'
   if(row.action==='settings'&&row.result&&'kind' in row.result){
     return {folder:'Настройки папки',category:'Настройки категории',source:'Настройки источника',tag:'Настройки тега',
       account:names.settings,author:names.settings}[row.result.kind]
