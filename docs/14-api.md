@@ -126,7 +126,7 @@ api "$statement?from=2026-11-01&to=2026-11-30" | jq '{totals, items, next: .link
 GET /api/v1/budgets/family/transactions?account=cash&timeBasis=wall&fromAt=2026-01-12T09:15:12&beforeAt=2026-03-23T18:30:00&recordedOffset=%2B03:00&timeDetails=true
 ```
 
-Фильтры `recordedZone` (имя IANA, `archive` или `unnamed`) и `recordedOffset` (например, `+01:00`) работают и с календарными датами. Укажи `archive` для [архивной метки](12-archive.md#границы-переноса) или `unnamed` для всех записей без имени пояса, включая архивные. В каждом списке значения через запятую означают «или», между списками действует «и». В URL кодируй плюс как `%2B`. Начальные остатки не имеют времени. `timezone` задаёт пояс просмотра.
+Фильтры `recordedZone` (имя IANA, `archive` или `unnamed`) и `recordedOffset` (например, `+01:00`) работают и с календарными датами. Укажи `archive` для [архивной метки](https://about.drengi.app/ru/docs/ui/time/#archive) или `unnamed` для всех записей без имени пояса, включая архивные. В каждом списке значения через запятую означают «или», между списками действует «и». В URL кодируй плюс как `%2B`. Начальные остатки не имеют времени. `timezone` задаёт пояс просмотра.
 
 По `timeDetails=true` в журнале и карточке `GET …/transactions/{id}` к `occurredAt` каждой датированной позиции добавляются `wall`, `recordedZone` (или `null`), `recordedOffset` и `calculatedOffset`. У архивной записи без пояса разность часов записи и UTC помечена как расчётная. Если она выходит за пределы ±14 часов, смещение вернётся как `null`. На первой странице `timeCounts.recordedZone` и `timeCounts.recordedOffset` содержат пары `value`, `count`. Счётчик учитывает все остальные условия и считает каждую операцию один раз для каждого значения.
 
