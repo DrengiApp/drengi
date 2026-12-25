@@ -291,6 +291,11 @@ const knownItem=(id:string)=>items.value[id]||retired.value.get('o'+id)
 export const label = (id?:string|null) => id ? knownItem(id)?.name || 'Из архива' : ''
 export const icon = (id?:string) => id && state.value?.icons[id] ? 'data:image/png;base64,' + state.value.icons[id] : ''
 export const kindOf = (rows:Line[]) => rows.find(r=>r.kind==='transfer'||r.kind==='exchange')?.kind || rows[0].kind
+export function sharedValue<T,V>(rows:T[],field:(row:T)=>V){
+  if(!rows.length)return
+  const first=field(rows[0])
+  return rows.every(r=>field(r)===first)?first:undefined
+}
 export function pairedLines(rows:Line[]){
   const from=rows.find(r=>(r.kind==='transfer'||r.kind==='exchange')&&BigInt(r.minor)<0n)
   if(!from)return

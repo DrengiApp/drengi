@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,useId} from 'vue'
-import {formatDay,label,pairedLines,prefs,recordedTime,same,singular, type Line} from './model'
+import {formatDay,label,pairedLines,prefs,recordedTime,same,sharedValue,singular, type Line} from './model'
 import {sums} from './money'
 import Icon from './Icon.vue'
 import AccountName from './AccountName.vue'
@@ -23,9 +23,11 @@ const display=computed(()=>p.rows.map((rows,i)=>{
       paired:false,split:false,when,newDate:p.dated && (!i||p.rows[i-1][0].when.slice(0,10)!==when.slice(0,10)),sums:sums([fee]),value}
   }
   const split=!paired && shown.length>1
-  const main=paired?'':split?(k==='expense'?'Покупка':'Доход')+' · '+shown.length+' поз.':label(a.ref)||singular[k]
+  const article=label(split?sharedValue(shown,r=>r.ref):a.ref)
+  const title=article||(split&&k==='expense'?'Покупка':singular[k])
+  const main=paired?'':split?title+' · '+shown.length+' поз.':title
   const accounts=k==='transfer'?[a.account,b!.account]:split?[...new Set(shown.map(r=>r.account))]:[a.account]
-  const group=split?[...new Set(shown.map(o=>label(o.ref)))].join(' · '):''
+  const group=split&&!article?[...new Set(shown.map(o=>label(o.ref)))].join(' · '):''
   const newDate=p.dated && (!i || p.rows[i-1].filter(same).map(r=>r.when).sort().at(-1)?.slice(0,10)!==when.slice(0,10))
   return {a,b,k,fee:p.tag&&fee&&!same(fee)?undefined:fee,split,paired,main,accounts,notes:hits,group,when,newDate,
     partial:!paired&&hits.length<rows.length,sums:sums(hits),value}

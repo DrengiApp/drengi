@@ -432,7 +432,10 @@ async function submit(once=false,fold?:number){
           <label v-if="paired" class="link muted"><input type="checkbox" v-model="d.hasFee" @change="d.hasFee && focus('.fee input')">Комиссия</label>
           <label v-if="mode==='transfer'" class="link muted"><input type="checkbox" v-model="d.convert" @change="toggleConvert">Другая валюта</label>
         </div>
-        <div v-if="split" class="totalsRow"><span>Итого</span><Money v-for="(n,c) in splitTotals" :key="c" :n="n" :asset="String(c)"/></div>
+        <div v-if="split" class="totalsRow">
+          <span>Итого</span>
+          <span class="split-values"><Money v-for="(n,c) in splitTotals" :key="c" :n="n" :asset="String(c)"/></span>
+        </div>
         <div v-if="remainder" class="flex wrap remainder">
           <template v-if="remainder.n">
             {{remainder.n>0n?'Осталось распределить':'Сверх прежней суммы'}}

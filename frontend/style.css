@@ -357,7 +357,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 [role=treeitem] :is(img,.icon)+.choice-name,[role=treeitem] .pill {margin-inline:8px}
 @media (pointer:coarse) {.pick-list [role=treeitem] {min-height:44px;--step:18px}}
 .modal .active {background:var(--soft)}
-.line-list,.subtotals {display:grid}
+.line-list {display:grid}
 .line {display:flex;align-items:start;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--rule)}
 .line>.row-info {flex:1}
 .line .row-info>* {overflow-wrap:anywhere;white-space:pre-wrap}
@@ -366,7 +366,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .pair-fee {display:grid;gap:4px;background:var(--well);border-radius:9px;padding:10px 12px;margin:6px 0;font-size:.92rem}
 .pair-fee .between {gap:4px 10px}
 .history-toggle {align-self:flex-start}
-.subtotals,.reconcile {background:var(--well);display:grid;padding:14px;border-radius:10px;gap:6px}
+.reconcile {background:var(--well);display:grid;padding:14px;border-radius:10px;gap:6px}
 .operation-actions>.negative {margin-left:auto}
 .history>.muted {padding:0 0 16px}
 .change,.rules {border-top:1px solid var(--rule)}
@@ -549,6 +549,26 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .divider-title:after {content:"";flex:1;border-bottom:1px solid var(--rule)}
 .totalsRow {display:flex;align-items:center;flex-wrap:wrap;gap:7px 18px;background:var(--well);padding:12px;border-radius:9px;color:var(--muted);font-size:.86rem}
 .totalsRow .money {color:var(--ink);font-size:.94rem}
+.split-head {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;padding-bottom:14px;overflow-wrap:anywhere}
+.split-head:empty,.split .line small:empty {display:none}
+.split-head :is(.note,.metatags,.original-time) {flex-basis:100%}
+.split-head .op-account {font-weight:550}
+.split .line,.subtotals .between {flex-wrap:wrap;row-gap:4px}
+.split .line {padding-block:10px}
+.split .row-info,.subtotals .between>span:first-child {flex:1 1 9rem}
+.split .row-info {gap:3px;overflow:visible}
+.split .row-info .note {font-size:1rem;color:var(--ink)}
+.split .line small {gap:4px 12px}
+.split .row-info small:first-child {font-size:1rem;color:var(--ink)}
+.split-summary {background:var(--well);border-radius:10px;margin-inline:-8px;padding-inline:8px;overflow-wrap:anywhere}
+.subtotals {display:grid;gap:5px;color:var(--muted);font-size:.9rem;padding-block:12px;border-bottom:1px solid var(--edge)}
+.subtotals h3 {color:var(--ink);font-size:.88rem;letter-spacing:0;margin-bottom:2px}
+.subtotals .between,.split-summary .totalsRow {align-items:baseline}
+.split-summary .totalsRow {padding:12px 0;justify-content:space-between;font-size:1rem;color:var(--ink)}
+.split-summary .totalsRow .money {font-size:1.12rem;font-weight:650}
+.split-values {display:grid;justify-items:end;gap:3px}
+.split .line>.money,.split-values {flex:none;max-width:100%;margin-inline-start:auto}
+.split .money,.split-values .money {max-width:100%;text-align:end;white-space:normal;overflow-wrap:anywhere}
 .more-link {display:flex;gap:6px;width:100%;justify-content:center;align-items:center;padding:14px 0 4px;color:var(--mint-text);font-size:.9rem}
 .pager {padding:16px 0 6px;border-top:1px solid var(--rule);font-size:.87rem;color:var(--muted)}
 .balances {padding:0;display:flex;flex-direction:column;overflow:hidden}
