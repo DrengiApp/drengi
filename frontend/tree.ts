@@ -1,4 +1,5 @@
-import {excludedFolder,items,state,type Choice,type Item} from './model'
+import {computed} from 'vue'
+import {accounts,excludedFolder,favoriteAccounts,items,state,type Choice,type Item} from './model'
 
 type Guide={id:string;trunk:boolean}
 export type TreeRow=Choice & {guides?:Guide[];branch?:boolean;folded?:boolean;group?:boolean;folder?:boolean}
@@ -7,6 +8,13 @@ const sections=[
   excludedFolder, {id:':debt',name:'Долги'},
   {id:':category',name:'Категории расходов'}, {id:':source',name:'Источники доходов'}
 ]
+
+// Одна и та же ветка для быстрых кнопок и выбора внутри избранной папки.
+export const activeAccountTree=computed(()=>{
+  if(!favoriteAccounts.value.length)return []
+  const rows=accounts.value.filter(a=>!a.hidden)
+  return treeRows(rows,rows,[],favoriteAccounts.value)
+})
 
 // Первая видимая звезда в ветке задаёт место всей ветки среди соседей.
 export function accountOrder(favorites:string[], visible:Set<string>){

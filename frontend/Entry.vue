@@ -5,6 +5,7 @@ import {accounts,allowed,api,archivedBy,bootstrap,changes,cutLabel,day,defaultAc
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime} from './dateTime'
 import Picker from './Picker.vue'
+import AccountShortcuts from './AccountShortcuts.vue'
 import Money from './Money.vue'
 import Icon from './Icon.vue'
 import DateNav from './DateNav.vue'
@@ -82,7 +83,7 @@ watch(archivedBy,(now,old)=>{
     for(const line of row.parts)if(line.tags.some(t=>!items.value[t]))line.tags=line.tags.filter(t=>items.value[t])
     if(origin||started(row))continue
     if(!units.value[p.asset]){p.manual=false;pickAccount(p,p.account)}
-    if(replace(p.account)){p.account=defaultAccount();pickAccount(p,p.account)}
+    if(replace(p.account))pickAccount(p,defaultAccount())
     if((k==='income'||k==='expense')&&replace(p.ref))p.ref=part(k).ref
     if(k==='transfer'&&(replace(row.dest)||row.dest===p.account))row.dest=destination(p.account)
     if(row.convert&&!units.value[row.second])row.second=unitOptions.value.find(u=>!u.hidden&&u.id!==p.asset)?.id||''
@@ -184,6 +185,7 @@ function applyDate(){
 }
 function switchKind(k:Kind){ mode.value=k;calc.value=false;focus() }
 function pickAccount(p:Part,id:string){
+  p.account=id
   if(!p.manual)p.asset=preferred(id)||mainAsset.value
 }
 function pickFeeCategory(id:string){
@@ -407,7 +409,7 @@ async function submit(once=false,fold?:number){
               <Picker :label="mode==='expense'?'Категория':'Источник'" glyph="catalog" v-model="p.ref" :options="refs" :quick-submit="!split" @confirm="submit()"/>
             </div>
             <div class="field"><span>{{mode==='income'?'На счёт':mode==='exchange'?'Счёт обмена':'Со счёта'}}</span>
-              <Picker label="Счёт" v-model="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!split&&!paired" @confirm="submit()"/>
+              <Picker label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!split&&!paired" @confirm="submit()"/>
             </div>
             <template v-if="mode==='transfer'">
               <button type="button" class="swap iconbtn" title="Поменять счета местами" aria-label="Поменять счета местами" @click="swap" :disabled="d.convert && d.hasFee && !!d.commission.n"><Icon name="transfer"/></button>
@@ -415,6 +417,8 @@ async function submit(once=false,fold?:number){
                 <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts"/>
               </div>
             </template>
+            <AccountShortcuts :account="p.account" :other="mode==='transfer'?d.dest:undefined" :label="mode==='transfer'?'Избранные счета списания':'Избранные счета'" @pick="pickAccount(p,$event)"/>
+            <AccountShortcuts v-if="mode==='transfer'" :account="d.dest" :other="p.account" label="Избранные счета зачисления" @pick="d.dest=$event"/>
           </div>
           <LineTags :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof LineTags>}" v-model:note="p.note"
             v-model:manual="p.tags" caption="Теги операции"/>

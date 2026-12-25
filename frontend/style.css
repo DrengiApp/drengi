@@ -250,13 +250,29 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .amount-shell .picker.small {background:var(--layer);border-color:var(--rule);max-width:40%;flex:none;color:var(--ink);font-size:.94rem}
 .dual .amount-shell {padding:8px 10px}
 .dual .amount-input {font-size:1.21rem}
-.pick-row:not(.betweenAccounts)>.field:only-child {grid-column:1/-1}
+.pick-row:not(.betweenAccounts)>.field:first-child:not(:has(+.field)) {grid-column:1/-1}
 .part .calc,.part .pick-row {order:0}
 .dual .amount-shell .picker.small {max-width:52%}
 .calc {display:flex;gap:6px;flex-wrap:wrap}
 .calc button {flex:auto;font-weight:500}
 .pick-row,.advanced {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
 .betweenAccounts {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px}
+.account-shortcuts {display:flex;gap:3px;justify-content:safe end;grid-column:1/-1;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;container:shortcuts / inline-size}
+.pick-row:has(.account-shortcuts) {row-gap:7px}
+.betweenAccounts .account-shortcuts {grid-column:1;justify-content:flex-start}
+.betweenAccounts .account-shortcuts:last-child {grid-column:3}
+.account-shortcuts>button {display:flex;flex:none;align-items:center;justify-content:center;min-width:44px;max-width:min(14rem,100%);outline-offset:-2px;border-radius:7px}
+.account-shortcuts .chip {min-width:0;gap:5px;pointer-events:none}
+.account-shortcuts .chip img {width:14px;height:14px}
+.account-shortcuts .chip>span {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.account-shortcuts button:not([aria-pressed=true]) .chip {background:none;color:var(--muted)}
+.account-shortcuts [aria-pressed=false] .icon:last-child {visibility:hidden}
+@container shortcuts (width < 320px) {.account-shortcuts .chip {gap:3px;padding-inline:4px}}
+@media (hover:hover) {.account-shortcuts button:not([aria-pressed=true]):hover .chip {background:var(--tint);color:var(--ink)}}
+@media (pointer:coarse) {
+  .account-shortcuts {margin-block:-7px}
+  .account-shortcuts>button {min-height:44px}
+}
 .swap {height:42px}
 .picker {justify-content:flex-start;gap:9px;line-height:1.27}
 .picker>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -284,6 +300,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   max-height:min(90dvh,var(--space) - 12px);overflow-y:auto;color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:18px;
   overscroll-behavior:contain;box-shadow:0 24px 70px #0005;scrollbar-width:thin}
 .modal.wide {width:min(645px,100% - 26px - 2 * var(--side))}
+.modal.shortcut-folder {max-width:360px}
 .modal::backdrop {background:#03070eb3;backdrop-filter:blur(3px);overflow:hidden;overscroll-behavior:contain}
 .modal-inner {padding:18px 22px 22px;display:flex;flex-direction:column;gap:15px}
 .modal-inner>header {margin-right:-5px}
@@ -319,7 +336,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 @media (pointer:coarse) {.favorite {min-width:44px;min-height:44px}}
 .choice-name {flex:1}
 .choice-name small {display:block;margin-top:2px;font-weight:400}
-.pick-list [aria-selected=true] {background:var(--soft);color:var(--mint-text);font-weight:600}
+.pick-list [aria-selected=true],.shortcut-folder .pick-value[aria-pressed=true] {background:var(--soft);color:var(--mint-text);font-weight:600}
 .pick-list .cursor {outline:1px solid var(--mint-text);outline-offset:-2px}
 .pick-list [role=treeitem] {--step:22px;--axis:16px;min-height:38px;gap:0;padding:0 9px 0 2px;font-size:.94rem}
 .pick-list [aria-expanded] {font-weight:620}
@@ -564,7 +581,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .group-row .icon+.icon {color:var(--gold)}
 .balance-row {padding-left:calc(10px + var(--indent));font-size:.95rem}
 .account-label {display:flex;gap:9px;align-items:start;color:var(--ink);padding-top:1px;font-weight:460;overflow-wrap:anywhere}
-:root[data-theme=dark] :is(.account-label,.folder-label,.op-account,.account-icon,.icon-gallery,.catalog-item,.picker,.pick-list,.favorite-list) img {filter:drop-shadow(0 0 .75px #fff8)}
+:root[data-theme=dark] :is(.account-label,.folder-label,.op-account,.account-icon,.icon-gallery,.catalog-item,.picker,.pick-list,.favorite-list,.account-shortcuts) img {filter:drop-shadow(0 0 .75px #fff8)}
 .account-label small {display:block;font-size:.75rem}
 .folder-label img,.account-label img,.account-label .icon {width:18px;height:18px;color:var(--muted)}
 .folder-label :is(.icon,img) {height:1lh}
@@ -909,6 +926,12 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
     height:calc(var(--space) - 14px);padding:4px 10px;gap:0 12px}
   .choice-modal h2 {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .choice-modal .pick-list {grid-area:1/2/4/3;padding-block:0}
+}
+@media (max-height:360px) {
+  .typing .composer.panel .part:has(.account-shortcuts) {
+    .field>span {position:absolute;top:4px;left:10px;font-size:.75rem;line-height:1.1;pointer-events:none}
+    .field>.picker {padding-block:18px 4px}
+  }
 }
 @media (prefers-reduced-motion:reduce) {button,.picker,.field input {transition:none}}
 .rank-line .money,.stmt-row .money {white-space:normal;overflow-wrap:anywhere}
