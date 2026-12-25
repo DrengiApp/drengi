@@ -221,6 +221,13 @@ async function test(browser) {
   const click=name=>pg.getByRole('button',{name,exact:true}).click()
   const field=name=>pg.getByLabel(name,{exact:true}).filter({visible:true})
   const waitText=text=>pg.getByText(text,{exact:true}).first().waitFor()
+  const savePreference=async (key,value,change)=>{
+    const [response]=await Promise.all([
+      pg.waitForResponse(r=>r.url()===base+'api/preferences'&&r.request().postDataJSON()?.values?.[key]===value),
+      change()
+    ])
+    assert.equal(response.status(),200,key)
+  }
   const pick=async (selector,word)=>{
     await ui(selector).first().click()
     const search=pg.getByRole('combobox',{name:/^Найти · /})
@@ -397,7 +404,7 @@ async function test(browser) {
   assert.equal(await journalTitle.innerText(),'Журнал операций')
   await dailyToggle.click()
   assert.equal(await ui(typePicker).innerText(),'Все виды')
-  await pick(typePicker,'Как в форме ввода')
+  await savePreference('dailyFollowForm',true,()=>pick(typePicker,'Как в форме ввода'))
   const rows=pg.locator('.journal:visible[aria-busy="false"] .entry')
   for(const [tab,type,count,heading] of [
     ['Расходы','expense',4,'Журнал расходов'],
@@ -895,13 +902,13 @@ async function test(browser) {
   await pg.waitForFunction(()=>!document.querySelector('.balance-row .money').textContent.includes('••••'))
   await pg.keyboard.press('Escape')
   assert.match(await firstBalance(),/••••/)
-  await ui('.month-name').click()
+  await savePreference('monthFolded',true,()=>ui('.month-name').click())
   await pg.reload()
   await ui('.month-name[aria-expanded="false"]').waitFor()
   assert.equal(await ui('.month-info').count(),0)
   assert.match(await firstBalance(),/••••/)
   await click('Показать суммы')
-  await click('Убрать сводку за месяц')
+  await savePreference('month',false,()=>click('Убрать сводку за месяц'))
   await pg.reload()
   await click('Настройки')
   await click('Предпочтения')
@@ -1023,8 +1030,7 @@ async function test(browser) {
   assert.match(noDebts,/^\uFEFFСчёт,"Итого в \$"\r\n/)
   assert.doesNotMatch(noDebts,/Иван/)
   console.log('OK balances and exports, net debts, group totals, search, exclusions and narrow screens')
-  const savedTags=pg.waitForResponse(r=>r.url()===base+'api/preferences'&&r.request().postDataJSON()?.values?.tags===true)
-  await field('Теги').check()
+  await savePreference('tags',true,()=>field('Теги').check())
   await pg.getByRole('combobox').waitFor()
   assert.equal(await pg.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Найти · Теги операции')
   assert.equal(await pg.getByRole('tree').getAttribute('aria-multiselectable'),'true')
@@ -1066,7 +1072,6 @@ async function test(browser) {
   await suggestions.waitFor({state:'hidden'})
   assert.equal(await tagComment.inputValue(),'[Че')
   await tagComment.fill('')
-  assert.ok((await savedTags).ok())
   await pg.reload()
   assert.equal(await tagPicker.innerText(),'Указать теги')
   assert.ok(await field('Теги').isChecked())
@@ -1085,7 +1090,7 @@ async function test(browser) {
   assert.equal(await convertBalances.isChecked(),true)
   assert.equal(await balanceIndicator.getAttribute('title'),'Пересчёт в USD')
   assert.match(await total(),/\$/)
-  await convertBalances.uncheck()
+  await savePreference('balanceConvert',false,()=>convertBalances.uncheck())
   await pg.reload()
   await ui('.grand summary').waitFor()
   assert.equal(await convertBalances.isChecked(),false)
@@ -1542,9 +1547,7 @@ async function test(browser) {
   const fineTime=async on=>{
     await click('Настройки')
     await click('Предпочтения')
-    const saved=pg.waitForResponse(r=>r.url()===base+'api/preferences')
-    await field('Тонкая работа со временем').setChecked(on)
-    assert.equal((await saved).status(),200)
+    await savePreference('fineTime',on,()=>field('Тонкая работа со временем').setChecked(on))
     await click('Закрыть')
     assert.equal((await post('catalog',{})).viewer.preferences.fineTime,on)
   }
