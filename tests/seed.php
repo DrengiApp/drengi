@@ -101,8 +101,10 @@ $db->transactional(static function ($db) {
     $insert('transfer1',"$day 19:40",'transfer','cash',null,'eur',3000,'Пополнение наличных');
     $insert('group1',"$day 18:18",'expense','bank','food','eur',-1560,'Продукты на неделю');
     $insert('group1',"$day 18:18",'expense','bank','home','eur',-510,'Губки и мыло');
-    $insert('d3',"$day 15:02",'expense','cash','bus','eur',-320,'Автобус');
-    $insert('d2',"$day 12:08",'income','bank','wage','eur',12000,'Консультация');
+    $insert('d3',"$day 15:02",'expense','cash','bus','eur',-320,'Автобус [поездка] туда и [Поездка] обратно [Зимняя поездка]');
+    $insert('d2',"$day 12:08",'income','bank','wage','eur',12000,'Консультация ［Поездка］');
+    // Old imports predate entries.mentions.
+    $db->executeStatement("UPDATE entries SET tags=ARRAY['t1'] WHERE book='personal' AND op IN ('d2','d3')");
     $insert('d1',"$day 08:42",'expense','cash','cafe','eur',-560,'Кофе и круассан');
     $insert('r',"$day 08:09",'expense','other','bus','rub',-6000,'Метро');
     $insert('fx',"$day 07:25",'exchange','bank',null,'eur',-9700,'Обмен');
