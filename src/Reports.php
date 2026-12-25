@@ -130,7 +130,7 @@ final readonly class Reports
     public function catalogVersion(): int
     {
         return (int)$this->db->fetchOne("SELECT coalesce(max(version),0) FROM history
-            WHERE action IN ('move','add','settings','asset','remove','merge')");
+            WHERE action IN ('move','add','settings','asset','remove','merge','icon')");
     }
 
     private function local(string $alias=''): string

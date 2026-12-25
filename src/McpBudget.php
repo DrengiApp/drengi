@@ -25,9 +25,9 @@ final class McpBudget
         }
         $result = match ($tool) {
             'find_catalog'=>$this->find($args),
-            'list_icons'=>self::slice(array_map(self::receipt(...),$this->api->read('icons',null,
+            'list_icons'=>self::slice(array_map(self::icon(...),$this->api->read('icons',null,
                 isset($args['ids']) ? ['ids'=>implode(',',$args['ids'])] : [])['items']),$args),
-            'get_icon'=>self::receipt($this->api->read('icon',$args['id'],[]))+[
+            'get_icon'=>self::icon($this->api->read('icon',$args['id'],[]))+[
                 'mimeType'=>'image/png','png'=>$this->db->fetchOne('SELECT png FROM icons WHERE id=?',[$args['id']]),
             ],
             'breakdown'=>$this->breakdown($args,$profile),
@@ -40,6 +40,11 @@ final class McpBudget
             default=>$this->write($tool,$args),
         };
         return compact('budget')+$result;
+    }
+
+    private static function icon(array $data): array
+    {
+        return array_intersect_key($data,['id'=>true,'createdAt'=>true,'url'=>true]);
     }
 
     private static function receipt(array $data): array

@@ -99,7 +99,11 @@ final class Api
             $headers = match ($status) {
                 401=>['WWW-Authenticate'=>'Bearer'],405=>['Allow'=>implode(', ',$allowed)],default=>[],
             };
-            return self::json(['error'=>['code'=>$code,'message'=>$e->getMessage()]],$status,$headers);
+            $error = ['code'=>$code,'message'=>$e->getMessage()];
+            if ($resource==='icon' && $code==='catalog_in_use') {
+                $error += array_intersect_key($e->fields,['accountIds'=>true,'folderIds'=>true]);
+            }
+            return self::json(compact('error'),$status,$headers);
         } catch (\Throwable $e) {
             error_log('Drengi API: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
             return self::json(['error'=>['code'=>'internal_error','message'=>'Не удалось получить данные.']],500);

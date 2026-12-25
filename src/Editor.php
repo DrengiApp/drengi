@@ -109,7 +109,7 @@ final class Editor
             if (isset($data['revision'])) {
                 Problem::check($this->read->version()===$data['revision'], 'Данные изменились. Открой настройки заново.',409);
             }
-            [$op,$before,$result] = Icons::edit($this->db,$data);
+            [$op,$before,$result] = Icons::edit($this->db,$data,$apiKeyId!==null);
         } else {
             Problem::check(in_array($action, ['save','void'], true));
             $before = $this->original($data,$apiKeyId);

@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 final class ApiCatalog
 {
     public const ITEMS = ['accounts'=>'account','categories'=>'category','sources'=>'source','assets'=>'asset','tags'=>'tag'];
+    public const RESOURCES = self::ITEMS + ['icons'=>'icon'];
 
     public static function etag(string $key, string $resource, string $id, int $version): string
     {
@@ -17,6 +18,10 @@ final class ApiCatalog
 
     private static function item(Connection $db, string $kind, string $id): array
     {
+        if ($kind==='icon') {
+            Problem::check((bool)$db->fetchOne('SELECT 1 FROM icons WHERE id=?',[$id]),'Иконка не найдена.',404);
+            return compact('kind');
+        }
         $row = $kind==='asset'
             ? $db->fetchAssociative('SELECT name,code,crypto,scale,hidden,main,auto_rate FROM assets WHERE id=?',[$id])
             : $db->fetchAssociative('SELECT kind,name FROM objects WHERE id=?',[$id]);
@@ -45,7 +50,7 @@ final class ApiCatalog
             return ['bulk',self::merge($db,$resource,$id,$fields['targetId']??null)+['token'=>$fields['previewToken']]];
         }
         $create = $id===null;
-        $kind = $create ? self::ITEMS[$resource] : $resource;
+        $kind = $create ? self::RESOURCES[$resource] : $resource;
         if ($create && $kind==='account') {
             $kind = $fields['kind']??'account';
             Problem::check(in_array($kind,['account','folder'],true),'Выбери счёт или папку.');
@@ -56,8 +61,11 @@ final class ApiCatalog
             $revision = $read->catalogVersion();
             if (isset($data['ifMatch'])) {
                 if (!hash_equals(self::etag($key,$resource,$id,$revision),$data['ifMatch'])) {
+                    // A newly assigned icon is now in use, even if it was free at the last GET.
+                    if ($kind==='icon') Icons::checkUnused($db,$id);
                     throw new Problem('Перечитай элемент перед удалением.',412,['code'=>'version_conflict']);
                 }
+                if ($kind==='icon') return ['icon',['remove'=>$id]];
                 return ['remove',compact('kind','id','revision')];
             }
             if ($revision!==$data['version']) {
@@ -65,13 +73,14 @@ final class ApiCatalog
             }
         }
 
+        if ($kind==='icon') return ['icon',compact('id','fields')];
         $allowed = ['name','hidden'];
         if ($kind==='asset') {
             array_push($allowed,'code','scale','crypto',$create?'instrument':'main');
         } else {
             $allowed[] = 'parentId';
             if ($create && $resource==='accounts') array_push($allowed,'kind','debt');
-            if ($kind==='account' || $kind==='folder') $allowed[] = 'description';
+            if ($kind==='account' || $kind==='folder') array_push($allowed,'description','iconId');
             if ($kind==='account') array_push($allowed,'excluded','preferredAssetId','allowed');
         }
         Problem::check($fields && !array_diff(array_keys($fields),$allowed),'Проверь поля элемента справочника.');
@@ -81,14 +90,14 @@ final class ApiCatalog
                 'name','kind'=>is_string($value) && preg_match('/\S/u',$value) && !str_contains($value,"\0"),
                 'description'=>is_string($value),
                 'code'=>is_string($value) && preg_match('/^[a-zA-Z0-9._-]{1,18}$/D',$value),
-                'parentId','preferredAssetId'=>$value===null || (is_string($value) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$value)),
+                'parentId','preferredAssetId','iconId'=>$value===null || (is_string($value) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$value)),
                 'instrument'=>is_string($value) && $value!=='' && !str_contains($value,"\0"),
                 'allowed'=>is_array($value) && array_all($value,static fn($v)=>is_string($v))
                     && count($value)===count(array_unique($value)),
                 'scale'=>is_int($value),
                 default=>is_bool($value),
             },'Проверь поле '.$key.'.');
-            $mapped[match ($key) {'parentId'=>'parent','preferredAssetId'=>'preferred',default=>$key}] = $value;
+            $mapped[match ($key) {'parentId'=>'parent','preferredAssetId'=>'preferred','iconId'=>'icon',default=>$key}] = $value;
         }
         if ($create) {
             if (isset($mapped['instrument'])) {

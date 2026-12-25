@@ -64,7 +64,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
   await get(links.accounts+'?icon=png',422)
   await get(cash.links.self+'?icon=data',401,{})
   await get(links.icons,401,{})
-  await get(links.icons,405,{headers,method:'POST'})
+  await get(links.icons,403,{headers,method:'POST'})
   await get(links.icons+'/unknown',404)
   for(const url of [links.accounts+'/unknown',links.accounts+'/unknown/statement',links.balances+'?account=unknown']){
     assert.equal((await get(url,404)).error.code,'not_found')
@@ -205,10 +205,11 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const read=(key,url,status=200)=>get(url,status,{headers:headers(key)})
   async function send(key,action,data,status=200,request=randomUUID(),extra={}){
     assert.equal(new URL(action.href).origin,new URL(base).origin)
+    const form=data instanceof FormData
     const res=await fetch(action.href,{method:action.method,redirect:'manual',
-      headers:{...headers(key),...(data===undefined?{}:{'Content-Type':'application/json'}),
+      headers:{...headers(key),...(data===undefined||form?{}:{'Content-Type':'application/json'}),
         'Idempotency-Key':request,...(action.ifMatch?{'If-Match':action.ifMatch}:{}),...extra},
-      body:typeof data==='string'?data:JSON.stringify(data)})
+      body:form||typeof data==='string'?data:JSON.stringify(data)})
     const body=await res.json()
     assert.ok([status].flat().includes(res.status),action.method+' '+new URL(action.href).pathname+' '+res.status+' '+(body.error?.message||''))
     assert.ok(!JSON.stringify(body).includes(key.token))
@@ -480,7 +481,7 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
   assert.deepEqual(budget.permissions,['budget:read','catalog:read','catalog:create'])
   assert.deepEqual((await read(edit,links.root)).permissions,['budget:read','catalog:read','catalog:update'])
   assert.ok(!(await read(edit,links.self)).actions)
-  assert.deepEqual(Object.keys(actions).sort(),['createAccount','createAsset','createCategory','createSource','createTag'])
+  assert.deepEqual(Object.keys(actions).sort(),['createAccount','createAsset','createCategory','createIcon','createSource','createTag'])
   for(const k of ['balances','transactions','changes','authors','rates']){
     assert.ok(!budget.links[k])
     await read(edit,links[k],403)
@@ -558,7 +559,8 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
   assert.equal((await read(edit,acct.links.self)).description,'')
   const icon=await browser('icon',{request:randomUUID(),pixels:Buffer.alloc(64*64*4,71).toString('base64')})
   const listed=(await read(add,budget.links.icons)).items.find(i=>i.id===icon.op)
-  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','links','url'])
+  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','links','url','version'])
+  assert.equal(listed.version,String(icon.version))
   assert.match(listed.createdAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
   assert.equal(listed.links.self,budget.links.icons+'/'+icon.op)
   assert.deepEqual(await read(add,listed.links.self),listed)
@@ -598,27 +600,47 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
   await read(identity,links.accounts+'?icon=url',403)
   await browser('revokeApiKey',{id:identity.id})
   await read(add,links.root+'/budgets/personal/icons/'+icon.op,401)
-  await send(edit,{method:'PATCH',href:listed.links.self},{},405)
+  const drop=await browser('createApiKey',{owner:member.member,name:'Удаление иконок',scope:'catalog',catalogWrites:['delete']})
+  const del=(await read(drop,listed.links.self)).actions.delete
+  await send(add,del,undefined,403)
+  await send(edit,del,undefined,403)
+  await send(drop,actions.createIcon,{url:inline.url},403)
+  await send(add,actions.createIcon,{url:inline.url},409)
+  await send(add,actions.createAccount,{name:'Ошибочная иконка',iconId:'missing'},422)
   for(const item of [folder,outside]){
-    const target=item.kind==='folder'?{object:item.id,name:'Сбережения'}:{account:item.id}
-    await browser('settings',{...target,revision:(await browser('catalog')).revision,request:randomUUID(),icon:icon.op})
+    await modify(await read(edit,item.links.self),{iconId:icon.op})
     const current=await read(edit,item.links.self)
     assert.equal(current.iconId,icon.op)
     assert.ok(!current.links.icon&&!('icon' in current))
-    await modify(current,{iconId:null},422)
+    for(const iconId of ['missing',false,'',{},'a/b'])await modify(current,{iconId},422)
     await modify(current,{icon:null},422)
   }
+  const blocked=await read(drop,listed.links.self)
+  assert.ok(blocked.deleteBlocked&&!blocked.actions?.delete)
+  assert.deepEqual([blocked.accountIds,blocked.folderIds],[[outside.id],[folder.id]])
+  const {error}=await send(drop,del,undefined,409)
+  assert.deepEqual([error.code,error.accountIds,error.folderIds],['catalog_in_use',[outside.id],[folder.id]])
+  assert.deepEqual((await send(drop,{method:'DELETE',href:listed.links.self},undefined,409)).error,error)
   for(const [format,expected] of [['url',listed],['data',inline]]){
     const query='?icon='+format
     const {items}=await read(add,links.accounts+query)
     for(const item of [folder,outside]){
       for(const entry of [items.find(i=>i.id===item.id),await read(add,item.links.self+query)]){
-        assert.deepEqual(entry.icon,expected)
+        assert.deepEqual(entry.icon,{...expected,version:entry.version})
         assert.ok(!('iconId' in entry)&&!entry.links.icon)
       }
     }
     assert.equal(items.find(i=>i.id==='cash').icon,null)
   }
+  for(const item of [folder,outside]){
+    await modify(await read(edit,item.links.self),{iconId:null})
+    assert.equal((await read(add,item.links.self)).iconId,null)
+  }
+  await send(drop,del,undefined,412)
+  await send(drop,(await read(drop,listed.links.self)).actions.delete,undefined)
+  assert.equal((await fetch(image)).status,404)
+  await iconWrites({add,edit,drop,editor,actions,links,read,send,inline,make,modify,browser,member})
+  await browser('revokeApiKey',{id:drop.id})
   await send(add,actions.createTag,{name:'С описанием',description},422)
   const income=await make('sources',actions.createSource,{name:'Выплаты'})
   await modify(income,{description},422)
@@ -679,7 +701,98 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
   await browser('revokeApiKey',{id:edit.id})
   await send(add,actions.createTag,tag,401)
   await modify(current,{hidden:true},401)
-  console.log('OK v1 independent catalog permissions, five catalogs, instruments, shared revisions, history and retries')
+  console.log('OK v1 independent catalog permissions, six catalogs, instruments, shared revisions, history and retries')
+}
+
+async function iconWrites({add,edit,drop,editor,actions,links,read,send,inline,make,modify,browser,member}){
+  const create=actions.createIcon, source={url:inline.url}
+  assert.deepEqual(create,{method:'POST',href:links.icons})
+  const file=(bytes,fields={})=>{
+    const body=new FormData()
+    body.set('file',new Blob([bytes]),'icon.png')
+    for(const [key,value] of Object.entries(fields))body.set(key,value)
+    return body
+  }
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAD0lEQVQImWNUMnZhYGAAAALpAJvGRxXRAAAAAElFTkSuQmCC','base64')
+  // A valid 5 MiB file tests both HTTP body limits and removal of PNG metadata.
+  const text=Buffer.alloc(5*1024*1024-png.length,65)
+  text.writeUInt32BE(text.length-12)
+  text.write('tEXtNote\0',4)
+  text.writeUInt32BE(require('node:zlib').crc32(text.subarray(4,-4)),text.length-4)
+  const large=Buffer.concat([png.subarray(0,-12),text,png.subarray(-12)])
+  await send(add,create,'file=test',415,randomUUID(),{'Content-Type':'application/x-www-form-urlencoded'})
+  for(const invalid of [{},{url:'https://drengi.example.com/image.png'},{url:'data:image/png;base64,!!'},
+    {url:'data:image/jpeg;base64,'+png.toString('base64')},{...source,resetUrl:true},{...source,other:1},
+    file(''),file('<svg/>'),file(png.subarray(0,30)),file(png,source),file(png,{expectedVersion:1}),
+    file(Buffer.concat([large,Buffer.of(0)]))]){
+    await send(add,create,invalid,422)
+  }
+  const feed=(await read(editor,links.self)).links.updates
+  const key=randomUUID()
+  const created=await send(add,create,source,201,key)
+  assert.deepEqual([created.resource,created.action],['icons','create'])
+  assert.equal((await send(add,create,file(Buffer.from(source.url.split(',')[1],'base64')),201,key)).replayed,true)
+  const href=created.links.resource
+  const original=await read(edit,href+'?format=data')
+  assert.equal(original.url,source.url)
+  assert.deepEqual(original.actions.update,{method:'PATCH',href})
+  await send(add,original.actions.update,{expectedVersion:original.version,resetUrl:true},403)
+  for(const fields of [{},{resetUrl:'true'},{resetUrl:false},{url:null},{rotate:original.id},{url:source.url,remove:original.id}]){
+    await modify(original,fields,422)
+  }
+  const account=await make('accounts',actions.createAccount,{name:'С иконкой',iconId:original.id})
+  assert.equal(account.iconId,original.id)
+  await modify(original,{resetUrl:true},409)
+  const before=await read(edit,href)
+  const patch=await send(edit,before.actions.update,file(large,{expectedVersion:before.version}))
+  assert.deepEqual([patch.action,patch.resourceId],['edit',before.id])
+  const changed=await read(edit,href)
+  assert.equal(changed.url,before.url)
+  assert.equal(changed.createdAt,before.createdAt)
+  const attached=await read(add,account.links.self+'?icon=data')
+  assert.equal(attached.icon.id,before.id)
+  assert.notEqual(attached.icon.url,inline.url)
+  const pixels=Buffer.from(await (await fetch(before.url)).arrayBuffer())
+  assert.equal(attached.icon.url,'data:image/png;base64,'+pixels.toString('base64'))
+  assert.deepEqual([pixels.readUInt32BE(16),pixels.readUInt32BE(20)],[64,64])
+  const rotate=randomUUID()
+  await modify(changed,{resetUrl:true},200,rotate)
+  const rotated=await read(edit,href)
+  assert.notEqual(rotated.url,before.url)
+  assert.equal((await fetch(before.url)).status,404)
+  assert.deepEqual(Buffer.from(await (await fetch(rotated.url)).arrayBuffer()),pixels)
+  assert.ok((await modify(changed,{resetUrl:true},200,rotate)).replayed)
+  assert.equal((await read(edit,href)).url,rotated.url)
+  await modify(rotated,{...source,resetUrl:true})
+  assert.equal((await fetch(rotated.url)).status,404)
+  assert.equal((await read(edit,href+'?format=data')).url,source.url)
+  const uploaded=await send(add,create,file(large),201)
+  assert.ok((await send(add,create,{url:'data:image/png;base64,'+large.toString('base64')},201,uploaded.requestId)).replayed)
+  const other=await read(drop,uploaded.links.resource)
+  assert.equal((await read(add,other.links.self+'?format=data')).url,attached.icon.url)
+  await modify(await read(edit,href),{url:attached.icon.url,resetUrl:true},409)
+  await send(drop,{...other.actions.delete,ifMatch:null},undefined,428)
+  const avatar=(icon,previous)=>browser('profile',{target:member.member,name:'Вася',icon,previous:{name:'Вася',icon:previous,active:true}})
+  await avatar(other.id,null)
+  const used=(await send(drop,other.actions.delete,undefined,409)).error
+  assert.deepEqual(used,{code:'catalog_in_use',message:used.message,accountIds:[],folderIds:[]})
+  const current=await read(edit,other.links.self)
+  assert.equal((await modify(current,{...source,resetUrl:true},409)).error.code,'catalog_in_use')
+  assert.equal((await read(edit,other.links.self)).url,other.url)
+  await avatar(null,other.id)
+  const deleted=await send(drop,other.actions.delete,undefined)
+  assert.deepEqual([deleted.action,deleted.resource,deleted.resourceId],['delete','icons',other.id])
+  assert.ok(!deleted.links.resource)
+  assert.ok((await send(drop,other.actions.delete,undefined,200,deleted.requestId)).replayed)
+  assert.equal((await read(drop,deleted.links.self)).action,'delete')
+  await read(edit,other.links.self,404)
+  assert.equal((await fetch(other.url)).status,404)
+  const events=(await read(editor,feed)).items.filter(e=>e.resource==='icons')
+  assert.deepEqual(events.map(e=>e.action),['add','settings','settings','settings','add','remove'])
+  assert.equal(events[0].links.resource,href)
+  assert.equal(events.at(-1).resourceId,other.id)
+  assert.ok(!events.at(-1).links?.resource)
+  console.log('OK icon uploads, references, replacement, link rotation, guarded deletion and replay')
 }
 
 async function removals({read,send,browser,editor,member,links,token,create,payload,add,edit,actions}){

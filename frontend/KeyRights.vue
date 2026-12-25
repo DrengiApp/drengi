@@ -45,7 +45,7 @@ function resetRights(){
         <input type="checkbox" name="catalogWrites" v-model="catalogWrites" :value="value" :aria-label="label+' элементы справочников'">
         {{label}}
       </label>
-      <small aria-live="polite">Счета, категории, источники доходов, валюты и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту и ограничения счетов.</template>
+      <small aria-live="polite">Счета, категории, источники доходов, валюты<template v-if="!mcp">, иконки</template> и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту, ограничения счетов, иконки и публичные ссылки на них.</template>
         <template v-if="catalogWrites.includes('delete')"> Неиспользуемые элементы можно удалить навсегда.</template>
         <strong v-if="canMerge(catalogWrites)"> Добавление и удаление вместе разрешают объединять дубли. Во всех операциях ссылки на дубль заменятся, сам дубль удалится.</strong>
       </small>

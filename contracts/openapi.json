@@ -269,6 +269,33 @@
           "422": {"$ref":"#/components/responses/Error422"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
+      },
+      "post": {
+        "operationId": "createIcon",
+        "summary": "Загрузить иконку",
+        "description": "Требуется catalog:create. Передай изображение в url либо один файл в поле file. PNG, JPEG или WebP до 5 МиБ и 16 Мп. Дреньги впишут его в прозрачный квадрат 64×64 и сохранят как PNG.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema":{"$ref":"#/components/schemas/CreateIcon"}},
+            "multipart/form-data": {"schema":{"$ref":"#/components/schemas/CreateIconFile"}}
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}},
+            "headers": {"Location":{"description":"Адрес созданного элемента","schema":{"type":"string","format":"uri"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
       }
     },
     "/api/v1/budgets/{budget}/icons/{id}": {
@@ -280,12 +307,75 @@
         "responses": {
           "200": {
             "description": "Успешный ответ",
-            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Icon"}}}
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Icon"}}},
+            "headers": {
+              "ETag": {
+                "schema": {"type":"string","pattern":"^\"[0-9a-f]{64}\"$"},
+                "description": "Для доступного действия удаления. Значение есть также в actions.delete.ifMatch."
+              }
+            }
           },
           "401": {"$ref":"#/components/responses/Error401"},
           "403": {"$ref":"#/components/responses/Error403"},
           "404": {"$ref":"#/components/responses/Error404"},
           "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "patch": {
+        "operationId": "updateIcon",
+        "summary": "Заменить иконку или сменить публичную ссылку",
+        "description": "Требуется catalog:update. Передай текущую version в expectedVersion. Замена сохраняет ID, привязки и публичную ссылку. resetUrl отзывает старую ссылку. Можно выполнить оба действия вместе. Изображение, назначенное аватаром, защищено от замены (409 catalog_in_use).",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema":{"$ref":"#/components/schemas/UpdateIcon"}},
+            "multipart/form-data": {"schema":{"$ref":"#/components/schemas/UpdateIconFile"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteIcon",
+        "summary": "Удалить свободную иконку",
+        "description": "Требуется catalog:delete. Передай If-Match из карточки элемента и Idempotency-Key. Тело запроса должно быть пустым. У занятой иконки в ответе 409 есть error.accountIds и error.folderIds.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/idempotencyKey"},
+          {"$ref":"#/components/parameters/ifMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Подтверждение записи",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CatalogReceipt"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "412": {"$ref":"#/components/responses/Error412"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "428": {"$ref":"#/components/responses/Error428"},
           "500": {"$ref":"#/components/responses/Error500"}
         }
       }
@@ -1559,7 +1649,7 @@
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       },
       "Error415": {
-        "description": "Нужен Content-Type application/json",
+        "description": "Нужен Content-Type application/json. Для загрузки иконки также подходит multipart/form-data.",
         "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}
       },
       "Error412": {
@@ -1625,7 +1715,12 @@
           "error": {
             "type": "object",
             "required": ["code","message"],
-            "properties": {"code":{"type":"string"},"message":{"type":"string"}}
+            "properties": {
+              "code": {"type":"string"},
+              "message": {"type":"string"},
+              "accountIds": {"$ref":"#/components/schemas/IconUsers"},
+              "folderIds": {"$ref":"#/components/schemas/IconUsers"}
+            }
           }
         }
       },
@@ -1736,6 +1831,7 @@
             "properties": {
               "createTransaction": {"$ref":"#/components/schemas/Action"},
               "createAccount": {"$ref":"#/components/schemas/Action"},
+              "createIcon": {"$ref":"#/components/schemas/Action"},
               "createAsset": {"$ref":"#/components/schemas/Action"},
               "createCategory": {"$ref":"#/components/schemas/Action"},
               "createSource": {"$ref":"#/components/schemas/Action"},
@@ -1759,20 +1855,31 @@
           "scale": {"type":"integer","minimum":0,"maximum":18}
         }
       },
+      "IconUsers": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"}
+      },
       "Icon": {
         "type": "object",
-        "required": ["id","createdAt","url","links"],
+        "required": ["id","createdAt","url","links","version"],
         "properties": {
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "createdAt": {"type":["string","null"],"format":"date-time","description":"Дата создания в UTC или null, если она неизвестна."},
           "url": {"type":"string","format":"uri","description":"Абсолютная публичная ссылка на PNG или data:image/png;base64,…"},
+          "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "actions": {"$ref":"#/components/schemas/CatalogActions"},
+          "deleteBlocked": {"type":"string","description":"Причина запрета удаления. ID счетов и папок доступны в карточке с правом catalog:delete."},
+          "accountIds": {"$ref":"#/components/schemas/IconUsers"},
+          "folderIds": {"$ref":"#/components/schemas/IconUsers"},
           "links": {"$ref":"#/components/schemas/Links"}
         }
       },
       "Icons": {
         "type": "object",
-        "required": ["items","links"],
+        "required": ["items","links","catalogVersion"],
         "properties": {
+          "catalogVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "items": {"type":"array","items":{"$ref":"#/components/schemas/Icon"}},
           "links": {"$ref":"#/components/schemas/Links"}
         }
@@ -1799,7 +1906,7 @@
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "name": {"type":"string"},
           "description": {"type":"string","maxLength":10000},
-          "iconId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$","readOnly":true},
+          "iconId": {"$ref":"#/components/schemas/IconId"},
           "icon": {"oneOf":[{"$ref":"#/components/schemas/Icon"},{"type":"null"}],"readOnly":true},
           "parentId": {"type":["string","null"]},
           "hidden": {"type":"boolean"},
@@ -2241,7 +2348,7 @@
           "action": {"type":"string"},
           "transactionId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "links": {"$ref":"#/components/schemas/Links"},
-          "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags"]},
+          "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags","icons"]},
           "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "targetId": {
             "type": "string",
@@ -2426,7 +2533,7 @@
         "properties": {
           "requestId": {"type":"string","format":"uuid"},
           "action": {"type":"string","enum":["create","edit","delete","merge"]},
-          "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags"]},
+          "resource": {"type":"string","enum":["accounts","assets","categories","sources","tags","icons"]},
           "resourceId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "links": {"$ref":"#/components/schemas/Links"},
@@ -2469,12 +2576,64 @@
         "anyOf": [{"required":["name"]},{"required":["parentId"]},{"required":["hidden"]}],
         "additionalProperties": false
       },
+      "IconId": {
+        "type": ["string","null"],
+        "pattern": "^[A-Za-z0-9_-]{1,160}$",
+        "description": "ID иконки этого бюджета. null снимает иконку со счёта или папки."
+      },
+      "IconData": {
+        "type": "string",
+        "pattern": "^data:image/(png|jpeg|webp);base64,",
+        "description": "Изображение до 5 МиБ и 16 Мп. Подходит url из GET с format=data. Сервер не загружает внешние URL."
+      },
+      "CreateIcon": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {"$ref":"#/components/schemas/IconData"},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false
+      },
+      "CreateIconFile": {
+        "type": "object",
+        "required": ["file"],
+        "properties": {
+          "file": {"type":"string","format":"binary","description":"Один файл PNG, JPEG или WebP до 5 МиБ и 16 Мп."},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false
+      },
+      "UpdateIcon": {
+        "type": "object",
+        "required": ["expectedVersion"],
+        "anyOf": [{"required":["url"]},{"required":["resetUrl"]}],
+        "properties": {
+          "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "url": {"$ref":"#/components/schemas/IconData"},
+          "resetUrl": {"type":"boolean","const":true},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false
+      },
+      "UpdateIconFile": {
+        "type": "object",
+        "required": ["expectedVersion","file"],
+        "properties": {
+          "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "file": {"type":"string","format":"binary","description":"Один файл PNG, JPEG или WebP до 5 МиБ и 16 Мп."},
+          "resetUrl": {"type":"boolean","const":true},
+          "reason": {"type":"string","maxLength":500}
+        },
+        "additionalProperties": false
+      },
       "CreateAccount": {
         "type": "object",
         "required": ["name"],
         "properties": {
           "name": {"type":"string","maxLength":64,"pattern":"\\S"},
           "description": {"type":"string","maxLength":10000},
+          "iconId": {"$ref":"#/components/schemas/IconId"},
           "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "hidden": {"type":"boolean"},
           "excluded": {"type":"boolean"},
@@ -2505,6 +2664,7 @@
           },
           "name": {"type":"string","maxLength":64,"pattern":"\\S"},
           "description": {"type":"string","maxLength":10000},
+          "iconId": {"$ref":"#/components/schemas/IconId"},
           "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "hidden": {"type":"boolean"},
           "excluded": {"type":"boolean"},
@@ -2520,6 +2680,7 @@
         "anyOf": [
           {"required":["name"]},
           {"required":["description"]},
+          {"required":["iconId"]},
           {"required":["parentId"]},
           {"required":["hidden"]},
           {"required":["excluded"]},
@@ -2527,7 +2688,7 @@
           {"required":["allowed"]}
         ],
         "additionalProperties": false,
-        "description": "У папки можно изменить только name, description, parentId и hidden. Пустая строка очищает описание. Сверка счёта через API недоступна."
+        "description": "У папки можно изменить только name, description, iconId, parentId и hidden. Пустая строка очищает описание. Сверка счёта через API недоступна."
       },
       "CreateAsset": {
         "type": "object",

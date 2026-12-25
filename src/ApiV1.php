@@ -64,8 +64,8 @@ final class ApiV1
 
     public static function writes(string $resource): array
     {
-        if (isset(ApiCatalog::ITEMS[$resource])) return ['POST'=>'catalog:create'];
-        if (in_array($resource,ApiCatalog::ITEMS,true)) return ['PATCH'=>'catalog:update','DELETE'=>'catalog:delete'];
+        if (isset(ApiCatalog::RESOURCES[$resource])) return ['POST'=>'catalog:create'];
+        if (in_array($resource,ApiCatalog::RESOURCES,true)) return ['PATCH'=>'catalog:update','DELETE'=>'catalog:delete'];
         if (str_ends_with($resource,'Merge')) return ['POST'=>self::MERGE];
         return match ($resource) {
             'transactions'=>['POST'=>'transactions:create'],
@@ -112,7 +112,7 @@ final class ApiV1
             $data['actions']['createTransaction'] = ['method'=>'POST','href'=>$this->url('transactions')];
         }
         if (in_array('create',$i['catalogWrites'],true)) {
-            foreach (ApiCatalog::ITEMS as $collection=>$item) {
+            foreach (ApiCatalog::RESOURCES as $collection=>$item) {
                 $data['actions']['create'.ucfirst($item)] = ['method'=>'POST','href'=>$links[$collection]];
             }
         }
@@ -160,14 +160,8 @@ final class ApiV1
         $this->reports = new Reports($this->db,$this->zone);
         if (in_array($resource,self::ACCESS['budget:read'],true)) return $this->discovery($resource);
         if (isset($q['limit'])) Problem::check(preg_match('/^([1-9][0-9]?|100)$/D',$q['limit'])===1,'limit должен быть от 1 до 100.');
-        if ($resource==='icon') {
-            $items = $this->icons($q['format']??'url',[$id]);
-            Problem::check((bool)$items,'Иконка не найдена.',404);
-            return $items[0];
-        }
         $result = match ($resource) {
-            'accounts','account','categories','category','sources','source','tags','tag','assets','asset'=>$this->catalog($resource,$id,$q['icon']??null),
-            'icons'=>['items'=>$this->icons($q['format']??'url',isset($q['ids']) ? self::iconIds($q['ids']) : null)],
+            'accounts','account','categories','category','sources','source','tags','tag','assets','asset','icons','icon'=>$this->catalog($resource,$id,$q),
             'instruments'=>['items'=>$this->db->fetchAllAssociative('SELECT id,code,kind,name,scale,archived
                 FROM instruments ORDER BY archived,code,id')],
             'authors'=>['items'=>$this->db->fetchAllAssociative('SELECT id,name,active,service,assigned_to AS "assignedTo"
@@ -180,6 +174,7 @@ final class ApiV1
             'request'=>$this->receipt($id),
             'changes'=>$this->changes($q),
         };
+        if ($resource==='icon') return $result;
         $result['links'] = ['self'=>$this->url($resource,$id,$q),'budget'=>$this->url('budget')]+($result['links']??[]);
         return $result;
     }
@@ -208,11 +203,38 @@ final class ApiV1
         return $items;
     }
 
-    private function catalog(string $resource, ?string $id, ?string $icon=null): array
+    private function catalogItem(array &$row, string $kind, string $version, bool $detail): void
     {
-        $kind = ApiCatalog::ITEMS[$resource]??$resource;
+        $key = $row['id'];
+        $href = $this->url($kind,$key);
+        $row['version'] = $version;
+        $row['links']['self'] ??= $href;
+        if (in_array('catalog:update',$this->permissions,true)) {
+            $row['actions']['update'] = ['method'=>'PATCH','href'=>$href];
+        }
+        if (in_array($kind.'Merge',$this->allowed,true) && empty($row['main']) && empty($row['isDefault'])) {
+            $row['links']['mergePreview'] = $this->url($kind.'Merge',$key);
+        }
+        // Check dependencies only for the detail view. The editor rechecks under the book lock.
+        if (!$detail || !in_array('catalog:delete',$this->permissions,true)) return;
+        if ($kind==='icon') {
+            $row += Icons::usage($this->db,$key);
+        } else {
+            $blocked = CatalogTree::removal($this->db,['kind'=>$row['kind']??$kind,'id'=>$key])['blocked'];
+            if ($blocked) $row['deleteBlocked'] = $blocked;
+        }
+        if (!isset($row['deleteBlocked'])) {
+            $row['actions']['delete'] = ['method'=>'DELETE','href'=>$href,
+                'ifMatch'=>ApiCatalog::etag($this->identity['id'],$kind,$key,(int)$version)];
+        }
+    }
+
+    private function catalog(string $resource, ?string $id, array $q): array
+    {
+        $kind = ApiCatalog::RESOURCES[$resource]??$resource;
         $args = $id===null ? [] : [$id];
         $rows = match ($kind) {
+            'icon'=>$this->icons($q['format']??'url',isset($q['ids']) ? self::iconIds($q['ids']) : ($id===null ? null : [$id])),
             'account'=>$this->db->fetchAllAssociative("SELECT id,name,description,icon AS \"iconId\",kind,parent AS \"parentId\",hidden,debt,excluded,
                 preferred AS \"preferredAssetId\",array_to_json(allowed) AS allowed,through
                 FROM objects WHERE kind IN ('account','folder')".($id===null?'':' AND id=?').' ORDER BY position,id',$args),
@@ -221,30 +243,17 @@ final class ApiV1
             default=>$this->db->fetchAllAssociative('SELECT id,name,parent AS "parentId",hidden'.($kind==='tag'?'':',is_default AS "isDefault"').'
                 FROM objects WHERE kind=?'.($id===null?'':' AND id=?').' ORDER BY is_default DESC,position,id',[$kind,...$args]),
         };
-        if ($icon!==null) {
-            $ids = array_values(array_unique(array_filter(array_column($rows,'iconId'),'is_string')));
-            $icons = array_column($this->icons($icon,$ids),null,'id');
-        }
         $version = (string)$this->reports->catalogVersion();
+        if (isset($q['icon'])) {
+            $ids = array_values(array_unique(array_filter(array_column($rows,'iconId'),'is_string')));
+            $icons = array_column($this->icons($q['icon'],$ids),null,'id');
+            foreach ($icons as &$image) $this->catalogItem($image,'icon',$version,false);
+        }
         foreach ($rows as &$row) {
             $key = $row['id'];
-            $row['version'] = $version;
-            $row['links'] = ['self'=>$this->url($kind,$key)];
-            if (in_array('catalog:update',$this->permissions,true)) {
-                $row['actions']['update'] = ['method'=>'PATCH','href'=>$row['links']['self']];
-            }
-            if (in_array($kind.'Merge',$this->allowed,true) && empty($row['main']) && empty($row['isDefault'])) {
-                $row['links']['mergePreview'] = $this->url($kind.'Merge',$key);
-            }
-            // Check dependencies only for the detail view. The editor rechecks under the book lock.
-            if ($id!==null && in_array('catalog:delete',$this->permissions,true)) {
-                $blocked = CatalogTree::removal($this->db,['kind'=>$row['kind']??$kind,'id'=>$id])['blocked'];
-                if ($blocked) $row['deleteBlocked'] = $blocked;
-                else $row['actions']['delete'] = ['method'=>'DELETE','href'=>$row['links']['self'],
-                    'ifMatch'=>ApiCatalog::etag($this->identity['id'],$kind,$id,(int)$version)];
-            }
+            $this->catalogItem($row,$kind,$version,$id!==null);
             if ($kind!=='account') continue;
-            if ($icon!==null) {
+            if (isset($q['icon'])) {
                 $row['icon'] = $row['iconId']===null ? null : ($icons[$row['iconId']]??null);
                 unset($row['iconId']);
             }
@@ -291,14 +300,17 @@ final class ApiV1
         ];
     }
 
-    private const CATALOG_TARGET = "CASE WHEN action IN ('add','merge') THEN result->>'kind' END AS kind,
+    private const CATALOG_TARGET = "CASE WHEN action='icon' THEN
+            CASE WHEN result IS NULL THEN 'remove' WHEN prior IS NULL THEN 'add' ELSE 'settings' END
+            ELSE action END AS action,
+        CASE WHEN action='icon' THEN 'icon' WHEN action IN ('add','merge') THEN result->>'kind' END AS kind,
         CASE WHEN action='merge' THEN prior->>'id' END AS source_id,
         CASE WHEN action='merge' THEN result->>'id' END AS target_id";
 
     /** Resolve the editor's history keys without exposing internal commands or snapshots. */
     private function catalogTarget(array $row): array
     {
-        if ($row['action']==='add' || $row['action']==='merge') {
+        if ($row['action']==='add' || $row['action']==='merge' || $row['kind']==='icon') {
             $kind = $row['kind'];
             $id = $row['source_id']??$row['op'];
         } elseif (in_array($row['action'],['settings','asset','move','remove'],true)) {
@@ -307,7 +319,7 @@ final class ApiV1
             return [];
         }
         if ($kind==='folder') $kind = 'account';
-        $resource = array_search($kind,ApiCatalog::ITEMS,true);
+        $resource = array_search($kind,ApiCatalog::RESOURCES,true);
         if ($id===null || $id==='' || $resource===false) return [];
         $target = ['resource'=>$resource,'resourceId'=>$id];
         if ($row['action']==='merge') {
@@ -324,7 +336,7 @@ final class ApiV1
     {
         $request = strtolower($request);
         $row = preg_match(Editor::REQUEST_ID,$request) ? $this->db->fetchAssociative(
-            "SELECT op,action,version,result->>'operations' AS operations,".self::CATALOG_TARGET."
+            "SELECT op,version,result->>'operations' AS operations,".self::CATALOG_TARGET."
                 FROM history WHERE request=? AND api_key_id=? AND fingerprint<>''",
             [$request,$this->identity['id']]) : false;
         Problem::check((bool)$row,'Запрос не найден.',404);
@@ -360,13 +372,23 @@ final class ApiV1
         $right = $this->writeAccess($resource,$request->getRealMethod(),$token);
         Problem::check(!$request->query->count(),'Запрос записи не принимает параметры URL.');
         $data = ['request'=>$token];
+        $icon = $resource==='icons' || $resource==='icon';
         if ($right==='catalog:delete') {
-            Problem::check($request->getContent()==='','Для DELETE передай If-Match без тела запроса.');
+            Problem::check($request->getContent()==='' && !$request->request->count() && !$request->files->count(),
+                'Для DELETE передай If-Match без тела запроса.');
             $data['ifMatch'] = $request->headers->get('If-Match');
-            if (!$data['ifMatch']) throw new Problem('Передай ETag элемента в If-Match.',428,['code'=>'precondition_required']);
+            if (!$data['ifMatch']) {
+                // A linked icon has no delete action or ETag. Tell the caller what to detach.
+                if ($icon) Icons::checkUnused($this->db,$id);
+                throw new Problem('Передай ETag элемента в If-Match.',428,['code'=>'precondition_required']);
+            }
             $body = new \stdClass();
+        } elseif ($icon && preg_match('~^multipart/form-data\s*(?:;|$)~i',$request->headers->get('Content-Type',''))) {
+            $body = Icons::upload($request->files->all(),$request->request->all());
         } else {
-            Problem::check($request->getContentTypeFormat()==='json','Передай JSON с Content-Type: application/json.',415);
+            Problem::check($request->getContentTypeFormat()==='json',$icon
+                ? 'Передай JSON с Content-Type: application/json или файл в multipart/form-data.'
+                : 'Передай JSON с Content-Type: application/json.',415);
             try {
                 $body = json_decode($request->getContent(),false,16,JSON_THROW_ON_ERROR);
             } catch (\JsonException) {
@@ -621,7 +643,7 @@ final class ApiV1
         Problem::check(ctype_digit($after) && (string)(int)$after===$after,'Укажи ревизию из предыдущего ответа.');
         $revision = (string)$this->reports->version();
         Problem::check((int)$after<=(int)$revision,'Ревизия неизвестна. Заново загрузи бюджет.',409);
-        $rows = $this->db->fetchAllAssociative("SELECT version,op,action,changed,".self::CATALOG_TARGET." FROM history
+        $rows = $this->db->fetchAllAssociative("SELECT version,op,changed,".self::CATALOG_TARGET." FROM history
             WHERE version>? ORDER BY version LIMIT ".($limit+1),[$after]);
         $more = count($rows)>$limit;
         if ($more) array_pop($rows);

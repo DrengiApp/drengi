@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts, Api, Budgets, BulkEdit, Clock, Database, Editor, Problem, Rates, Reports};
+use Drengi\{Accounts, Api, Budgets, BulkEdit, Clock, Database, Editor, Icons, Problem, Rates, Reports};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -1453,6 +1453,24 @@ final class LedgerTest extends TestCase
         self::assertNull($this->db->fetchOne('SELECT public.icon_png(?)',[$new]));
         $this->reject(['kind'=>'account','name'=>'Дубль','icon'=>$id],422,'add');
         self::assertStringNotContainsString($pixels,json_encode($this->read->history([])));
+    }
+
+    public function testApiIconsFitInsideTransparentSquare(): void
+    {
+        $source = imagecreatetruecolor(4,2);
+        $id = null;
+        foreach (['png','jpeg','webp'] as $type) {
+            ob_start();
+            ('image'.$type)($source);
+            $url = "data:image/$type;base64,".base64_encode(ob_get_clean());
+            [$id] = Icons::edit($this->db,['id'=>$id,'fields'=>compact('url')],true);
+            $image = imagecreatefromstring(base64_decode($this->read->catalog()['icons'][$id]));
+            self::assertSame([64,64],[imagesx($image),imagesy($image)]);
+            self::assertSame(127,imagecolorat($image,32,15)>>24);
+            self::assertSame(0,imagecolorat($image,32,16)>>24);
+            self::assertSame(0,imagecolorat($image,32,47)>>24);
+            self::assertSame(127,imagecolorat($image,32,48)>>24);
+        }
     }
 
     public function testSettingsAndCatalog(): void
