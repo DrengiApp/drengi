@@ -83,14 +83,19 @@ final class ApiTransaction
             Problem::check(is_string($text) && preg_match('/'.self::TIME.'/D',$text,$match),
                 'Укажи occurredAt с датой и временем до секунды.');
             $offset = $match[1]??null;
-            Problem::check($offset===null || $offset==='Z' || $this->recordingZone!==null,
-                'Для числового смещения укажи timezone с именем пояса IANA. Для UTC используй Z.');
-            $zone = $this->recordingZone??($offset==='Z'?'UTC':$this->zone);
             $wall = str_replace('T',' ',substr($text,0,19));
-            [,$moment] = Clock::at($wall,$zone,offset:$offset==='Z'?'+00:00':$offset);
-            // Echoing an unchanged instant or adding a fee must preserve the original clock.
+            $fixed = $this->recordingZone===null && $offset!==null && $offset!=='Z';
+            if ($fixed) {
+                Clock::day(substr($wall,0,10));
+                $zone = $offset;
+                $moment = TimeFilter::stamp($text,true);
+            } else {
+                $zone = $this->recordingZone??($offset==='Z'?'UTC':$this->zone);
+                [,$moment] = Clock::at($wall,$zone,offset:$offset==='Z'?'+00:00':$offset);
+            }
+            // An explicit numeric offset replaces the recorded clock even at the same instant.
             $previous = isset($row['moment']) ? $row : $first;
-            if ($previous && $this->recordingZone===null && strtotime($previous['moment'])===strtotime($moment)) {
+            if ($previous && !$fixed && $this->recordingZone===null && strtotime($previous['moment'])===strtotime($moment)) {
                 $row += array_intersect_key($previous,array_flip(['when','wall','moment','zone']));
             } else {
                 $row['when'] = $row['wall'] = $wall;

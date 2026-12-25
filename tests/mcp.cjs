@@ -152,7 +152,6 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const requestId=randomUUID()
   const check={...common,requestId,items:[{amount:'2.40',categoryId,tagIds:[tag]},{amount:'1'}]}
   const {timezone,...withoutZone}=check
-  await call('create_expense',withoutZone,'invalid_parameter')
   await call('create_expense',{...check,timezone:'UTC'},'invalid_parameter')
   const both=await Promise.all([call('create_expense',check),call('create_expense',check)])
   assert.deepEqual(both.map(t=>t.replayed).sort(),[false,true])
@@ -228,6 +227,22 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const {name}=(await browser('catalog')).book
   await browser('renameBook',{name,previous:name,previousTimezone:null,defaultTimezone:'Europe/Sofia'})
   assert.equal((await call('get_budget')).timezone,'Europe/Sofia')
+  await call('create_expense',{...withoutZone,requestId:randomUUID(),accountId:'cash',
+    occurredAt:'2020-01-01T01:00:00+01:00'},'account_reconciled')
+  const fixed=await call('create_expense',{...withoutZone,requestId:randomUUID(),occurredAt:'2026-12-24T01:00:00+01:00'})
+  const fixedClock=()=>call('get_transaction',{id:fixed.transactionId,timeDetails:true})
+  const exact=await fixedClock()
+  assert.equal(exact.lines.length,2)
+  assert.ok(exact.lines.every(l=>l.recordedZone===null && l.calculatedOffset===false && l.recordedOffset==='+01:00'
+    && l.wall==='2026-12-24T01:00:00' && l.occurredAt==='2026-12-24T00:00:00Z'))
+  await call('edit_transaction',{requestId:randomUUID(),id:exact.id,expectedVersion:exact.version,
+    lines:[{id:exact.lines[0].id,occurredAt:'2026-12-24T05:45:00+05:45'}]})
+  const revisedClock=await fixedClock()
+  const edited=revisedClock.lines[0]
+  assert.deepEqual([edited.wall,edited.recordedOffset,edited.recordedZone,edited.calculatedOffset,edited.occurredAt],
+    ['2026-12-24T05:45:00','+05:45',null,false,'2026-12-24T00:00:00Z'])
+  assert.equal(revisedClock.lines[1].recordedOffset,'+01:00')
+  await call('void_transaction',{requestId:randomUUID(),id:exact.id,expectedVersion:revisedClock.version,reason:'Проверка смещения'})
   const local=await call('create_expense',{...withoutZone,requestId:randomUUID(),occurredAt:'2026-12-24T16:41:17'})
   const detail=await call('get_transaction',{id:local.transactionId,timeDetails:true})
   assert.ok(detail.lines.every(l=>l.recordedZone==='Europe/Sofia' && l.occurredAt==='2026-12-24T14:41:17Z'))

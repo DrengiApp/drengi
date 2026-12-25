@@ -230,7 +230,8 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
     ...[{amount:-12.5},{amount:'-1.234'},{minor:'-1250'},{authorId:'me'},{id:'1'},{tagIds:[null]},
       {categoryId:''},{categoryId:null},{categoryId:'missing'},{categoryId:defaultSource},
       {type:'opening'},{occurredAt:'2025-02-01T17:00'},{occurredAt:'2025-02-30T17:00:00Z'},
-      {occurredAt:'2025-02-01T17:00:00+01:00'},{occurredAt:'2025-02-01T16:00:00+00:00'}].map(i=>({lines:[{...line,...i}]}))]){
+      {occurredAt:'2025-02-01T17:00:00+14:01'},{occurredAt:'2025-02-30T16:00:00+00:00'},
+      {occurredAt:'1899-12-31T23:59:59-01:00'}].map(i=>({lines:[{...line,...i}]}))]){
     await send(bot,create,invalid,422)
   }
   const [a,b]=await Promise.all([send(bot,create,payload,201,request),send(bot,create,payload,201,request)])
@@ -268,7 +269,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   await send(editor,update,{...split,lines:[{id,note:'1'},{id,note:'2'}]},422)
   await send(editor,update,{...split,lines:[{id,remove:true}]},422)
   await send(editor,update,{expectedVersion:tx.version,timezone:'Europe/Sofia',lines:[{id,note:'Обед'}]},422)
-  await send(editor,update,{expectedVersion:tx.version,lines:[{id,occurredAt:'2025-02-01T17:00:00+01:00'}]},422)
+  await send(editor,update,{expectedVersion:tx.version,lines:[{id,occurredAt:'2025-02-01T17:00:00+01:60'}]},422)
   const editId=randomUUID()
   const edited=await send(editor,update,split,200,editId)
   assert.equal((await send(editor,update,split,200,editId)).replayed,true)
@@ -402,6 +403,29 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   await catalogs({read,send,browser,owner,editor,bot,member,links,token,tx:small,create,payload})
   await send(editor,small.actions.void,{expectedVersion:small.version,reason:'Проверка обмена'})
   const local=(occurredAt,timezone)=>({timezone,lines:[{...line,occurredAt}]})
+  const fixedTime=local('2026-12-24T01:00:00+01:00'),fixedRequest=randomUUID()
+  const fixed=await send(bot,create,fixedTime,201,fixedRequest)
+  assert.ok((await send(bot,create,fixedTime,201,fixedRequest)).replayed)
+  const readFixed=()=>read(editor,links.transactions+'/'+fixed.transactionId+'?timeDetails=true')
+  const original=await readFixed()
+  const checkFixed=(tx,wall,offset,instant)=>{
+    const l=tx.lines[0]
+    assert.deepEqual([l.wall,l.recordedOffset,l.occurredAt,l.recordedZone,l.calculatedOffset],[wall,offset,instant,null,false])
+  }
+  checkFixed(original,'2026-12-24T01:00:00','+01:00','2026-12-24T00:00:00Z')
+  const byZone=recordedZone=>read(editor,links.transactions+'?'+new URLSearchParams({
+    from:'2026-12-24',to:'2026-12-24',recordedZone,recordedOffset:'+01:00'}))
+  assert.deepEqual((await byZone('unnamed')).items.map(t=>t.id),[fixed.transactionId])
+  assert.equal((await byZone('archive')).items.length,0)
+  const reviseFixed=async(tx,occurredAt)=>{
+    await send(editor,tx.actions.update,{expectedVersion:tx.version,lines:[{id:tx.lines[0].id,occurredAt}]})
+    return readFixed()
+  }
+  const zero=await reviseFixed(original,'2026-12-24T00:00:00+00:00')
+  checkFixed(zero,'2026-12-24T00:00:00','+00:00','2026-12-24T00:00:00Z')
+  const west=await reviseFixed(zero,'2026-12-23T23:41:17-03:30')
+  checkFixed(west,'2026-12-23T23:41:17','-03:30','2026-12-24T03:11:17Z')
+  await send(editor,west.actions.void,{expectedVersion:west.version,reason:'Проверка смещения'})
   const city='Europe/Podgorica',fold='2026-10-25T02:30:00'
   for(const zone of [null,'device','+01:00','archive',42])await send(bot,create,local(fold,zone),422)
   await send(bot,create,local('2026-03-29T02:30:00'),422)

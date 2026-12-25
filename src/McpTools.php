@@ -136,8 +136,8 @@ final class McpTools
         $receipt = ['requestId'=>$text,'action'=>$text,'version'=>$text];
         $saved = $receipt+['transactionId'=>$text,'replayed'=>['type'=>'boolean']];
         $when = ['type'=>'string','pattern'=>ApiTransaction::TIME,
-            'description'=>'YYYY-MM-DDTHH:mm:ss in timezone or the account/budget default. Z means UTC. Numeric offsets require a matching explicit timezone.'];
-        $recording = ['timezone'=>$text+['description'=>'IANA zone for supplied occurredAt values, e.g. Europe/Podgorica. For repeated hours include the matching offset in occurredAt.']];
+            'description'=>'YYYY-MM-DDTHH:mm:ss in timezone or the account/budget default. Z means UTC. A numeric offset alone preserves the supplied local time and offset with no named zone.'];
+        $recording = ['timezone'=>$text+['description'=>'Optional IANA zone for supplied occurredAt values. Any supplied offset must match this zone on the operation date. Include the offset for repeated hours.']];
         $amount = ['type'=>'string','pattern'=>'^(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$',
             'description'=>'Positive decimal string, no rounding.'];
         $notes = ['note'=>['type'=>'string','maxLength'=>1500],

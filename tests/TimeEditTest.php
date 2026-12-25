@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Clock,Database,Editor,Problem,Reports,TimeEdit};
+use Drengi\{ApiTransaction,Clock,Database,Editor,Problem,Reports,TimeEdit,TimeFilter};
 use PHPUnit\Framework\TestCase;
 
 final class TimeEditTest extends TestCase
@@ -75,6 +75,21 @@ final class TimeEditTest extends TestCase
     private function confirm(array $plan): array
     {
         return $plan+['previewToken'=>$this->preview($plan)['previewToken']];
+    }
+
+    public function testApiOffsetConfirmsArchiveClockEvenWhenTheInstantMatches(): void
+    {
+        $this->entry('coffee','2017-01-15 01:00:00','+01:00');
+        $old=$this->read->lines('coffee')[0];
+        $this->editor->run('save',['op'=>'coffee','request'=>self::request(),'version'=>$this->read->version('coffee'),
+            'lines'=>[['id'=>$old['id'],'occurredAt'=>'2017-01-15T01:00:00+01:00']]],
+            prepareLines:new ApiTransaction($this->db,'Europe/Sofia'));
+        $new=$this->read->lines('coffee')[0];
+        self::assertSame($old['original'],$new['original']);
+        self::assertSame($old['moment'],$new['moment']);
+        self::assertSame('+01:00',$new['zone']);
+        self::assertSame(['wall'=>'2017-01-15T01:00:00','recordedZone'=>null,'recordedOffset'=>'+01:00',
+            'calculatedOffset'=>false],TimeFilter::details($new));
     }
 
     public function testResolvingJustTheArchiveMarkerKeepsTheOriginalLinkAndUndoRestoresIt(): void
