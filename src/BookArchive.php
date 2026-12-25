@@ -27,7 +27,7 @@ final readonly class BookArchive
     public function export(bool $operations=false, bool $originals=true): string
     {
         if ($operations) return $this->pack([],operations:true);
-        $settings=$this->db->fetchAssociative('SELECT name,'.self::SETTINGS.',array_to_json(exception_tags) AS exception_tags FROM public.books');
+        $settings=$this->db->fetchAssociative('SELECT name,default_timezone,'.self::SETTINGS.',array_to_json(exception_tags) AS exception_tags FROM public.books');
         $settings['exception_tags']=json_decode($settings['exception_tags']);
         if (!$settings['exception_tags']) unset($settings['exception_tags']);
         return $this->pack($settings,originals:$originals);
@@ -164,6 +164,7 @@ final readonly class BookArchive
         $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS],true)
             ? null : Clock::zone($settings['timezone']??'')->getName();
         unset($settings['timezone']);
+        if (isset($settings['default_timezone'])) Clock::preference($settings['default_timezone']);
         if (isset($settings['imported_through'])) Clock::day($settings['imported_through']);
         foreach ($tables as $table=>$cols) {
             $name = self::section($table);
@@ -356,7 +357,7 @@ final readonly class BookArchive
             }
             $zip = new ZipArchive();
             Problem::check($zip->open($path,ZipArchive::RDONLY|ZipArchive::CHECKCONS)===true,'Не удалось открыть ZIP.');
-            $current = $this->db->fetchAssociative('SELECT book,name,generation,archive_id,
+            $current = $this->db->fetchAssociative('SELECT book,name,generation,archive_id,default_timezone,
                 (SELECT md5(string_agg(id::text||revision::text,\'\' ORDER BY id)) FROM public.receipts) AS receipts,
                 (SELECT timezone FROM public.book_members) AS viewer_timezone,
                 (SELECT json_agg(p ORDER BY id) FROM public.book_people p WHERE linked) AS linked,

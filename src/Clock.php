@@ -18,6 +18,13 @@ final class Clock
         return new Zone($name);
     }
 
+    public static function preference(mixed $name, bool $device=false): ?string
+    {
+        if ($name===null || ($device && $name==='device')) return $name;
+        Problem::check(is_string($name),'Неверный часовой пояс.');
+        return self::zone($name)->getName();
+    }
+
     private const UTC = 'Y-m-d\TH:i:s\Z';
 
     public static function utc(string $instant): string

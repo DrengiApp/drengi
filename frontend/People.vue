@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
-import {api,bootstrap,changes,icon,notice,state,timezones,toast,type Go,type Invitation as Pending,type Person} from './model'
+import {api,bootstrap,changes,defaultZoneLabel,icon,notice,state,timezones,toast,type Go,type Invitation as Pending,type Person} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Icon from './Icon.vue'
@@ -174,7 +174,7 @@ function entries(person:Person){
         <input v-model.trim="serviceName" name="service" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Бот для чеков" :disabled="busy">
       </label>
       <div class="field">Часовой пояс
-        <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" empty="По умолчанию (UTC)" glyph="time" :disabled="busy"/>
+        <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" :empty="defaultZoneLabel('UTC')" glyph="time" :disabled="busy"/>
       </div>
       <small>Аккаунт для бота или скрипта в бюджете «{{state?.book.name}}». Входа по паролю нет. API-ключи можно создать в карточке аккаунта.</small>
       <Notice :error="error"/>
@@ -217,7 +217,7 @@ function entries(person:Person){
           </form>
         </div>
         <div v-if="selected.service&&selected.active&&viewer.admin" class="field">Часовой пояс
-          <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" empty="По умолчанию (UTC)" glyph="time" :disabled="busy"/>
+          <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" :empty="defaultZoneLabel('UTC')" glyph="time" :disabled="busy"/>
           <small>Действует для всех ключей этого аккаунта в API и MCP. Время прежних операций сохранится.</small>
         </div>
         <small>Изменения видны только в этом бюджете. Подписи в истории правок сохраняются.</small>

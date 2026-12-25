@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,accounts,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,toast,unitOptions,type Go} from './model'
+import {account,accounts,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
@@ -30,7 +30,8 @@ type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
-const name=ref(''),bookId=ref(''),category=ref('')
+const name=ref(''),bookId=ref(''),category=ref(''),bookZone=ref('')
+let previousTimezone:string|null=null
 const tags=computed(()=>list('tag')),exceptionTags=ref<string[]>([])
 let previousExceptionTags:string[]=[]
 let previous='',previousId='',previousFee:string|null=null,request=requestKey()
@@ -53,6 +54,8 @@ function properties(){
   const {book,viewer}=state.value!
   previous=name.value=book.name
   previousId=bookId.value=viewer.bookId
+  previousTimezone=book.default_timezone
+  bookZone.value=previousTimezone||''
   previousFee=book.fee_category
   category.value=previousFee||''
   previousExceptionTags=book.exception_tags
@@ -65,13 +68,15 @@ async function save(){
   error.value='';busy.value=true
   try{
     const feeCategory=category.value||null
+    const defaultTimezone=bookZone.value||null
     const selected=new Set(exceptionTags.value)
     const tagsChanged=selected.size!==previousExceptionTags.length||previousExceptionTags.some(id=>!selected.has(id))
     await api('renameBook',request({name:name.value,previous,bookId:bookId.value,previousId,
+      ...(defaultTimezone===previousTimezone?{}:{defaultTimezone,previousTimezone}),
       ...(feeCategory===previousFee?{}:{feeCategory,previousFee}),
       ...(tagsChanged?{exceptionTags:exceptionTags.value,previousExceptionTags}:{})}))
     await bootstrap()
-    if(feeCategory!==previousFee||tagsChanged)changes.value++
+    if(feeCategory!==previousFee||tagsChanged||defaultTimezone!==previousTimezone)changes.value++
     back()
     toast('Настройки бюджета сохранены')
   }catch(e){error.value=(e as Error).message}
@@ -207,6 +212,11 @@ async function save(){
         <input name="budget" required maxlength="80" v-model="name" autocomplete="off" autofocus :disabled="busy">
       </label>
       <BookId v-model="bookId" existing :locked="state.viewer.idLocked" :busy="busy"/>
+      <div class="field">
+        <span>Часовой пояс бюджета</span>
+        <Picker v-model="bookZone" :options="timezones" label="Часовой пояс бюджета" empty="Не задан" glyph="time" :disabled="busy"/>
+        <small>Действует для участников и сервисных аккаунтов с выбором «По умолчанию». Если пояс не задан, в браузере используется пояс устройства, в API и MCP — UTC.</small>
+      </div>
       <div class="field">
         <span>Категория комиссии по умолчанию</span>
         <Picker v-model="category" :options="list('category')" label="Категория комиссии по умолчанию"

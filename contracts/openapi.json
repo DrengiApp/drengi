@@ -1346,7 +1346,7 @@
       "timezone": {
         "name": "timezone",
         "in": "query",
-        "description": "Пояс IANA. По умолчанию пояс участника или UTC",
+        "description": "Пояс IANA. По умолчанию применяется пояс участника или сервисного аккаунта, затем пояс бюджета, затем UTC.",
         "schema": {"type":"string"}
       },
       "date": {

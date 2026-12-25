@@ -58,7 +58,7 @@ final class ApiV1
             foreach (ApiCatalog::ITEMS as $kind) $this->allowed[] = $kind.'Merge';
         }
         $zone = $identity['timezone'];
-        $this->zone = !$zone || $zone==='device' ? 'UTC' : $zone;
+        $this->zone = !$zone || $zone==='device' ? ($identity['default_timezone']??'UTC') : $zone;
     }
 
     public static function writes(string $resource): array

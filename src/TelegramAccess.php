@@ -40,7 +40,7 @@ final readonly class TelegramAccess
         if ($current['enabled']===$enable && $current['ai']===($provider!==null)) return $current;
         if ($enable) {
             if (!$current['enabled'] || $provider!==null) $accounts->requireRecent($p,allowPassword:true);
-            $zone = $viewer['timezone'];
+            $zone = $viewer['timezone']??$viewer['default_timezone'];
             if (!$zone || $zone==='device') $zone = $p['zone']??'UTC';
             Clock::zone($zone);
             $changed = $this->db->executeStatement(<<<'SQL'

@@ -9,7 +9,7 @@ import Picker from './Picker.vue'
 const heading=ref<HTMLHeadingElement>(), codeInput=ref<HTMLInputElement>()
 const code=ref(''), budget=ref(false), busy=ref(false), complete=ref(false)
 const error=ref(''), badCode=ref(false)
-const fields=reactive({name:'Личный бюджет',bookId:'',profile:'',firstAccount:'Наличные',main:'eur',timezone:'device'})
+const fields=reactive({name:'Личный бюджет',bookId:'',profile:'',firstAccount:'Наличные',main:'eur',timezone:''})
 let credentials:{login:string;password:string}
 watch(budget,second=>{
   document.title=(second?'Первый бюджет':'Аккаунт владельца')+' · Настройка Дренег'
@@ -27,7 +27,7 @@ async function save(){
   if(busy.value)return
   error.value='';busy.value=true
   try{
-    const result=await api('setup',{...credentials,...fields,code:code.value.replace(/[\s-]/g,''),theme:dark.value?'dark':'light'})
+    const result=await api('setup',{...credentials,...fields,timezone:fields.timezone||null,code:code.value.replace(/[\s-]/g,''),theme:dark.value?'dark':'light'})
     openNewAccount(fields.bookId||result.book)
   }catch(e){
     if(e instanceof Failure){
@@ -91,7 +91,7 @@ async function save(){
       </div>
       <div class="field">
         <span>Часовой пояс</span>
-        <Picker v-model="fields.timezone" label="Часовой пояс" :options="zoneOptions" glyph="time" :disabled="busy"/>
+        <Picker v-model="fields.timezone" label="Часовой пояс" :options="zoneOptions" empty="По умолчанию (по устройству)" glyph="time" :disabled="busy"/>
       </div>
       <small>Бюджет откроется с пустым журналом. Импорт и приглашения доступны в настройках.</small>
       <div class="flex setup-actions">

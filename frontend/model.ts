@@ -96,7 +96,7 @@ export type InviteInfo = {book:string;name:string;profile:string|null;assigned:b
 export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
-  book:{book:string;name:string;generation:string;can_undo:boolean;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
+  book:{book:string;name:string;generation:string;can_undo:boolean;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>}
 
 export const state = shallowRef<Catalog>()
@@ -384,13 +384,14 @@ export const deviceZone=computed(()=>{
   // Some browsers still report aliases such as Asia/Calcutta.
   return zones.find(z=>supported(z)&&new Intl.DateTimeFormat('en',{timeZone:z}).resolvedOptions().timeZone===id)
 })
-export const myZone=computed(()=>state.value?.viewer.timezone||'device')
+export const myZone=computed(()=>state.value?.viewer.timezone??state.value?.book.default_timezone??'device')
 export const zone=computed(()=>myZone.value==='device'?deviceZone.value||'UTC':myZone.value)
 export const timezones=computed(()=>[
   ...favoriteZones,...(state.value?.zones||setupZones.value||[...supportedZones]).filter(id=>!favoriteZones.some(x=>x.id===id)&&supported(id))
     .map(id=>({id,name:id.replaceAll('_',' '),hint:id.includes('_')?id:undefined}))
 ])
 export const zoneName=(id:string)=>timezones.value.find(z=>z.id===id)?.name||id
+export const defaultZoneLabel=(fallback:string)=>'По умолчанию ('+zoneName(state.value?.book.default_timezone??fallback)+')'
 export const zoneOptions=computed(()=>[
   {id:'device',name:'По устройству ('+zoneName(device.value)+')',disabled:!deviceZone.value},
   ...timezones.value
@@ -499,7 +500,7 @@ type Answers = {
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:File; convert:File; exportTable:File; import:ArchivePreview; append:ImportPreview|ImportResult
   ratesVersion:{ratesVersion:string;receiptCount:number;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
-  myTimezone:{timezone:string}
+  myTimezone:{timezone:string|null}
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
   statement:Statement; journal:Journal; report:ReportData
@@ -674,7 +675,7 @@ async function legacySettings(next:Catalog){
     theme=localStorage.getItem('drengi-theme')
   }catch{return}
   const context={generation:next.book.generation,member:viewer.member,access:viewer.access_id}
-  if(viewer.timezone===null && old && next.zones.includes(old)){
+  if(viewer.timezone===null && !next.book.default_timezone && old && next.zones.includes(old)){
     await api('myTimezone',{previous:null,timezone:old,...context})
     viewer.timezone=old
     localStorage.removeItem('drengi-zone')

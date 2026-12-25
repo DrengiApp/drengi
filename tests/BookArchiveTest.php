@@ -57,7 +57,7 @@ final class BookArchiveTest extends TestCase
             $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table$where ORDER BY $order");
         }
         $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
-        $result['book'] = $this->db->fetchAssociative('SELECT name,fee_category,exception_tags,imported_through,controls,movements FROM books');
+        $result['book'] = $this->db->fetchAssociative('SELECT name,default_timezone,fee_category,exception_tags,imported_through,controls,movements FROM books');
         return $result;
     }
 
@@ -303,7 +303,7 @@ final class BookArchiveTest extends TestCase
             VALUES(repeat('a',64),'Demo','Kefir','l','food','Кефир, ___ л')");
         $db->executeStatement("UPDATE book_members SET timezone='device'");
         $db->executeStatement("UPDATE objects SET through='2020-01-01T12:03:04Z' WHERE id='cash'");
-        $db->executeStatement("UPDATE books SET fee_category='fee',exception_tags=ARRAY['t2','t1']");
+        $db->executeStatement("UPDATE books SET fee_category='fee',exception_tags=ARRAY['t2','t1'],default_timezone='Europe/Podgorica'");
         $db->executeStatement("INSERT INTO manual_rates VALUES ('personal','rub','2024-10-01',0.011123456789012345)");
         $db->executeStatement("INSERT INTO rate_rules VALUES ('personal','rub','2024-10-01','peg','eur',0.012345678901234567)");
         (new Editor($db,'Europe/Berlin'))->run('save',['request'=>'dca9e3eb-554e-4c97-8075-e52b6685a217','lines'=>[
@@ -341,6 +341,8 @@ final class BookArchiveTest extends TestCase
         self::assertSame('me',$db->fetchOne("SELECT member FROM book_members"));
         self::assertSame('device',$db->fetchOne('SELECT timezone FROM book_members'));
         self::assertNull($db->fetchOne("SELECT timezone FROM archive_users WHERE id='me'"));
+        self::assertSame('Europe/Podgorica',$db->fetchOne('SELECT default_timezone FROM books'));
+        $db->executeStatement('UPDATE books SET default_timezone=NULL');
         self::assertSame(0,$db->fetchOne('SELECT count(*) FROM history'));
         $snapshot = $this->snapshot();
         $undo = $this->load(null,true);
@@ -383,6 +385,7 @@ final class BookArchiveTest extends TestCase
         $meta=json_decode($files['manifest.json'],true);
         self::assertArrayNotHasKey('fee_account',$meta['settings']);
         $meta['format']='drengi-book/2';
+        unset($meta['settings']['default_timezone']);
         $meta['settings']['timezone']='Europe/Helsinki';
         $zip=new ZipArchive();
         self::assertTrue($zip->open($this->path));
@@ -399,8 +402,9 @@ final class BookArchiveTest extends TestCase
         }
         $zip->addFromString('manifest.json',json_encode($meta));
         $zip->close();
-        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t1']");
+        $this->db->executeStatement("UPDATE books SET exception_tags=ARRAY['t1'],default_timezone='Europe/London'");
         $this->load($this->load()['confirm']);
+        self::assertSame('Europe/London',$this->db->fetchOne('SELECT default_timezone FROM books'));
         self::assertSame('{}',$this->db->fetchOne('SELECT exception_tags FROM books'));
         self::assertSame('Asia/Tokyo',$this->db->fetchOne('SELECT timezone FROM book_members'));
         $files=$this->contents($this->archive->export());

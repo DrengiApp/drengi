@@ -101,7 +101,7 @@ final class ApiKeys
         $identity['catalogWrites'] = json_decode($identity['catalogWrites']);
         $this->db->fetchOne("SELECT set_config('drengi.book',?,true), set_config('drengi.member',?,true)",
             [$identity['book'],$identity['member']]);
-        $identity['bookId'] = $this->db->fetchOne('SELECT address FROM current_book_address');
+        $identity += $this->db->fetchAssociative('SELECT address AS "bookId",default_timezone FROM current_book_address JOIN books USING(book)');
         $this->usedDigest = $digest;
         return $identity;
     }

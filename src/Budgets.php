@@ -24,8 +24,7 @@ final readonly class Budgets
         $main = $p['main']??'eur';
         Problem::check(in_array($main,['eur','usd','rub','btc','eurmtl'],true),'Выбери основную валюту.');
         $account = $first ? self::name($p['firstAccount']??'') : null;
-        $zone = $first ? ($p['timezone']??'device') : null;
-        if ($first && $zone!=='device') Clock::zone($zone);
+        $zone = $first ? Clock::preference($p['timezone']??null,device:true) : null;
         Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$main,$account,$zone,$p) {
             InstallationRights::requireCreation($db);
             $db->fetchOne('SELECT create_book(?,?)',[$title,$profile]);
@@ -92,7 +91,7 @@ final readonly class Budgets
             throw new Problem('У тебя нет доступа к этому бюджету.',403,['unavailable'=>true]);
         }
         $this->db->fetchOne("SELECT set_config('drengi.member',?,true)",[$access['member']]);
-        $viewer = $this->db->fetchAssociative("SELECT m.member,m.timezone,m.admin,m.preferences,m.access_id,o.name,o.icon,b.generation,b.name AS title
+        $viewer = $this->db->fetchAssociative("SELECT m.member,m.timezone,m.admin,m.preferences,m.access_id,o.name,o.icon,b.generation,b.name AS title,b.default_timezone
             FROM book_members m JOIN books b USING(book) JOIN public.objects o ON (o.book,o.id)=(m.book,m.member)
             WHERE o.kind='author'");
         if (!$viewer || ($p['access']??$viewer['access_id'])!==$viewer['access_id']) {
@@ -186,9 +185,8 @@ final readonly class Budgets
 
     private function serviceTimezone(string $id, mixed $next, mixed $previous): void
     {
-        Problem::check(($next===null || is_string($next)) && ($previous===null || is_string($previous)),
-            'Проверь часовой пояс сервисного аккаунта.');
-        if ($next!==null) Clock::zone($next);
+        $next = Clock::preference($next);
+        Problem::check($previous===null || is_string($previous),'Проверь прежний часовой пояс.');
         Problem::check($this->db->executeStatement('UPDATE service_timezones SET timezone=?
             WHERE member=? AND timezone IS NOT DISTINCT FROM CAST(? AS text)',[$next,$id,$previous])===1,
             'Часовой пояс или доступ уже изменился. Открой профиль заново.',409);
@@ -352,6 +350,14 @@ final readonly class Budgets
         $name = self::name($p['name']??'');
         Problem::check($this->db->executeStatement('UPDATE books SET name=? WHERE name=?',[$name,$p['previous']??null])===1,
             'Название бюджета изменилось. Обнови страницу.',409);
+        if (array_key_exists('defaultTimezone',$p)) {
+            $zone = Clock::preference($p['defaultTimezone']);
+            Problem::check(array_key_exists('previousTimezone',$p) && ($p['previousTimezone']===null || is_string($p['previousTimezone'])),
+                'Передай прежний часовой пояс бюджета.');
+            Problem::check($this->db->executeStatement('UPDATE books SET default_timezone=? WHERE public.book_admin()
+                AND default_timezone IS NOT DISTINCT FROM CAST(? AS text)',[$zone,$p['previousTimezone']])===1,
+                'Часовой пояс бюджета изменился. Обнови страницу.',409);
+        }
         self::setId($this->db,$p);
         return compact('name');
     }

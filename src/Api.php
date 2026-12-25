@@ -345,7 +345,7 @@ final class Api
             || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
         }
-        $personal = $viewer['timezone'];
+        $personal = $viewer['timezone']??$viewer['default_timezone'];
         $zone = $p['zone'] ?? (!$personal || $personal==='device' ? 'UTC' : $personal);
         if ($action==='append') {
             $secret = $this->confirmationKey($request,'archive');
@@ -475,8 +475,8 @@ final class Api
 
     private function myTimezone(Connection $db, array $p, ?string $current): array
     {
-        $next = $p['timezone']??'';
-        if ($next!=='device') Clock::zone($next);
+        Problem::check(array_key_exists('timezone',$p),'Выбери часовой пояс.');
+        $next = Clock::preference($p['timezone'],device:true);
         if ($next!==$current) {
             Problem::check(($p['previous']??null)===$current,'Твой часовой пояс уже изменился. Обнови страницу.',409);
             $db->executeStatement("UPDATE book_members SET timezone=?
