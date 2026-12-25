@@ -229,7 +229,9 @@ final class DrebedengiSnapshot
                         'Неизвестный объект в снимке.');
                     $objects[$id] = true;
                 }
-                $data->add('objects', ['id'=>$id,'kind'=>$table==='tags'?'tag':$r['kind'],'name'=>$r['name'],
+                $kind = $table==='tags'?'tag':$r['kind'];
+                $data->add('objects', ['id'=>$id,'kind'=>$kind,'name'=>$r['name'],
+                    'description'=>in_array($kind,['account','folder'],true) ? ($r['description']??'') : '',
                     'parent'=>isset($r['parent_id']) ? $prefix.self::id($r['parent_id']) : null,
                     'position'=>$r['web_order']??$r['sort']??100000,
                     'hidden'=>self::flag($r['hidden']??$r['hidden_in_tree']??null),'debt'=>self::flag($r['for_debt']??0),

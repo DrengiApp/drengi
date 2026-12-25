@@ -89,14 +89,31 @@ final class CatalogTree
             [$kind,$name,$parent,(int)$debt,(int)$excluded,$id]), 'Такое название уже есть в этой группе.');
     }
 
-    public static function edit(Connection $db, array $data, string $name): array
+    public static function description(mixed $value): string
+    {
+        Problem::check(is_string($value) && mb_strlen($value)<=10000 && !str_contains($value,"\0"),
+            'Описание должно быть текстом до 10 000 символов.');
+        return $value;
+    }
+
+    public static function name(mixed $value, ?string $current=null): string
+    {
+        if ($current!==null && $value===$current) return $current; // Imported names may exceed the limit for new names.
+        Problem::check(is_string($value) && mb_strlen($value)<=64 && !str_contains($value,"\0"),'Проверь длину текста.');
+        Problem::check(trim($value)!=='','Введи название.');
+        return trim($value);
+    }
+
+    public static function edit(Connection $db, array $data): array
     {
         $id = $data['object'];
         Problem::check(is_string($id) && !isset($data['account']));
-        $before = $db->fetchAssociative("SELECT id,kind,name,parent,icon,debt,excluded,hidden,is_default FROM objects
+        $before = $db->fetchAssociative("SELECT id,kind,name,description,parent,icon,debt,excluded,hidden,is_default FROM objects
             WHERE id=? AND kind IN ('folder','category','source','tag')",[$id]);
         Problem::check((bool)$before, 'Элемент справочника не найден.');
-        Problem::check($name!=='','Введи название.');
+        $name = self::name($data['name']??'',$before['name']);
+        Problem::check(!array_key_exists('description',$data) || $before['kind']==='folder','Описание доступно только для счёта или папки.');
+        $description = self::description(($data+$before)['description']);
         Problem::check(!isset($data['debt']) && !isset($data['excluded']), 'Раздел изменять нельзя.');
         ['parent'=>$parent,'icon'=>$icon,'hidden'=>$hidden] = $data+$before;
         Problem::check(is_bool($hidden));
@@ -110,9 +127,9 @@ final class CatalogTree
         } elseif ($name!==$before['name']) {
             self::available($db,$before['kind'],$name,$parent,$before['debt'],$before['excluded'],$id);
         }
-        $after = array_replace($before,compact('name','parent','icon','hidden'));
+        $after = array_replace($before,compact('name','description','parent','icon','hidden'));
         Problem::check($after!==$before, 'Нет изменений.');
-        $db->executeStatement('UPDATE objects SET name=?,icon=?,hidden=? WHERE id=?',[$name,$icon,(int)$hidden,$id]);
+        $db->executeStatement('UPDATE objects SET name=?,description=?,icon=?,hidden=? WHERE id=?',[$name,$description,$icon,(int)$hidden,$id]);
         return [$before['kind'].'-'.$id,$before,$after];
     }
 

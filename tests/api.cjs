@@ -55,6 +55,7 @@ module.exports=async function testApi(base,member,token,browser,owner){
   const accounts=(await get(links.accounts)).items
   const cash=await get(accounts.find(a=>a.id==='cash').links.self)
   assert.equal(cash.name,'Наличные')
+  assert.equal(cash.description,'')
   for(const url of [links.accounts+'/unknown',links.accounts+'/unknown/statement',links.balances+'?account=unknown']){
     assert.equal((await get(url,404)).error.code,'not_found')
   }
@@ -490,6 +491,7 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
   await send(add,{...actions.createTag,href:links.root+'/budgets/personal/tags'},{name:'Тег'},401)
   const modify=(item,fields,status=200,request)=>send(edit,item.actions.update,{expectedVersion:item.version,...fields},status,request)
   for(const fields of [{},{reason:'Причина'},{through:null},{reconciledThrough:null},{name:null},{name:'  '},{hidden:0},
+    {description:null},{description:false},{description:'a\0b'},{description:'я'.repeat(10001)},
     {expectedVersion:1,name:'Счёт'},{kind:'folder'},{debt:true},{name:'Наличные'},{feeCategory:null},{preferredAssetId:'missing'},
     {allowed:{}},{allowed:[null]},{allowed:['eur','eur']},{allowed:['usd'],preferredAssetId:'eur'},{authorId:'me'},{parentId:'food'}]){
     await modify(card,fields,422)
@@ -518,15 +520,20 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
     assert.deepEqual(list.items.find(r=>r.id===item.id).actions,item.actions)
     return item
   }
-  const folder=await make('accounts',actions.createAccount,{kind:'folder',name:'Запас'})
+  const description='На отпуск\nБилеты и жильё [лето]'
+  const folder=await make('accounts',actions.createAccount,{kind:'folder',name:'Запас',description})
+  assert.equal(folder.description,description)
   assert.equal(folder.kind,'folder')
   assert.ok(!(await read(editor,folder.links.self)).links.statement)
   await modify(folder,{excluded:true},422)
-  await modify(folder,{name:'Сбережения'})
+  await modify(folder,{name:'Сбережения',description:'Резерв'})
+  assert.equal((await read(edit,folder.links.self)).description,'Резерв')
   await send(add,actions.createAccount,{parentId:folder.id,name:'Счёт',excluded:true},422)
-  const acct=await make('accounts',actions.createAccount,{name:'Банк',parentId:folder.id,allowed:['fiat'],preferredAssetId:'eur'})
+  const acct=await make('accounts',actions.createAccount,{name:'Банк',parentId:folder.id,allowed:['fiat'],preferredAssetId:'eur',description})
+  assert.equal((await read(add,links.accounts)).items.find(i=>i.id===acct.id).description,description)
   await modify(acct,{name:'Депозит',reason:'Уточнение'})
   const renamed=await read(edit,acct.links.self)
+  assert.equal(renamed.description,description)
   assert.deepEqual([renamed.name,renamed.parentId,renamed.preferredAssetId,renamed.allowed],['Депозит',folder.id,'eur',['fiat']])
   const history=(await browser('history',{op:'account-'+acct.id})).changes[0]
   assert.deepEqual([history.reason,history.actor,history.prior.name,history.result.name],['Уточнение','Вася · API','Банк','Депозит'])
@@ -537,7 +544,11 @@ async function catalogs({read,send,browser,owner,editor,bot,member,links,token,t
   assert.deepEqual(events.map(e=>e.resourceId),[folder.id,folder.id,acct.id,acct.id,acct.id])
   assert.ok(events.every(e=>e.resource==='accounts'&&e.links.resource===links.accounts+'/'+e.resourceId))
 
+  await modify(outside,{description:''})
+  assert.equal((await read(edit,acct.links.self)).description,'')
+  await send(add,actions.createTag,{name:'С описанием',description},422)
   const income=await make('sources',actions.createSource,{name:'Выплаты'})
+  await modify(income,{description},422)
   const cat=await make('categories',actions.createCategory,{name:'Походы',parentId:'fee'})
   await modify(cat,{parentId:income.id},422)
   await modify(cat,{name:'Пикники',parentId:'food'})

@@ -11,7 +11,7 @@ class BookData
     public const COLUMNS = [
         'assets'=>'id,name,code,scale,crypto,hidden,main,position,auto_rate,instrument',
         'icons'=>'id,png',
-        'objects'=>'id,kind,name,parent,position,hidden,debt,excluded,icon,preferred,allowed,through,assigned_to,is_default',
+        'objects'=>'id,kind,name,parent,position,hidden,debt,excluded,icon,preferred,allowed,through,assigned_to,is_default,description',
         'manual_rates'=>'asset,day,eur',
         'rate_rules'=>'asset,day,method,anchor,factor',
         'entries'=>'op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions',
@@ -84,7 +84,10 @@ class BookData
                 Problem::check(is_string($row['through']) && $row['kind']==='account','Сверка доступна только для счетов.');
                 Clock::cutoff($row['through']);
             }
-            $row += ['position'=>0,'hidden'=>false,'debt'=>false,'excluded'=>false,'allowed'=>[],'is_default'=>false];
+            $row += ['position'=>0,'hidden'=>false,'debt'=>false,'excluded'=>false,'allowed'=>[],'is_default'=>false,'description'=>''];
+            CatalogTree::description($row['description']);
+            Problem::check($row['description']==='' || in_array($row['kind'],['account','folder'],true),
+                'Описание доступно только для счетов и папок.');
             Problem::check(is_bool($row['is_default']),'Неверный признак служебной статьи.');
             Problem::check(!isset($row['assigned_to']) || is_string($row['assigned_to']),'Проверь привязку профиля.');
             Problem::check(is_array($row['allowed']) && array_is_list($row['allowed'])
@@ -165,6 +168,18 @@ class BookData
         }
         $this->batch = [];
         $this->bytes = 0;
+    }
+
+    // Earlier full archives only carried the original Drebedengi text in source.jsonl.
+    public function restoreDescriptions(array $missing): void
+    {
+        $this->flush();
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE pg_temp.objects o SET description=s.fields->>'description'
+            FROM pg_temp.book_sources s WHERE s.book=o.book AND s.section='objects' AND s.key=o.id AND s.fields->'id'=to_jsonb(o.id)
+              AND jsonb_typeof(s.fields->'description')='string' AND o.kind IN ('account','folder')
+              AND o.id IN (SELECT jsonb_array_elements_text(?::jsonb))
+            SQL,[json_encode($missing,JSON_THROW_ON_ERROR)]);
     }
 
     public function control(string $day,string $account,string $asset,string $minor): void

@@ -177,7 +177,7 @@ final class ApiV1
         $kind = ApiCatalog::ITEMS[$resource]??$resource;
         $args = $id===null ? [] : [$id];
         $rows = match ($kind) {
-            'account'=>$this->db->fetchAllAssociative("SELECT id,name,kind,parent AS \"parentId\",hidden,debt,excluded,
+            'account'=>$this->db->fetchAllAssociative("SELECT id,name,description,kind,parent AS \"parentId\",hidden,debt,excluded,
                 preferred AS \"preferredAssetId\",array_to_json(allowed) AS allowed,through
                 FROM objects WHERE kind IN ('account','folder')".($id===null?'':' AND id=?').' ORDER BY position,id',$args),
             'asset'=>$this->db->fetchAllAssociative('SELECT id,name,code,scale,crypto,main,hidden,instrument
@@ -336,7 +336,7 @@ final class ApiV1
     public function mcpWrite(string $resource, ?string $id, string $request, array $fields): array
     {
         $request = strtolower($request);
-        $right = $this->writeAccess($resource,$resource==='transaction'?'PATCH':'POST',$request);
+        $right = $this->writeAccess($resource,in_array($resource,['transaction','account'],true)?'PATCH':'POST',$request);
         if (isset($fields['lines'])) $fields['lines'] = array_map(static fn($row)=>(object)$row,$fields['lines']);
         return $this->apply($resource,$id,$right,compact('request'),(object)$fields,'MCP');
     }

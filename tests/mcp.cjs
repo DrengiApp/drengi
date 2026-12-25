@@ -151,7 +151,31 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const sourceId=await add('sources','Грант')
   const asset=await add('assets','Баллы',{code:'POINT',scale:3})
   const folder=await add('accounts','Проекты',{kind:'folder'})
-  const accountId=await add('accounts','Мастерская',{parentId:folder,preferredAssetId:'eur'})
+  const description='Материалы\n[Запасы] <b>текст</b>'
+  const accountId=await add('accounts','Мастерская',{parentId:folder,preferredAssetId:'eur',description})
+  const tool='edit_account_description'
+  assert.equal((await rpc('tools/call',{name:tool})).error.code,-32602)
+  const updater=await connect({scope:'catalog',catalogWrites:['update']})
+  assert.deepEqual(await updater.list(),['get_budget','find_catalog',tool,'request_status'])
+  const account=async()=> (await updater.call('find_catalog',{catalog:'accounts',query:'Проекты / Мастерская'})).items[0]
+  const before=await account()
+  assert.equal(before.description,description)
+  const change={requestId:randomUUID(),id:accountId,expectedVersion:before.version,description:''}
+  assert.equal((await updater.rpc('tools/call',{name:tool,arguments:{...change,name:'Другое'}})).error.code,-32602)
+  const saved=await updater.call(tool,change)
+  assert.deepEqual([saved.action,saved.resource,saved.resourceId,saved.replayed],['edit','accounts',accountId,false])
+  assert.equal((await updater.call(tool,change)).replayed,true)
+  assert.equal((await updater.call('request_status',{requestId:change.requestId})).version,saved.version)
+  await updater.call(tool,{...change,description},'idempotency_conflict')
+  await updater.call(tool,{...change,requestId:randomUUID(),description},'version_conflict')
+  const after=await account()
+  assert.equal(after.description,'')
+  assert.equal(after.version,saved.version)
+  assert.equal(after.parentId,folder)
+  await updater.call(tool,{requestId:randomUUID(),id:categoryId,description,expectedVersion:after.version},'not_found')
+  await updater.call(tool,{requestId:randomUUID(),id:folder,description,expectedVersion:after.version})
+  assert.equal((await account()).path,'Проекты / Мастерская')
+  await updater.revoke()
   const found=await call('find_catalog',{catalog:'categories',query:'Дом / Ремонт'})
   assert.deepEqual(found.items.map(i=>i.id),[categoryId])
   const [category]=(await call('find_catalog',{catalog:'categories',limit:1})).items

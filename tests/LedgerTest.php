@@ -1070,6 +1070,31 @@ final class LedgerTest extends TestCase
         self::assertSame($entries,$this->db->fetchAllAssociative('SELECT id,account,ref,tags FROM entries ORDER BY id'));
     }
 
+    public function testAccountAndFolderDescriptions(): void
+    {
+        $description="Первая строка\n<текст> & [метка]  ";
+        foreach (['account'=>'account','folder'=>'object'] as $kind=>$key) {
+            $name='Новый '.$kind;
+            $id=$this->write(compact('kind','name','description'),'add')['op'];
+            $settings=fn()=>[$key=>$id,'name'=>$name,'revision'=>$this->read->version()];
+            $this->write(['hidden'=>true]+$settings(),'settings');
+            $item=array_column($this->read->catalog()['objects'],null,'id')[$id];
+            self::assertSame($description,$item['description']);
+            foreach ([null,[],42,"a\0b",str_repeat('я',10001)] as $bad) {
+                $this->reject(['description'=>$bad]+$settings(),422,'settings');
+            }
+            if ($kind==='account') {
+                $this->reject(['description'=>'','previous'=>['description'=>'другое']]+$settings(),409,'settings');
+            }
+            $change=$this->write(['description'=>'']+$settings(),'settings');
+            self::assertSame([$description,''],$this->db->fetchNumeric(
+                "SELECT prior->>'description',result->>'description' FROM history WHERE version=?",[$change['version']]));
+            self::assertSame('',$this->db->fetchOne('SELECT description FROM objects WHERE id=?',[$id]));
+        }
+        $this->reject(['kind'=>'tag','name'=>'Тег','description'=>'Текст'],422,'add');
+        $this->reject(['object'=>'food','name'=>'Еда','description'=>'Текст','revision'=>$this->read->version()],422,'settings');
+    }
+
     public function testFolderIconAndSubtree(): void
     {
         $icon=$this->write(['pixels'=>base64_encode(str_repeat("\xff\xff\x88\xff",4096))],'icon')['op'];

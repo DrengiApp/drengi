@@ -139,7 +139,7 @@ final class TransactionFile
 
     private function archive(Connection $db, bool $native): void
     {
-        $objects = $db->fetchAllAssociativeIndexed("SELECT id,name,parent,kind,debt,is_default FROM pg_temp.objects WHERE kind<>'author'");
+        $objects = $db->fetchAllAssociativeIndexed("SELECT id,name,parent,kind,debt,is_default,description FROM pg_temp.objects WHERE kind<>'author'");
         $ids = $assets = $scales = [];
         foreach ($db->fetchAllAssociative('SELECT id,name,code,crypto,scale FROM pg_temp.assets ORDER BY id') as $asset) {
             $id = $asset['id'];
@@ -154,7 +154,7 @@ final class TransactionFile
                 Problem::check(strlen($path)<4096,'Слишком глубокая вложенность справочника.');
                 $path = $objects[$next]['name'].' / '.$path;
             }
-            $ids[$id] = $this->item($o['kind'],$o['name'],['path'=>$path,'debt'=>$o['debt'],'is_default'=>$o['is_default']],(string)$id);
+            $ids[$id] = $this->item($o['kind'],$o['name'],['path'=>$path,'debt'=>$o['debt'],'is_default'=>$o['is_default'],'description'=>$o['description']],(string)$id);
         }
         $this->openings = (int)$db->fetchOne("SELECT count(*) FROM pg_temp.entries WHERE kind='opening'");
         $op = null;

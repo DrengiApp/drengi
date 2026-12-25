@@ -88,6 +88,7 @@ final class TransactionMap
                     'crypto'=>$choice['crypto']??$item['crypto']];
             } elseif ($kind==='account') {
                 $draft['debt'] = $item['debt']??false;
+                if (($item['description']??'')!=='') $draft['description']=$item['description'];
             }
             $error = null;
             if ($target==='@new') {

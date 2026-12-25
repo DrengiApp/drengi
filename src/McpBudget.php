@@ -64,6 +64,11 @@ final class McpBudget
             if (!$saved['replayed']) $saved['item'] = $this->catalog($catalog)[$saved['resourceId']];
             return $saved;
         }
+        if ($tool==='edit_account_description') {
+            $id = $args['id'];
+            unset($args['id']);
+            return self::receipt($this->api->mcpWrite('account',$id,$request,$args));
+        }
         if ($tool==='edit_transaction' || $tool==='void_transaction') {
             $resource = $tool==='edit_transaction' ? 'transaction' : 'void';
             $id = $args['id'];
@@ -119,7 +124,8 @@ final class McpBudget
         if (isset($this->catalogs[$kind])) return $this->catalogs[$kind];
         $rows = array_column($this->api->read($kind,null,[])['items'],null,'id');
         foreach ($rows as &$row) {
-            unset($row['links'],$row['actions'],$row['version']);
+            unset($row['links'],$row['actions']);
+            if ($kind!=='accounts') unset($row['version']);
             $path = [$row['name']];
             $parent = $row['parentId']??null;
             $seen = [];

@@ -233,6 +233,7 @@ final class TransactionImportTest extends TestCase
         $old=$db->fetchOne('SELECT count(*) FROM entries');
         $result=$this->load($this->apply($plan,[1,2]),self::MEMBER);
         self::assertSame(2,$result['added']);
+        self::assertSame('Виртуальная карта',$db->fetchOne("SELECT description FROM objects WHERE name='Карта'"));
         self::assertSame($old+3,$db->fetchOne('SELECT count(*) FROM entries'));
         self::assertSame(3,$db->fetchOne("SELECT count(*) FROM entries WHERE author='u2'"));
         self::assertSame(0,$db->fetchOne('SELECT count(*) FROM book_sources'));

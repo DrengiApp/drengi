@@ -19,7 +19,7 @@ const tab=ref<keyof typeof labels>(props.initial?.tab||'account'),search=ref('')
 const editing=shallowRef<Item>()
 const add=ref(false),folder=ref(false),debt=ref(false),busy=ref(false)
 const name=ref(''),code=ref(''),precision=ref(2),crypto=ref(false),parent=ref(''),error=ref('')
-const instrument=ref(''), picture=ref(''), hidden=ref(false)
+const instrument=ref(''), picture=ref(''), hidden=ref(false), description=ref('')
 const order=reactive(useOrder(reveal,()=>tab.value==='asset',archive))
 const movable=(r:TreeRow)=>tab.value==='asset'?!units.value[r.id].main:!r.group&&!items.value[r.id].is_default
 const rowName=(r:TreeRow)=>tab.value==='asset'?r.name+' · '+units.value[r.id].code:path(r.id)
@@ -34,6 +34,7 @@ function choose(id:string){
 const kind=computed(()=>folder.value?'folder':tab.value)
 const parents=computed(()=>kind.value==='asset'?[]:parentsFor(kind.value,debt.value,editing.value))
 const unchanged=computed(()=>editing.value && name.value===editing.value.name && parent.value===(editing.value.parent||'')
+  && description.value===(editing.value.description||'')
   && picture.value===(editing.value.icon||'') && hidden.value===!!editing.value.hidden)
 const q=computed(()=>clean(search.value))
 const candidates=computed<Choice[]>(()=>tab.value==='asset'
@@ -70,6 +71,7 @@ function start(item?:Item){
   revision=state.value!.revision
   editing.value=item
   name.value=item?.name||''
+  description.value=item?.description||''
   parent.value=item?.parent||''
   picture.value=item?.icon||''
   hidden.value=!!item?.hidden
@@ -85,7 +87,7 @@ async function save(){
   try{
     const item=editing.value
     const fields={name:name.value,...(kind.value==='account'?placement(parent.value):{parent:parent.value||null}),
-      ...(tab.value==='account'?{icon:picture.value||null}:{})}
+      ...(tab.value==='account'?{icon:picture.value||null,description:description.value}:{})}
     const res=item?await api('settings',request({object:item.id,revision,hidden:hidden.value,...fields}))
       :await api('add',request({kind:kind.value,...fields,debt:debt.value,code:code.value,scale:precision.value,crypto:crypto.value,instrument:instrument.value||null}))
     await bootstrap();changes.value++
@@ -174,6 +176,7 @@ async function save(){
           <small v-if="!instrument">Выбери валюту из списка для общей истории курсов или задай свою с ручным курсом или привязкой.</small>
         </div>
         <label class="field">Название<input v-model.trim="name" required maxlength="64" autofocus placeholder="Название"></label>
+        <label v-if="tab==='account'" class="field description">Описание<textarea v-model="description" rows="2" maxlength="10000" spellcheck="false"></textarea></label>
         <template v-if="kind==='asset'">
           <label class="field">Код<input v-model.trim="code" :disabled="!!instrument" required maxlength="18" placeholder="Например, ABC" @change="code=code.toUpperCase()"></label>
           <label class="field">Знаков после запятой<input type="number" min="0" max="18" required v-model.number="precision"></label>

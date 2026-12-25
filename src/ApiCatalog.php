@@ -71,6 +71,7 @@ final class ApiCatalog
         } else {
             $allowed[] = 'parentId';
             if ($create && $resource==='accounts') array_push($allowed,'kind','debt');
+            if ($kind==='account' || $kind==='folder') $allowed[] = 'description';
             if ($kind==='account') array_push($allowed,'excluded','preferredAssetId','allowed');
         }
         Problem::check($fields && !array_diff(array_keys($fields),$allowed),'Проверь поля элемента справочника.');
@@ -78,6 +79,7 @@ final class ApiCatalog
         foreach ($fields as $key=>$value) {
             Problem::check(match ($key) {
                 'name','kind'=>is_string($value) && preg_match('/\S/u',$value) && !str_contains($value,"\0"),
+                'description'=>is_string($value),
                 'code'=>is_string($value) && preg_match('/^[a-zA-Z0-9._-]{1,18}$/D',$value),
                 'parentId','preferredAssetId'=>$value===null || (is_string($value) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$value)),
                 'instrument'=>is_string($value) && $value!=='' && !str_contains($value,"\0"),

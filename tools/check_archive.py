@@ -7,7 +7,7 @@ import sys
 import zipfile
 
 
-TABLES = ('assets', 'icons', 'objects', 'manual_rates', 'rate_rules', 'entries', 'history', 'users', 'source')
+TABLES = ('assets', 'icons', 'source', 'objects', 'manual_rates', 'rate_rules', 'entries', 'history', 'users')
 RECEIPTS = ('receipts', 'receipt_rules', 'receipt_files')
 EXTENSIONS = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf'}
 
@@ -39,7 +39,7 @@ def check(path, number):
             counts = []
             assets, icons, objects = set(), set(), {}
             authors, users, source, tag_names = {}, set(), set(), {}
-            assignments = {}
+            assignments, descriptions = {}, {}
             receipts, attachments, rules = {}, set(), set()
             has_member = False
             for section in tables:
@@ -54,6 +54,9 @@ def check(path, number):
                         if section == 'objects':
                             # Older drengi-book/2 exports omitted empty assignments.
                             row.setdefault('assigned_to', None)
+                            account = row['kind'] in ('account', 'folder')
+                            text = row.setdefault('description', descriptions.get(row['id'], '') if account else '')
+                            require(isinstance(text, str) and len(text) <= 10000 and '\0' not in text and (account or not text))
                         if section == 'entries':
                             row.setdefault('mentions', None)
                         # Keep row order, ignoring JSON whitespace and the order of object keys.
@@ -108,6 +111,9 @@ def check(path, number):
                             require(pair not in source and isinstance(row['fields'], dict))
                             require(all(v is None or type(v) in (str, int) for v in row['fields'].values()))
                             source.add(pair)
+                            fields = row['fields']
+                            if pair[0] == 'objects' and fields.get('id') == pair[1] and isinstance(fields.get('description'), str):
+                                descriptions[pair[1]] = fields['description']
                         elif section == 'receipts':
                             require(key not in receipts and row['buyer'] in authors and isinstance(row['data']['items'], list))
                             receipts[key] = {}

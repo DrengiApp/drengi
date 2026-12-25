@@ -107,6 +107,8 @@ final class DrebedengiBackupTest extends TestCase
             self::assertFalse($objects['10']['hidden']);
             self::assertSame(1,$source['objects']['10']['hidden_in_tree']);
             self::assertSame('41',$objects['10']['icon']);
+            self::assertSame('Виртуальная карта',$objects['10']['description']);
+            self::assertSame('',$objects['20']['description']);
             self::assertSame(['41','42'],array_column($sink->received['icons'],'id'));
             self::assertCount(2,array_filter($objects,static fn($row)=>$row['kind']==='author'));
             self::assertSame('Из импорта 1',$objects['srcu7']['name']);

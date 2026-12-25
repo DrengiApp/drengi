@@ -1689,6 +1689,7 @@
         "required": [
           "id",
           "name",
+          "description",
           "parentId",
           "hidden",
           "kind",
@@ -1703,6 +1704,7 @@
         "properties": {
           "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "name": {"type":"string"},
+          "description": {"type":"string","maxLength":10000},
           "parentId": {"type":["string","null"]},
           "hidden": {"type":"boolean"},
           "kind": {"type":"string","enum":["account","folder"]},
@@ -2376,6 +2378,7 @@
         "required": ["name"],
         "properties": {
           "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "description": {"type":"string","maxLength":10000},
           "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "hidden": {"type":"boolean"},
           "excluded": {"type":"boolean"},
@@ -2405,6 +2408,7 @@
             "description": "Общая версия справочников бюджета. Для PATCH передай её в expectedVersion."
           },
           "name": {"type":"string","maxLength":64,"pattern":"\\S"},
+          "description": {"type":"string","maxLength":10000},
           "parentId": {"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "hidden": {"type":"boolean"},
           "excluded": {"type":"boolean"},
@@ -2419,6 +2423,7 @@
         },
         "anyOf": [
           {"required":["name"]},
+          {"required":["description"]},
           {"required":["parentId"]},
           {"required":["hidden"]},
           {"required":["excluded"]},
@@ -2426,7 +2431,7 @@
           {"required":["allowed"]}
         ],
         "additionalProperties": false,
-        "description": "У папки можно изменить только name, parentId и hidden. Сверка счёта через API недоступна."
+        "description": "У папки можно изменить только name, description, parentId и hidden. Пустая строка очищает описание. Сверка счёта через API недоступна."
       },
       "CreateAsset": {
         "type": "object",

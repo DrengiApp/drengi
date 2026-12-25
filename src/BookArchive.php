@@ -166,6 +166,7 @@ final readonly class BookArchive
         unset($settings['timezone']);
         if (isset($settings['default_timezone'])) Clock::preference($settings['default_timezone']);
         if (isset($settings['imported_through'])) Clock::day($settings['imported_through']);
+        $missingDescriptions = [];
         foreach ($tables as $table=>$cols) {
             $name = self::section($table);
             $file = $prefix.$name.'.jsonl';
@@ -185,9 +186,15 @@ final readonly class BookArchive
                         if ($table==='objects' && ($row->kind??null)==='author') { ++$rows; continue; }
                     }
                     if ($table==='entries' && is_object($row)) $row->mentions ??= null;
-                    // Older archives have no manual profile assignments or default articles.
+                    // Default only missing fields. An explicit empty description clears the imported text.
                     if ($table==='objects' && is_object($row)) {
-                        if (!$partial) $row->assigned_to ??= null;
+                        if (!$partial) {
+                            $row->assigned_to ??= null;
+                            if (!property_exists($row,'description')) {
+                                $row->description='';
+                                if (in_array($row->kind??null,['account','folder'],true)) $missingDescriptions[]=$row->id??null;
+                            }
+                        }
                         if (!property_exists($row,'is_default')) $row->is_default=false;
                     }
                     Problem::check(is_object($row) && strlen($line)<=8388608
@@ -234,6 +241,7 @@ final readonly class BookArchive
             }
         }
         Problem::check(!$files, 'В архиве Drengi есть лишние файлы.');
+        if ($missingDescriptions) $data->restoreDescriptions($missingDescriptions);
         return $settings;
     }
 

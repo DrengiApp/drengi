@@ -378,6 +378,40 @@ final class BookArchiveTest extends TestCase
         return $out;
     }
 
+    public function testOlderAccountDescriptionsRequireMatchingIdsAndNeverOverrideEdits(): void
+    {
+        $db=$this->db;
+        $db->executeStatement(<<<'SQL'
+            INSERT INTO book_sources(book,section,key,fields) VALUES
+                ('personal','objects','bank','{"id":"bank","description":"Старая карта"}'),
+                ('personal','objects','family','{"id":"family","description":"Общие счета"}'),
+                ('personal','objects','cash','{"id":"bank","description":"Чужой счёт"}'),
+                ('personal','objects','food','{"id":"food","description":"Другая статья"}')
+            SQL);
+        $files=$this->contents($this->archive->export());
+        $rows=str_replace(',"description":""','',$files['objects.jsonl']);
+        self::assertStringNotContainsString('"description"',$rows);
+        $meta=json_decode($files['manifest.json'],true);
+        $meta['files']['objects']['sha256']=hash('sha256',$rows);
+        $zip=new ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $zip->addFromString('objects.jsonl',$rows);
+        $zip->addFromString('manifest.json',json_encode($meta));
+        $zip->close();
+
+        $this->load($this->load()['confirm']);
+        $read=fn()=>$db->fetchAllKeyValue("SELECT id,description FROM objects WHERE description<>'' ORDER BY id");
+        self::assertSame(['bank'=>'Старая карта','family'=>'Общие счета'],$read());
+        $text="  Новая папка\n<вклад> [Текст]  ";
+        $db->executeStatement("UPDATE objects SET description=CASE WHEN id='family' THEN ? ELSE '' END WHERE id IN ('bank','family')",[$text]);
+        file_put_contents($this->path,$this->archive->export());
+        $this->load($this->load()['confirm']);
+        self::assertSame(['family'=>$text],$read());
+        $partial=$this->contents($this->archive->export(operations:true));
+        self::assertStringNotContainsString('"description"',$partial['objects.jsonl']);
+        self::assertArrayNotHasKey('source.jsonl',$partial);
+    }
+
     public function testOldArchiveConvertsInclusiveDateInOriginalZoneOnly(): void
     {
         $this->db->executeStatement("UPDATE book_members SET timezone='Asia/Tokyo'");
@@ -495,6 +529,7 @@ final class BookArchiveTest extends TestCase
             self::assertSame(['me'],$this->db->fetchFirstColumn('SELECT id FROM archive_users WHERE member'));
             self::assertSame('Из импорта 1',$this->db->fetchOne("SELECT name FROM entries JOIN objects ON author=objects.id WHERE op='p102'"));
             self::assertSame('Из импорта 2',$this->db->fetchOne("SELECT name FROM objects WHERE id='srcm1'"));
+            self::assertSame('Виртуальная карта',$this->db->fetchOne("SELECT description FROM objects WHERE id='10'"));
             $saved = $this->contents($this->archive->export());
             $manifest = json_decode($saved['manifest.json'],true,flags:JSON_THROW_ON_ERROR);
             self::assertSame($this->db->fetchOne('SELECT archive_id FROM books'),$manifest['origin']);

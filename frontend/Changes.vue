@@ -23,6 +23,7 @@ function action(row:Change){
   return names[row.action]
 }
 const stamp=(d:string)=>new Date(d).toLocaleString('ru',{timeZone:zone.value,dateStyle:'medium',timeStyle:'medium'})
+const description=(v:Change['prior'])=>v&&'description' in v?v.description||'':''
 function summary(v:Item|AssetChange){
   if('code' in v)return [v.name,v.code,'точность '+v.scale,v.crypto?'Крипта':'Фиат',
     v.hidden?'скрыта':'',v.main?'основная':'',v.base?'основная валюта — '+v.base:'',
@@ -50,6 +51,7 @@ function summary(v:Item|AssetChange){
         <LineList v-if="Array.isArray(v)" historical :lines="v.map(line=>({...line,when:historyTime(line)}))"/>
         <p v-else-if="row.action==='assign'">{{v.name}}</p>
         <p v-else class="inline"><img v-if="icon(v.icon)" :src="icon(v.icon)" alt="">{{summary(v)}}</p>
+        <p v-if="description(row.prior)!==description(row.result)" class="description">{{description(v)||'Без описания'}}</p>
       </div>
     </template>
   </details>

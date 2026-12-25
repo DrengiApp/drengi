@@ -73,7 +73,7 @@ final class Editor
             $before = compact('kind','name');
             $result = null;
         } elseif ($objectSettings) {
-            [$op,$before,$result] = CatalogTree::edit($this->db,$data,self::text($data['name']??'',64));
+            [$op,$before,$result] = CatalogTree::edit($this->db,$data);
         } elseif ($action === 'settings' && array_key_exists('exceptionTags',$data)) {
             $op = 'book-exception-tags';
             $current = json_decode($this->db->fetchOne('SELECT array_to_json(exception_tags) FROM books'));
@@ -392,14 +392,14 @@ final class Editor
     private function settings(array $data, string $reason): array
     {
         $id = $data['account'] ?? '';
-        $before = $this->db->fetchAssociative("SELECT id,name,parent,debt,excluded,hidden,icon,preferred,array_to_json(allowed) allowed,through
+        $before = $this->db->fetchAssociative("SELECT id,name,description,parent,debt,excluded,hidden,icon,preferred,array_to_json(allowed) allowed,through
             FROM objects WHERE id=? AND kind='account'", [$id]);
         Problem::check((bool)$before, 'Счёт не найден.');
         Problem::check($this->read->version() === ($data['revision']??null), 'Данные изменились. Заново открой сверку.',409);
         $before['allowed'] = json_decode($before['allowed']);
         if ($before['through']) $before['through']=Clock::utc($before['through']);
         if (isset($data['previous'])) {
-            foreach (['allowed','preferred','through','parent','excluded','hidden','icon'] as $k) {
+            foreach (['allowed','preferred','through','parent','excluded','hidden','icon','description'] as $k) {
                 if (!array_key_exists($k,$data) && !array_key_exists($k,$data['previous'])) continue;
                 Problem::check(array_key_exists($k,$data['previous']) && $before[$k] === $data['previous'][$k],
                     'Настройки изменились. Обнови справочник и заново открой сверку.',409);
@@ -414,17 +414,17 @@ final class Editor
             Problem::check(Clock::cutoff($through)->getTimestamp() <= time(), 'Нельзя закрыть будущие операции.');
         }
         Problem::check(!$before['through'] || $through >= $before['through'] || $reason !== '', 'Укажи причину открытия периода.');
-        $name = array_key_exists('name',$data) ? self::text($data['name'],64) : $before['name'];
-        Problem::check($name!=='','Введи название.');
+        $name = CatalogTree::name(($data+$before)['name'],$before['name']);
+        $description = CatalogTree::description(($data+$before)['description']);
         if ($parent!==$before['parent'] || $excluded!==$before['excluded']) {
             CatalogTree::move($this->db,$id,$parent,name:$name,excluded:$excluded);
         } elseif ($name!==$before['name']) {
             CatalogTree::available($this->db,'account',$name,$parent,$before['debt'],$excluded,$id);
         }
-        $this->db->executeStatement('UPDATE objects SET name=?,hidden=?,icon=?,preferred=?,through=?,
+        $this->db->executeStatement('UPDATE objects SET name=?,description=?,hidden=?,icon=?,preferred=?,through=?,
              allowed=ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))) WHERE id=?',
-            [$name,(int)$hidden,$icon,$preferred,$through,json_encode($allowed, JSON_THROW_ON_ERROR),$id]);
-        return ['account-'.$id,$before,compact('name','parent','excluded','hidden','icon','preferred','allowed','through') + $before];
+            [$name,$description,(int)$hidden,$icon,$preferred,$through,json_encode($allowed, JSON_THROW_ON_ERROR),$id]);
+        return ['account-'.$id,$before,compact('name','description','parent','excluded','hidden','icon','preferred','allowed','through') + $before];
     }
 
     private function asset(array $data): array
@@ -510,14 +510,15 @@ final class Editor
         $hidden = $data['hidden']??false;
         Problem::check(is_bool($hidden));
         $instrument = $data['instrument']??null;
+        $inAccounts = in_array($kind,['account','folder'],true);
+        Problem::check($inAccounts || !array_key_exists('description',$data),'Описание доступно только для счёта или папки.');
         if ($kind==='asset' && $instrument!==null) {
             $item = $this->db->fetchAssociative('SELECT code,kind,scale,series FROM instruments WHERE id=?',[$instrument]);
             Problem::check((bool)$item,'Инструмент не найден.');
             $data += ['name'=>$item['code'],'code'=>$item['code'],'scale'=>$item['scale'],
                 'crypto'=>in_array($item['kind'],['native','token'],true)];
         }
-        $name = self::text($data['name']??'',64);
-        Problem::check($name !== '', 'Введи название.');
+        $name = CatalogTree::name($data['name']??'');
         if ($kind === 'asset') {
             $scale = $data['scale']??null;
             $code = strtoupper(self::text($data['code']??'',18));
@@ -538,7 +539,7 @@ final class Editor
         } else {
             Problem::check(in_array($kind,['account','folder','category','source','tag'],true));
             $parent = $data['parent']??null;
-            $inAccounts = in_array($kind,['account','folder'],true);
+            $description = array_key_exists('description',$data) ? CatalogTree::description($data['description']) : '';
             $debt = $inAccounts && !empty($data['debt']);
             $excluded = $data['excluded']??false;
             Problem::check(is_bool($excluded) && (!$excluded || ($kind==='account' && !$debt && $parent===null)),
@@ -554,11 +555,12 @@ final class Editor
             $allowed = $kind==='account' ? ($data['allowed']??[]) : [];
             $preferred = $kind==='account' ? ($data['preferred']??null) : null;
             if ($allowed!==[] || $preferred!==null) $this->accountAssets($allowed,$preferred);
-            $this->db->executeStatement("INSERT INTO objects(book,id,name,kind,parent,debt,excluded,icon,hidden,preferred,allowed,position)
-                VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
+            $this->db->executeStatement("INSERT INTO objects(book,id,name,description,kind,parent,debt,excluded,icon,hidden,preferred,allowed,position)
+                VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
                     (SELECT coalesce(max(position),0)+1 FROM objects))",
-                [$id,$name,$kind,$parent,(int)$debt,(int)$excluded,$icon,(int)$hidden,$preferred,json_encode($allowed,JSON_THROW_ON_ERROR)]);
+                [$id,$name,$description,$kind,$parent,(int)$debt,(int)$excluded,$icon,(int)$hidden,$preferred,json_encode($allowed,JSON_THROW_ON_ERROR)]);
             $result = compact('name','kind','parent','debt','excluded','icon','hidden');
+            if ($inAccounts) $result['description']=$description;
             if ($kind==='account') $result += compact('preferred','allowed');
         }
         return [$id,$result];

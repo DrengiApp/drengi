@@ -17,7 +17,7 @@ const a=items.value[p.account]
 const initialParent=a.parent||(a.excluded?excludedFolder.id:'')
 const parent=ref(initialParent), picture=ref(a.icon||''), hidden=ref(!!a.hidden)
 const parents=computed(()=>parentsFor('account',a.debt,a))
-const preferred=ref(a.preferred||'')
+const preferred=ref(a.preferred||''), description=ref(a.description||'')
 const allowed=ref(a.allowed.slice()), reason=ref(''), busy=ref(false),error=ref('')
 const showHidden=ref(false)
 const openings=ref(false)
@@ -63,7 +63,8 @@ function setZone(id:string){
 }
 const reopening=computed(()=>!!a.through&&through.value<a.through)
 const changed=computed(()=>parent.value!==initialParent || picture.value!==(a.icon||'') || hidden.value!==!!a.hidden ||
-  through.value!==(a.through||'') || preferred.value!==(a.preferred||'') || String(allowed.value)!==String(a.allowed))
+  description.value!==(a.description||'') || through.value!==(a.through||'') ||
+  preferred.value!==(a.preferred||'') || String(allowed.value)!==String(a.allowed))
 const read=useData('balances',()=>issue.value?null:through.value?{through:through.value,account:p.account}:
   suggested.value?{day:suggested.value,zone:cutZone.value}:{through:new Date().toISOString().slice(0,19)+'Z'},100)
 const totals=computed(()=>read.data.value?.balances.filter(r=>r.account===p.account && BigInt(r.minor)))
@@ -83,9 +84,10 @@ async function submit(){
   busy.value=true
   try {
     await api('settings',request({account:p.account,...placement(parent.value),icon:picture.value||null,hidden:hidden.value,
-      allowed:allowed.value,preferred:preferred.value||null,
+      description:description.value,allowed:allowed.value,preferred:preferred.value||null,
       through:through.value||null,revision:revision.value,reason:reopening.value?reason.value:'',
-      previous:{parent:a.parent,excluded:a.excluded,hidden:a.hidden,icon:a.icon??null,preferred:a.preferred,allowed:a.allowed,through:a.through}}))
+      previous:{parent:a.parent,excluded:a.excluded,hidden:a.hidden,icon:a.icon??null,description:a.description||'',
+        preferred:a.preferred,allowed:a.allowed,through:a.through}}))
     await bootstrap();changes.value++;toast('Настройки счёта сохранены');emit('saved',p.account);emit('close')
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
@@ -97,6 +99,7 @@ async function submit(){
       <IconGallery v-model="picture" :revision="revision" @updated="revision=$event" :disabled="busy||stale||revision===undefined"/>
     </template>
     <form class="stack account-settings" @submit.prevent="submit">
+      <label class="field description">Описание<textarea v-model="description" rows="2" maxlength="10000" autocomplete="off" spellcheck="false"></textarea></label>
       <div class="field" v-if="parents.length||parent">
         <span>Папка</span>
         <Picker v-model="parent" :options="parents" label="Папка счёта" glyph="folder" empty="В корне"/>

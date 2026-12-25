@@ -104,7 +104,7 @@ final readonly class Reports
         Problem::check((bool)$book, 'Личный архив ещё не загружен.', 409);
         $book['exception_tags'] = json_decode($book['exception_tags']);
         unset($book['archive_id']);
-        $objects = $db->fetchAllAssociative('SELECT id,kind,name,parent,position,hidden,debt,excluded,icon,
+        $objects = $db->fetchAllAssociative('SELECT id,kind,name,description,parent,position,hidden,debt,excluded,icon,
             preferred,array_to_json(allowed) AS allowed,through,assigned_to,is_default FROM objects ORDER BY is_default DESC,position,id');
         foreach ($objects as &$object) {
             $object['allowed'] = json_decode($object['allowed']);
