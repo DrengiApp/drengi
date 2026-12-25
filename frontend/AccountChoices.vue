@@ -43,6 +43,7 @@ function move(row:TreeRow,step:number,event:MouseEvent){
       <Picker v-model="prefs.defaultAccount" :options="accounts.filter(a=>!a.hidden)" label="Счёт по умолчанию" empty="Автоматически"/>
     </div>
     <h3>Избранное</h3>
+    <label class="inline"><input type="checkbox" v-model="prefs.showAccountShortcuts">Показывать избранные счета в форме ввода</label>
     <div v-if="rows.length" class="favorite-list">
       <div v-for="r of rows" :key="r.id" class="flex" :class="{folder:r.folder}">
         <span class="twigs" aria-hidden="true"><i v-for="g of r.guides" :key="g.id" :class="{trunk:g.trunk}"></i></span>

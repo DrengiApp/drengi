@@ -417,8 +417,10 @@ async function submit(once=false,fold?:number){
                 <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts"/>
               </div>
             </template>
-            <AccountShortcuts :account="p.account" :other="mode==='transfer'?d.dest:undefined" :label="mode==='transfer'?'Избранные счета списания':'Избранные счета'" @pick="pickAccount(p,$event)"/>
-            <AccountShortcuts v-if="mode==='transfer'" :account="d.dest" :other="p.account" label="Избранные счета зачисления" @pick="d.dest=$event"/>
+            <template v-if="prefs.showAccountShortcuts">
+              <AccountShortcuts :account="p.account" :other="mode==='transfer'?d.dest:undefined" :label="mode==='transfer'?'Избранные счета списания':'Избранные счета'" @pick="pickAccount(p,$event)"/>
+              <AccountShortcuts v-if="mode==='transfer'" :account="d.dest" :other="p.account" label="Избранные счета зачисления" @pick="d.dest=$event"/>
+            </template>
           </div>
           <LineTags :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof LineTags>}" v-model:note="p.note"
             v-model:manual="p.tags" caption="Теги операции"/>

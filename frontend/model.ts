@@ -117,7 +117,7 @@ if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.s
 export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
 const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
-  pickerFolded:[] as string[],favoriteAccounts:[] as string[],
+  pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,fineTime:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
   balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}

@@ -1406,8 +1406,11 @@ async function test(browser){
   await api(bob,'myTimezone',{...member,previous:null,timezone:'Europe/Helsinki'})
   for(const favoriteAccounts of ['cash',['cash','cash'],['food'],['secret'],[':debt'],[42]])
     await api(bob,'preferences',{...member,values:{favoriteAccounts}},422)
-  await api(bob,'preferences',{...member,values:{favoriteAccounts:['card','cash'],defaultAccount:'cash',tags:false,masked:true,headerColor:'teal'}})
-  assert.deepEqual((await catalog(bob,family)).viewer.preferences.favoriteAccounts,['card','cash'])
+  await api(bob,'preferences',{...member,values:{showAccountShortcuts:'false'}},422)
+  await api(bob,'preferences',{...member,values:{favoriteAccounts:['card','cash'],showAccountShortcuts:false,defaultAccount:'cash',tags:false,masked:true,headerColor:'teal'}})
+  const memberPrefs=(await catalog(bob,family)).viewer.preferences
+  assert.deepEqual(memberPrefs.favoriteAccounts,['card','cash'])
+  assert.equal(memberPrefs.showAccountShortcuts,false)
   assert.equal(await color(bob,family),'teal')
   assert.equal(await color(owner,family),'indigo')
   await api(bob,'preferences',{...member,values:{headerColor:''}})

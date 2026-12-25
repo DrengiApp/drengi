@@ -406,7 +406,7 @@ final readonly class Budgets
                     && ($field!=='favoriteAccounts' || !$value || count($value)===(int)$this->db->fetchOne(
                         "SELECT count(*) FROM objects WHERE kind IN ('account','folder') AND id IN (SELECT jsonb_array_elements_text(?::jsonb))",
                         [json_encode($value,JSON_THROW_ON_ERROR)])),
-                'masked','month','monthFolded','tags','debts','archive','zeros','balanceFilters','dailyFilter',
+                'masked','month','monthFolded','tags','showAccountShortcuts','debts','archive','zeros','balanceFilters','dailyFilter',
                 'dailyFollowForm','journalFilters','reportFilters','journalTotals','reportByAccount','totalOpen',
                 'balanceConvert','reportCurrent','statementCurrent','receiptAuto','fineTime' => is_bool($value),
                 default => false,
