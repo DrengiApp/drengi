@@ -3,6 +3,29 @@ export const localDate=(d:Date,timeZone:string)=>new Intl.DateTimeFormat('sv-SE'
 const utc=(wall:string)=>Date.parse(wall.replace(' ','T')+'Z')
 const pad=(s:string)=>s.padStart(2,'0')
 
+export function offsetText(seconds:number){
+  const n=Math.abs(seconds)
+  return (seconds<0?'-':'+')+[Math.floor(n/3600),Math.floor(n%3600/60),...(n%60?[n%60]:[])].map(v=>pad(String(v))).join(':')
+}
+
+export type TimeRange={basis:'wall'|'instant';start:string;end:string;zone:string;startChoice?:number;endChoice?:number}
+export const seconds=(text:string)=>text.length===16?text+':00':text
+export function precisePeriod(range:TimeRange){
+  function edge(key:'start'|'end'){
+    const text=seconds(range[key])
+    if(!text)throw Error('Укажи обе границы периода.')
+    if(range.basis==='wall')return text
+    const options=instants(text,range.zone)
+    if(!options.length)throw Error('При переводе часов такого времени нет. Выбери другое время.')
+    const ms=options.length===1?options[0]:options.find(t=>t===range[key==='start'?'startChoice':'endChoice'])
+    if(ms===undefined)throw Error('Это время было дважды. Выбери смещение.')
+    return new Date(ms).toISOString().slice(0,19)+'Z'
+  }
+  const fromAt=edge('start'),beforeAt=edge('end')
+  if(fromAt>=beforeAt)throw Error('Конец периода должен быть позже начала.')
+  return {timeBasis:range.basis,fromAt,beforeAt}
+}
+
 export function zoneHint(now:Date,zone:string){
   const wall=localDate(now,zone)
   const minutes=Math.round((utc(wall)-now.getTime())/60000)
@@ -16,7 +39,7 @@ export function instants(when:string,zone:string){
   if(!Number.isFinite(wall))return []
   const local=(ms:number)=>localDate(new Date(ms),zone)
   const offsets=new Set([wall-86400000,wall+86400000].map(t=>utc(local(t))-t))
-  return [...offsets].map(delta=>wall-delta).filter(t=>local(t)===when)
+  return [...offsets].map(delta=>wall-delta).filter(t=>local(t)===when.replace('T',' '))
 }
 
 export function parseDateTime(text:string,zone:string){

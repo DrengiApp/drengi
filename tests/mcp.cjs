@@ -83,6 +83,16 @@ module.exports=async function testMcp(base,member,token,browser){
   assert.equal(item.lines[0].account,'Наличные')
   assert.equal(item.lines[0].amount,'-12.50')
   assert.equal(item.lines[0].categoryId,'food')
+  assert.ok(!('wall' in item.lines[0]))
+  const timed=await call('get_transaction',{id:item.id,timeDetails:true})
+  const row=timed.lines[0]
+  const precise=await call('search_transactions',{timeBasis:'wall',fromAt:row.wall,beforeAt:row.wall.slice(0,10)+'T23:59:59',
+    recordedZone:row.recordedZone||'unnamed',recordedOffset:row.recordedOffset,timezone:'Asia/Tbilisi',timeDetails:true})
+  const found=precise.items.find(tx=>tx.id===item.id).lines[0]
+  assert.equal(found.occurredAt,row.occurredAt)
+  assert.equal(found.wall,row.wall)
+  assert.match(found.localTime,/\+04:00$/)
+  assert.ok(precise.timeCounts.recordedOffset.some(c=>c.value===row.recordedOffset))
   const statement=await call('statement',filter)
   assert.equal(statement.totals[0].closing,'37.50')
   assert.equal(statement.items[0].running,'37.50')

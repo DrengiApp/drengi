@@ -428,6 +428,9 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .period button[aria-pressed=true],.segment button[aria-pressed=true] {background:var(--soft);color:var(--mint-text)}
 .dates {gap:7px;color:var(--muted)}
 .dates input {min-height:37px;font-size:.9rem;padding:6px 9px;max-width:153px;color:var(--ink)}
+.time-range {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));align-items:start;gap:10px;width:100%}
+.time-range :is(input,select) {min-width:0;max-width:100%}
+.recorded-time,.original-time {overflow-wrap:anywhere;white-space:normal}
 .filter-tools {flex:none;margin-left:auto;max-width:100%;flex-wrap:wrap}
 .bulk-trigger {width:auto;gap:6px;padding-inline:8px;font-size:.9rem}
 .bulk-scope,.bulk-row {display:grid;gap:5px;overflow-wrap:anywhere}

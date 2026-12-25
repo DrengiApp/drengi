@@ -26,7 +26,8 @@ final class McpBudget
         $result = match ($tool) {
             'find_catalog'=>$this->find($args),
             'breakdown'=>$this->breakdown($args,$profile),
-            'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],[]))+['timezone'=>$this->zone],
+            'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],
+                !empty($args['timeDetails'])?['timeDetails'=>'true']:[]))+['timezone'=>$this->zone],
             'search_transactions','statement'=>$this->page($tool,$args),
             'balances','summary'=>$this->totals($tool,$args),
             'request_status'=>self::receipt($this->api->read('request',$args['requestId'],[])),
@@ -182,6 +183,7 @@ final class McpBudget
         $statement = $tool==='statement';
         $id = $statement ? $q['account'] : null;
         if ($statement) unset($q['account']);
+        if (isset($q['timeDetails'])) $q['timeDetails']=$q['timeDetails']?'true':'false';
         $q['limit'] = (string)($q['limit']??20);
         $data = $this->api->read($statement?'statement':'transactions',$id,$q);
         if ($statement) {

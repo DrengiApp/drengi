@@ -6,7 +6,7 @@ import Period from './Period.vue'
 import Icon from './Icon.vue'
 import Picker from './Picker.vue'
 const model=defineModel<Filters>({required:true})
-const p=defineProps<{report?:boolean;daily?:boolean}>()
+const p=defineProps<{report?:boolean;daily?:boolean;precise?:boolean}>()
 const open=toRef(prefs,p.daily?'dailyFilter':p.report?'reportFilters':'journalFilters')
 const active=computed(()=>hasFilters(model.value))
 const types=Object.entries(kinds).map(([id,name])=>({id,name}))
@@ -35,7 +35,7 @@ const authors=computed(()=>list('author').filter(o=>!items.value[o.id].assigned_
       </button>
     </div>
   </div>
-  <Period v-if="!daily" v-model="model"/>
+  <Period v-if="!daily" v-model="model" :precise="precise"/>
   <div v-if="open" class="filters">
     <div class="flex wrap mainFilters">
       <div class="searchbox"><Icon name="search" :size="17"/>
@@ -54,6 +54,7 @@ const authors=computed(()=>list('author').filter(o=>!items.value[o.id].assigned_
         <input inputmode="decimal" v-model="model.max" placeholder="Сумма до" aria-label="Сумма до">
       </template>
     </div>
+    <slot name="time"/>
     <div v-if="!daily" class="flex wrap filter-rates">
       <span class="micro muted">Итоги</span>
       <slot/>

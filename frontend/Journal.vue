@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from 'vue'
-import {today,day,entryKind,formatDay,kinds,pages,period,mainAsset,prefs,unitOptions,zone,type Filters as Query,type Go} from './model'
+import {today,day,entryKind,formatDay,kinds,pages,period,mainAsset,prefs,unitOptions,zone,zoneName,type Filters as Query,type Go} from './model'
 import Picker from './Picker.vue'
 import RateMode from './RateMode.vue'
 import {useData} from './useData'
@@ -31,6 +31,22 @@ const titles={
 const title=computed(()=>titles[follow.value||'all'])
 const current=computed({get:()=>filter.value.mode==='current',set:(v:boolean)=>filter.value.mode=v?'current':'historical'})
 const clean=useFilters(filter)
+const precise=computed(()=>!p.daily&&prefs.fineTime)
+const timeFields=['recordedZone','recordedOffset'] as const
+type TimeField=typeof timeFields[number]
+function caption(field:TimeField,value:string){
+  return field==='recordedOffset'?'UTC'+value:value==='unnamed'?'Без названия пояса':zoneName(value)
+}
+function selectTime(field:TimeField,values:string[]){
+  if(values.length)filter.value[field]=values.join(',')
+  else delete filter.value[field]
+}
+watch(precise,on=>{
+  if(!on){
+    delete filter.value.interval
+    for(const field of timeFields)delete filter.value[field]
+  }
+})
 function reset(){
   const {from,to,target,mode}=filter.value
   filter.value={from,to,target,mode}
@@ -38,7 +54,17 @@ function reset(){
 watch(()=>p.reset,reset)
 watch([day,filter,kind,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('journal',()=>clean.value.value?{
-  ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),offset:offset.value}:null,90)
+  ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),
+  timeDetails:precise.value,offset:offset.value}:null,90)
+const timeFilters=computed(()=>timeFields.map(field=>{
+  const selected=filter.value[field]?.split(',')||[]
+  const label=field==='recordedOffset'?'Смещение от UTC':'Пояс записи'
+  const counts=new Map(data.value?.timeCounts?.[field].map(r=>[r.value,r.count]))
+  const options=[...new Set([...counts.keys(),...selected])].map(id=>({
+    id,name:caption(field,id),hint:(field==='recordedZone'&&id!=='unnamed'?id+' · ':'')+'Операций — '+(counts.get(id)||0).toLocaleString('ru')
+  }))
+  return {field,label,selected,options}
+}))
 const previous=computed(()=>p.daily && !filtered.value && day.value===today.value && data.value?.total===0 ? data.value.earlier : null)
 const recent=useData('journal',()=>previous.value?{from:previous.value,to:previous.value}:null)
 const totals=computed(()=>{
@@ -67,7 +93,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
 </script>
 <template>
   <section class="panel journal" ref="top" :aria-busy="loading">
-    <Filters v-model="filter" :daily="daily">
+    <Filters v-model="filter" :daily="daily" :precise="precise">
       <template #title>
         <h2 :aria-label="title.full"><span class="full-title">{{title.full}}</span><span class="short-title">{{title.short}}</span></h2>
         <span v-if="daily" class="muted micro">{{formatDay(day)}}</span>
@@ -77,12 +103,25 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         <template v-if="!daily">
           <button class="link muted journal-sort" @click="filter.asc=!filter.asc"><Icon name="history" :size="16"/>{{filter.asc?'Сначала старые':'Сначала новые'}}</button>
           <TableExport view="journal" :query="clean.value" :data="data" :loading="loading" :error="clean.error||error"/>
-          <BulkActions :filter="clean.value" :disabled="loading||!data?.total" @done="offset=0"/>
+          <BulkActions :filter="clean.value" :disabled="loading||!data?.total" :precise="precise" @done="offset=0"/>
         </template>
+      </template>
+      <template v-if="precise" #time>
+        <div class="cut-fields">
+          <Picker v-for="f in timeFilters" :key="f.field" :selection="f.selected" :options="f.options"
+            :label="f.label" :placeholder="f.label" small glyph="time" @update:selection="selectTime(f.field,$event||[])"/>
+        </div>
       </template>
       <Picker :model-value="filter.target||''" @pick="filter.target=$event" :options="unitOptions" small empty="Без пересчёта" label="Валюта итога журнала"/>
       <RateMode v-if="filter.target" v-model="current"/>
     </Filters>
+    <template v-if="precise">
+      <template v-for="f of timeFilters" :key="f.field">
+        <button class="chip" v-for="id of f.selected" :key="id" @click="selectTime(f.field,f.selected.filter(s=>s!==id))">
+          {{caption(f.field,id)}}<Icon name="close" :size="13"/>
+        </button>
+      </template>
+    </template>
     <button v-if="filter.exactRef" @click="filter.exactRef=false" class="chip">Только сама статья<Icon name="close" :size="13"/></button>
     <button v-if="filter.exceptions" @click="delete filter.exceptions" class="chip">{{exceptionLabels[filter.exceptions]}}<Icon name="close" :size="13"/></button>
     <button v-if="filtered" @click="reset" class="chip">Сбросить фильтры<Icon name="close" :size="13"/></button>

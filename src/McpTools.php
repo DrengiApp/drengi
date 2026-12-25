@@ -17,6 +17,14 @@ final class McpTools
     private const MONEY = ['assetId'=>self::ID,'assetCode'=>self::TEXT,'amount'=>self::TEXT];
     private const ZONE = ['timezone'=>['type'=>'string','description'=>'IANA zone. Defaults to member zone or UTC.']];
     private const PERIOD = ['from'=>self::DATE,'to'=>self::DATE]+self::ZONE;
+    private const EXACT = [
+        'timeBasis'=>['type'=>'string','enum'=>['instant','wall'],'description'=>'Use fromAt and beforeAt instead of from/to. Wall = recorded clock.'],
+        'fromAt'=>['type'=>'string','description'=>'Inclusive YYYY-MM-DDTHH:mm:ss. Append Z or offset only for instant.'],
+        'beforeAt'=>['type'=>'string','description'=>'Exclusive, same format as fromAt.'],
+        'recordedZone'=>['type'=>'string','description'=>'Comma-separated IANA names or unnamed for records without a named zone.'],
+        'recordedOffset'=>['type'=>'string','description'=>'Comma-separated UTC offsets at transaction time, e.g. +01:00,+02:00.'],
+    ];
+    private const DETAILS = ['timeDetails'=>['type'=>'boolean','description'=>'Include wall, recordedZone, recordedOffset and calculatedOffset.']];
     private const FILTERS = ['account'=>self::ID,'asset'=>self::ID,'author'=>self::ID,'tag'=>self::ID];
     private const KIND = ['type'=>'string','enum'=>['expense','income','transfer','exchange','opening']];
 
@@ -98,17 +106,19 @@ final class McpTools
         $page = self::PAGE+['cursor'=>$text];
         $next = ['nextCursor'=>['type'=>['string','null']],'revision'=>$text];
         $line = self::object(['id'=>$text,'type'=>self::KIND,'accountId'=>$id,'account'=>$text,
-            'occurredAt'=>['type'=>['string','null']],'localTime'=>['type'=>['string','null']],'note'=>$text]+self::MONEY,
+            'occurredAt'=>['type'=>['string','null']],'localTime'=>['type'=>['string','null']],'note'=>$text,
+            'wall'=>$text,'recordedZone'=>['type'=>['string','null']],'recordedOffset'=>['type'=>['string','null']],
+            'calculatedOffset'=>['type'=>'boolean']]+self::MONEY,
             ['id','type','accountId','assetId','amount','occurredAt','localTime'],true);
         $transaction = ['id'=>$id,'type'=>self::KIND,'version'=>$text,'lines'=>['type'=>'array','items'=>$line]];
         yield self::tool('search_transactions','Поиск операций',
             'Newest first. Returns complete transactions, including unmatched lines. Opening balances ignore dates. '
             .'Repeat the filters and limit with nextCursor. On snapshot_changed restart at the first page.',
-            self::PERIOD+self::FILTERS+['type'=>self::KIND,'category'=>$id,'source'=>$id,'text'=>$text]+$page,[],
-            $range+self::items($transaction)+$next);
+            self::PERIOD+self::EXACT+self::DETAILS+self::FILTERS+['type'=>self::KIND,'category'=>$id,'source'=>$id,'text'=>$text]+$page,[],
+            self::ZONE+self::items($transaction)+$next);
         yield self::tool('get_transaction','Одна операция',
             'Read one transaction by ID. Use its current version and line IDs before editing or voiding.',
-            ['id'=>$id],['id'],$transaction+self::ZONE);
+            ['id'=>$id]+self::DETAILS,['id'],$transaction+self::ZONE);
         yield self::tool('statement','Выписка по счёту',
             'Account movements, running balances and full-period totals per asset. Repeat filters and limit with nextCursor.',
             ['account'=>$id,'asset'=>$id]+self::PERIOD+$page,['account','from','to'],

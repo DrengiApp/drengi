@@ -164,6 +164,7 @@ async function save(){
     <ApiKeys v-else-if="screen==='keys'"/>
     <template v-else-if="screen==='preferences'">
       <MemberZone v-model:busy="busy"/>
+      <label class="inline"><input type="checkbox" v-model="prefs.fineTime">Тонкая работа со временем</label>
       <div class="field">
         <span>Счёт по умолчанию</span>
         <Picker v-model="prefs.defaultAccount" :options="accounts.filter(a=>!a.hidden)" label="Счёт по умолчанию" empty="Автоматически"/>

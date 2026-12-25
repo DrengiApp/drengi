@@ -105,6 +105,23 @@ module.exports=async function testApi(base,member,token,browser,owner){
   const day=await get(links.transactions+'?from=2024-02-02&to=2024-02-02&timezone=Europe%2FBerlin')
   assert.equal(day.items[0].lines[0].amount,'-0.02')
   assert.equal(day.items[0].version,String(edited.version))
+  assert.ok(!('timeCounts' in day)&&!('wall' in day.items[0].lines[0]))
+  const detail=(await get(day.items[0].links.self+'?timeDetails=true')).lines[0]
+  assert.equal(detail.wall,'2024-02-01T23:40:00')
+  assert.equal(detail.calculatedOffset,false)
+  const exact={timeBasis:'wall',fromAt:detail.wall,beforeAt:'2024-02-01T23:40:01',
+    timezone:'Europe/Berlin',recordedZone:detail.recordedZone,recordedOffset:detail.recordedOffset,timeDetails:true}
+  const at=(params={},status)=>get(links.transactions+'?'+new URLSearchParams({...exact,...params}),status)
+  const hit=await at()
+  assert.deepEqual(hit.items[0].lines[0],{...detail,matched:true})
+  assert.deepEqual(hit.timeCounts.recordedZone,[{value:detail.recordedZone,count:1}])
+  assert.ok(!('from' in hit))
+  assert.equal((await at({timeBasis:'instant',fromAt:detail.occurredAt,beforeAt:'2024-02-02T12:00:00+02:00'})).items.length,1)
+  assert.equal((await at({fromAt:'2024-02-01T12:00:00',beforeAt:detail.wall})).items.length,0)
+  for(const bad of [{from:'2024-02-01'},{timeBasis:'instant'},{beforeAt:detail.wall},{fromAt:detail.occurredAt},
+    {fromAt:'2024-02-30T00:00:00'},{recordedOffset:'+14:01'},{recordedZone:'Bad/Zone'},{type:'opening'},{timeDetails:'yes'}]){
+    await at(bad,422)
+  }
   await browser('void',{request:randomUUID(),...edited,reason:'Проверка синхронизации'})
   const feed=await get(links.updates+'&limit=2')
   assert.deepEqual(feed.items.map(i=>i.action),['create','edit'])
@@ -134,6 +151,9 @@ module.exports=async function testApi(base,member,token,browser,owner){
   assert.equal(sameTime.items[0].id,income.op)
   assert.equal(sameTime.items[0].lines[0].amount,'90071992.54740993')
   assert.equal((await get(sameTime.links.next)).items[0].id,charged.op)
+  const narrow=await get(links.transactions+'?timeBasis=wall&fromAt=2024-05-01T12:00:00&beforeAt=2024-05-01T12:00:01&timeDetails=true&limit=1')
+  assert.equal(narrow.timeCounts.recordedOffset[0].count,2)
+  assert.equal((await get(narrow.links.next)).items[0].id,charged.op)
   assert.equal((await get(links.summary+range+'&asset=btc')).items[0].income,'90071992.54740993')
   await browser('void',{request:randomUUID(),...income,reason:'Проверка точности'})
   await browser('void',{request:randomUUID(),...charged,reason:'Проверка комиссии'})

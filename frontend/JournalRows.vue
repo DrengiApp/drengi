@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,useId} from 'vue'
-import {formatDay,label,pairedLines,same,singular, type Line} from './model'
+import {formatDay,label,pairedLines,prefs,recordedTime,same,singular, type Line} from './model'
 import {sums} from './money'
 import Icon from './Icon.vue'
 import AccountName from './AccountName.vue'
@@ -43,6 +43,7 @@ const display=computed(()=>p.rows.map((rows,i)=>{
             <AccountName v-for="(id,i) in o.accounts" :key="id" :account="id" :arrow="o.paired&&i>0?'→':undefined" :class="{subtle:!o.paired}"/>
           </button>
           <LineNotes :rows="o.notes" separator=", " :fallback="o.group"/>
+          <small v-if="prefs.fineTime && dated" class="recorded-time">{{recordedTime(o.notes[0])}}</small>
         </span>
         <span class="entry-value">
           <template v-if="o.paired">
@@ -60,7 +61,7 @@ const display=computed(()=>p.rows.map((rows,i)=>{
             <small v-if="o.partial">по фильтру</small>
           </template>
         </span>
-        <time>{{o.when.slice(11,16)}}</time>
+        <time>{{o.when.slice(11,prefs.fineTime?19:16)}}</time>
       </div>
     </template>
   </div>

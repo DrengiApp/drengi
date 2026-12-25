@@ -1,17 +1,20 @@
 import {computed,watch,type Ref} from 'vue'
 import {afterCut,cutLabel,exceptionTags,iso,items,kinds,label,path,state,today,units,zone,type Asset,type Filters,type Kind} from './model'
 import {amount} from './money'
+import {precisePeriod} from './dateTime'
 
 export function hasFilters(f:Filters){
-  return !!(f.text?.trim()||f.kind||f.asset||f.account||f.ref||f.tag||f.author||f.exceptions)
+  return !!(f.text?.trim()||f.kind||f.asset||f.account||f.ref||f.tag||f.author||f.exceptions||f.interval||f.recordedZone||f.recordedOffset)
 }
 
 export const exceptionLabels={exclude:'Без исключительных операций',only:'Только исключительные операции'}
 export const currency=(a:Asset)=>[a.name,a.code===a.name?'':a.code,a.hidden?'архив':''].filter(Boolean).join(' · ')
 export function filterScope(f:Filters) {
-  const period=f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
+  const period=f.timeBasis?(f.timeBasis==='wall'?'По часам записи':'По моменту')+' · с '+f.fromAt+' до '+f.beforeAt+' (не включая)':
+    f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
   return [period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
     path(f.account),path(f.ref)+(f.exactRef?' (без вложенных)':''),f.tag&&'#'+path(f.tag),label(f.author),
+    f.recordedZone?.replace('unnamed','Без названия пояса'),f.recordedOffset?.split(',').map(o=>'UTC'+o).join(', '),
     f.exceptions&&exceptionLabels[f.exceptions],f.text?.trim()&&'«'+f.text.trim()+'»',f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
 }
 
@@ -39,6 +42,15 @@ export function useFilters(filters:Ref<Filters>){
   },{immediate:true,flush:'sync'})
   return computed(()=>{
     const f={...filters.value}
+    if(f.interval){
+      try{
+        Object.assign(f,precisePeriod(f.interval))
+        f.from=f.interval.start.slice(0,10)
+        f.to=f.interval.end.slice(0,10)
+        if(f.to>'2100-12-31')f.to='2100-12-31'
+        delete f.interval
+      }catch(e){return {error:(e as Error).message}}
+    }
     if(!f.from || !f.to || f.to<f.from)return {error:'Уточни начало и конец периода.'}
     if(f.asset && (f.min||f.max)) {
       try {

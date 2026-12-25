@@ -133,7 +133,8 @@ final class ApiV1
             'balances'=>['date','through','account','timezone','target'],
             'rates'=>['date','timezone'],
             'summary'=>['from','to','account','asset','tag','author','timezone'],
-            'transactions'=>['from','to','account','asset','type','category','source','tag','author','text','timezone','cursor','limit'],
+            'transactions'=>['from','to','account','asset','type','category','source','tag','author','text','timezone','cursor','limit','timeDetails',...TimeFilter::FIELDS],
+            'transaction'=>['timeDetails'],
             'statement'=>['from','to','asset','timezone','cursor','limit'],
             'changes'=>['after','limit'],
             default=>[],
@@ -141,11 +142,12 @@ final class ApiV1
         foreach ($q as $key=>$value) {
             Problem::check(in_array($key,$params,true),'Неизвестный параметр запроса.');
             Problem::check(is_string($value) && $value!=='' && !str_contains($value,"\0")
-                && mb_check_encoding($value,'UTF-8') && mb_strlen($value)<=160,'Проверь параметр '.$key.'.');
+                && mb_check_encoding($value,'UTF-8') && mb_strlen($value)<=(in_array($key,['recordedZone','recordedOffset'],true)?4096:160),'Проверь параметр '.$key.'.');
             if (in_array($key,['account','asset','category','source','tag','author','target'],true)) {
                 Problem::check(preg_match('/^[a-zA-Z0-9_-]+$/D',$value)===1,'Проверь идентификатор '.$key.'.');
             }
         }
+        if (isset($q['timeDetails'])) Problem::check(in_array($q['timeDetails'],['true','false'],true),'Проверь timeDetails.');
         $this->zone = $q['timezone']??$this->zone;
         $this->reports = new Reports($this->db,$this->zone);
         if (in_array($resource,self::ACCESS['budget:read'],true)) return $this->discovery($resource);
@@ -160,7 +162,7 @@ final class ApiV1
             'rates'=>$this->rates($q),
             'summary'=>$this->summary($q),
             'transactions','statement'=>$this->page($resource,$id,$q),
-            'transaction'=>$this->transaction($this->reports->operation($id,false)),
+            'transaction'=>$this->transaction($this->reports->operation($id,false),($q['timeDetails']??'')==='true'),
             'request'=>$this->receipt($id),
             'changes'=>$this->changes($q),
         };
@@ -452,7 +454,7 @@ final class ApiV1
         ]+$this->money($row['asset'],$row['minor']);
     }
 
-    private function transaction(array $op): array
+    private function transaction(array $op,bool $details=false): array
     {
         $type = $op['lines'][0]['kind'];
         foreach ($op['lines'] as $row) {
@@ -463,6 +465,7 @@ final class ApiV1
             $role = !in_array($type,['transfer','exchange'],true) ? 'item' :
                 ($row['kind']==='expense'?'fee':($row['minor']<0?'from':'to'));
             $line = $this->line($row)+['role'=>$role];
+            if ($details && $type!=='opening') $line+=TimeFilter::details($row);
             if (isset($row['matched'])) $line['matched'] = $row['matched'];
             $lines[] = $line;
         }
@@ -484,8 +487,15 @@ final class ApiV1
         $statement = $resource==='statement';
         $limit = (int)($q['limit']??50);
         $q['timezone'] = $this->zone;
-        $q['to'] ??= $statement ? $this->today() : '2100-12-31';
-        $q['from'] ??= $statement ? substr($q['to'],0,7).'-01' : '1900-01-01';
+        $exact=isset($q['timeBasis']) || isset($q['fromAt']) || isset($q['beforeAt']);
+        if ($exact) {
+            Problem::check(!isset($q['from']) && !isset($q['to']),'Выбери либо даты, либо точный интервал.');
+            $period=array_intersect_key($q,array_flip(['timeBasis','fromAt','beforeAt']));
+        } else {
+            $q['to'] ??= $statement ? $this->today() : '2100-12-31';
+            $q['from'] ??= $statement ? substr($q['to'],0,7).'-01' : '1900-01-01';
+            $period=['from'=>$q['from'],'to'=>$q['to']];
+        }
         $cursor = $q['cursor']??null;
         unset($q['cursor']);
         ksort($q);
@@ -502,7 +512,7 @@ final class ApiV1
             $position = explode('.',$parts[2]);
             Problem::check($statement || (string)(int)$position[1]===$position[1],'Недействительный курсор.');
         }
-        $data = ['revision'=>$revision,'timezone'=>$this->zone,'from'=>$q['from'],'to'=>$q['to']];
+        $data = ['revision'=>$revision,'timezone'=>$this->zone]+$period;
         $next = null;
         if ($statement) {
             $offset = (int)($position[0]??0);
@@ -517,12 +527,17 @@ final class ApiV1
             Problem::check(!isset($q['category'],$q['source']),'Выбери категорию или источник.');
             if (isset($q['type'])) Problem::check(in_array($q['type'],['expense','income','exchange','transfer','opening'],true),
                 'Неизвестный тип операции.');
-            $rows = $this->reports->transactions($q+['ref'=>$q['category']??$q['source']??''],$limit+1,$position);
+            $opening=($q['type']??'')==='opening';
+            Problem::check(!$opening || !array_intersect(array_keys($q),TimeFilter::FIELDS),'У начальных остатков нет времени операции.');
+            $selection=$q+['ref'=>$q['category']??$q['source']??''];
+            $details=($q['timeDetails']??'')==='true';
+            $rows = $this->reports->transactions($selection,$limit+1,$position);
+            if ($details && !$opening && $cursor===null) $data['timeCounts']=$this->reports->timeCounts($selection);
             if (count($rows)>$limit) {
                 array_pop($rows);
                 $next = $rows[$limit-1]['position'];
             }
-            $data['items'] = array_map($this->transaction(...),$rows);
+            $data['items'] = array_map(fn($row)=>$this->transaction($row,$details),$rows);
         }
         $data['links']['next'] = $next===null ? null :
             $this->url($resource,$id,$q+['cursor'=>$revision.'.'.$filter.'.'.$next]);

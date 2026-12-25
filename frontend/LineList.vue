@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed} from 'vue'
-import {hidden,icon,items,label,operationTime,originalTime,pairedLines,path,singular,units,type Line} from './model'
+import {hidden,icon,items,label,operationTime,originalTime,pairedLines,path,prefs,singular,units,type Line} from './model'
 import {exchangeRate,sums} from './money'
 import AccountName from './AccountName.vue'
 import Icon from './Icon.vue'
@@ -15,7 +15,7 @@ function display(r:Line,to?:Line,fee?:Line){
   const feeCategory=fee&&path(fee.ref)
   const rate=to&&to.asset!==r.asset&&p.detail&&!hidden.value&&units.value[r.asset]&&units.value[to.asset]
     ?exchangeRate(-BigInt(r.minor),units.value[r.asset],BigInt(to.minor),units.value[to.asset]):''
-  return {...r,to,fee,parts,authors,rate,sourceTime:p.detail&&r.kind!=='opening'?originalTime(r):'',
+  return {...r,to,fee,parts,authors,rate,sourceTime:(p.detail||p.historical&&prefs.fineTime)&&r.kind!=='opening'?originalTime(r):'',
     feeAuthor:feeAuthor&&!authors.includes(feeAuthor)?label(feeAuthor):'',
     feeCategory:feeCategory==='Комиссия'?'':feeCategory}
 }

@@ -1065,6 +1065,12 @@
           {"$ref":"#/components/parameters/tag"},
           {"$ref":"#/components/parameters/author"},
           {"$ref":"#/components/parameters/text"},
+          {"name":"timeBasis","in":"query","description":"Точный интервал вместо from и to. wall — по часам записи, instant — по моменту.","schema":{"type":"string","enum":["wall","instant"]}},
+          {"name":"fromAt","in":"query","description":"Включительно. ГГГГ-ММ-ДДTчч:мм:сс, для instant добавь Z или смещение.","schema":{"type":"string"}},
+          {"name":"beforeAt","in":"query","description":"Исключительно. Тот же формат, что у fromAt.","schema":{"type":"string"}},
+          {"name":"recordedZone","in":"query","description":"Имена IANA через запятую. unnamed для записей без имени пояса.","schema":{"type":"string"}},
+          {"name":"recordedOffset","in":"query","description":"Смещения от UTC на момент операции через запятую, например +01:00,+02:00.","schema":{"type":"string"}},
+          {"$ref":"#/components/parameters/timeDetails"},
           {"$ref":"#/components/parameters/timezone"},
           {"$ref":"#/components/parameters/limit"},
           {"$ref":"#/components/parameters/cursor"}
@@ -1116,7 +1122,7 @@
         "operationId": "getTransaction",
         "summary": "Операция с позициями и версией",
         "description": "Требуется право transactions:read.",
-        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"}],
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/id"},{"$ref":"#/components/parameters/timeDetails"}],
         "responses": {
           "200": {
             "description": "Успешный ответ",
@@ -1290,6 +1296,12 @@
         "in": "query",
         "description": "Последний календарный день включительно",
         "schema": {"type":"string","format":"date"}
+      },
+      "timeDetails": {
+        "name": "timeDetails",
+        "in": "query",
+        "description": "Добавить исходные часы и смещение к позициям с датой. На первой странице журнала также вернуть число операций по поясам и смещениям.",
+        "schema": {"type":"boolean","default":false}
       },
       "timezone": {
         "name": "timezone",
@@ -1876,6 +1888,10 @@
         "properties": {
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
           "occurredAt": {"type":["string","null"],"format":"date-time","description":"Для начального остатка всегда null."},
+          "wall": {"type":"string","description":"Показания часов записи до пересчёта."},
+          "recordedZone": {"type":["string","null"],"description":"Имя пояса IANA, если известно."},
+          "recordedOffset": {"type":["string","null"],"description":"Разность часов записи и UTC на дату операции."},
+          "calculatedOffset": {"type":"boolean","description":"true для архивного значения без сведений о поясе."},
           "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "categoryId": {"type":["string","null"]},
           "sourceId": {"type":["string","null"]},
@@ -1910,12 +1926,20 @@
           }
         }
       },
+      "TimeCounts": {
+        "type":"array","items":{"type":"object","required":["value","count"],"properties":{"value":{"type":"string"},"count":{"type":"integer"}}}
+      },
       "Transactions": {
         "type": "object",
-        "required": ["from","to","timezone","revision","items","links"],
+        "required": ["timezone","revision","items","links"],
+        "oneOf": [{"required":["from","to"]},{"required":["timeBasis","fromAt","beforeAt"]}],
         "properties": {
           "from": {"type":"string","format":"date"},
           "to": {"type":"string","format":"date"},
+          "timeBasis": {"type":"string","enum":["instant","wall"]},
+          "fromAt": {"type":"string"},
+          "beforeAt": {"type":"string"},
+          "timeCounts": {"type":"object","properties":{"recordedZone":{"$ref":"#/components/schemas/TimeCounts"},"recordedOffset":{"$ref":"#/components/schemas/TimeCounts"}}},
           "timezone": {"type":"string"},
           "revision": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "items": {"type":"array","items":{"$ref":"#/components/schemas/Transaction"}},

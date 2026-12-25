@@ -182,7 +182,7 @@ final readonly class Reports
 
     private function filter(array $q, bool $openingsOnly=false): array
     {
-        [$start,$stop] = Clock::range($q['from']??'', $q['to']??'', $this->zone);
+        [$basis,$start,$stop] = TimeFilter::period($q,$this->zone);
         if (isset($q['after'])) {
             $cut=Clock::cutoff($q['after']);
             $next=$cut->modify('+1 second');
@@ -193,8 +193,9 @@ final readonly class Reports
                 'Проверь начало периода после сверки.');
             $start=$next->format('c');
         }
-        $parts = $openingsOnly ? ["kind='opening'"] : ["kind<>'opening'",'moment >= :first','moment < :stop'];
+        $parts = $openingsOnly ? ["kind='opening'"] : ["kind<>'opening'","$basis >= :first","$basis < :stop"];
         $p = $openingsOnly ? [] : ['first'=>$start,'stop'=>$stop];
+        TimeFilter::conditions($q,$parts,$p);
         foreach (['kind','asset'] as $key) {
             if (($q[$key]??'') !== '') {
                 $parts[] = "$key=:$key";
@@ -243,7 +244,42 @@ final readonly class Reports
                 $p[$key] = $q[$key];
             }
         }
+        // Type belongs to the whole transaction. A fee can match a category without making the transfer an expense.
+        if (isset($q['category'])) $parts[]="kind='expense'";
+        if (isset($q['source'])) $parts[]="kind='income'";
+        if (isset($q['type']) && !$openingsOnly) {
+            if (in_array($q['type'],['transfer','exchange'],true)) {
+                $parts[]='EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind=:type)';
+            } else {
+                $parts[]='kind=:type';
+                if ($q['type']==='expense') {
+                    $parts[]="NOT EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind IN ('transfer','exchange'))";
+                }
+            }
+            $p['type']=$q['type'];
+        }
         return [implode(' AND ', $parts),$p];
+    }
+
+    public function timeCounts(array $q): array
+    {
+        $counts=['recordedZone'=>[],'recordedOffset'=>[]];
+        foreach (['recordedZone'=>TimeFilter::NAME,'recordedOffset'=>TimeFilter::OFFSET] as $field=>$expr) {
+            $other=$q;
+            unset($other[$field]);
+            [$where,$params]=$this->filter($other);
+            $rows=$this->db->fetchAllAssociative("SELECT $expr AS value,count(DISTINCT op) AS n
+                FROM entries WHERE $where GROUP BY 1 ORDER BY 1",$params);
+            foreach ($rows as $row) {
+                $value=$row['value'];
+                if ($field==='recordedOffset') {
+                    if (abs($value)>50400) continue;
+                    $value=TimeFilter::offset((int)$value);
+                }
+                $counts[$field][]=['value'=>$value,'count'=>(int)$row['n']];
+            }
+        }
+        return $counts;
     }
 
     private static function page(array $q, int $size=self::PAGE): array
@@ -342,6 +378,7 @@ final readonly class Reports
             $totals=$this->db->fetchAllAssociative("$sums FROM entries WHERE $where GROUP BY kind,asset",$p);
         }
         $data = ['ops'=>array_values($ops), 'total'=>$total,'totals'=>$totals];
+        if (!empty($q['timeDetails'])) $data['timeCounts']=$this->timeCounts($q);
         if (($q['target']??'')!=='') $data['snapshot']=$this->priceSnapshot();
         if (!empty($q['nearby']) && !$ops) {
             foreach (['earlier'=>['<','DESC','first'],'later'=>['>=','ASC','stop']] as $key=>[$sign,$order,$param]) {
@@ -365,20 +402,6 @@ final readonly class Reports
     {
         $openings = ($q['type']??'')==='opening';
         [$where,$p] = $this->filter($q,$openings);
-        // Type belongs to the operation. A fee can match a category without turning a transfer into an expense.
-        if (isset($q['category'])) $where .= " AND kind='expense'";
-        if (isset($q['source'])) $where .= " AND kind='income'";
-        if (isset($q['type']) && !$openings) {
-            if (in_array($q['type'],['transfer','exchange'],true)) {
-                $where .= ' AND EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind=:type)';
-            } else {
-                $where .= ' AND kind=:type';
-                if ($q['type']==='expense') {
-                    $where .= " AND NOT EXISTS(SELECT 1 FROM entries leg WHERE leg.op=entries.op AND leg.kind IN ('transfer','exchange'))";
-                }
-            }
-            $p['type'] = $q['type'];
-        }
         $having = '';
         if ($before) {
             $having = 'HAVING (max(moment),max(id)) < (to_timestamp(:stamp),:entry)';

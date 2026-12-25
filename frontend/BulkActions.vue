@@ -11,7 +11,7 @@ import Pager from './Pager.vue'
 import Picker from './Picker.vue'
 import TagInput from './TagInput.vue'
 
-const p=defineProps<{item?:Item|Asset;filter?:Filters;disabled?:boolean}>()
+const p=defineProps<{item?:Item|Asset;filter?:Filters;disabled?:boolean;precise?:boolean}>()
 const emit=defineEmits<{done:[]}>()
 const actions={
   category:'Заменить категорию расходов',source:'Заменить источник доходов',tagAdd:'Добавить тег',tagRemove:'Убрать тег',
@@ -30,7 +30,8 @@ const kind=computed<ObjKind|'asset'>(()=>p.item?('kind' in p.item?p.item.kind:'a
 const duplicate=computed(()=>{
   const f=filter.value
   if(!f||field.value!=='asset'||!f.asset||f.from!=='1900-01-01'||f.to<today.value||
-    f.min||f.max||f.ref||f.account||f.tag||f.exceptions||f.kind||f.author||f.text?.trim())return
+    f.min||f.max||f.ref||f.account||f.tag||f.exceptions||f.kind||f.author||f.text?.trim()||
+    f.timeBasis||f.recordedZone||f.recordedOffset)return
   const a=units.value[f.asset]
   return a&&!a.main?a:undefined
 })
@@ -148,7 +149,7 @@ function describe(row:Line){
         </div>
         <div v-if="plan.lines" class="bulk-preview" :key="offset" tabindex="0" role="region" aria-label="Было и станет">
           <div v-for="([a,b],i) in plan.rows" :key="a.id" class="bulk-row">
-            <small>{{offset+i+1}}. <template v-if="a.kind!=='opening'">{{iso(a.when)}} · {{a.when.slice(11,16)}} · </template>{{singular[a.kind]}}
+            <small>{{offset+i+1}}. <template v-if="a.kind!=='opening'">{{iso(a.when)}} · {{a.when.slice(11,precise?19:16)}} · </template>{{singular[a.kind]}}
               <template v-if="kind!=='account'"> · {{label(a.account)}}</template>
               <template v-if="a.ref&&kind!=='category'&&kind!=='source'"> · {{path(a.ref)}}</template>
               <template v-if="kind!=='asset'"> · <Money :n="a.minor" :asset="a.asset" signed/></template>

@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import {localDate} from './dateTime'
+import {localDate,offsetText,type TimeRange} from './dateTime'
 import mark from './mark.svg?raw'
 
 export const kinds = {expense:'Расходы',income:'Доходы',transfer:'Переводы',exchange:'Обмены'}
@@ -46,12 +46,14 @@ export type Balance = MoneyRow & {account:string}
 export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string;
   receipts?:{id:string;seller:string|null;moment:string;total:number}[]}
 export type Totals = {asset:string;incoming:string;outgoing:string}
-export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string}
+export type TimeCounts=Record<'recordedZone'|'recordedOffset',{value:string;count:number}[]>
+export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string;timeCounts?:TimeCounts}
 export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string
   excluded?:Partial<Record<'expense'|'income',string|null>>}
-export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'}
+export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'
+  interval?:TimeRange;timeBasis?:TimeRange['basis'];fromAt?:string;beforeAt?:string;recordedZone?:string;recordedOffset?:string}
 type TelegramProfile = {name:string;username:string;id:number|null}
 export function telegramLabel({name,username,id}:TelegramProfile){
   return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
@@ -109,7 +111,7 @@ export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
 const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],
-  balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,
+  balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,reportByAccount:false,fineTime:false,
   totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
   balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
 type Preferences=typeof defaults
@@ -389,8 +391,14 @@ export const zoneOptions=computed(()=>[
 export const now=()=>localDate(new Date(),zone.value)
 export const instant=(row:Line)=>new Date(row.moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
 export const historyTime=(row:Line)=>localDate(instant(row),zone.value)
-export const operationTime=(when:string)=>formatDay(when,true)+' · '+when.slice(11,16)
+export const operationTime=(when:string)=>formatDay(when,true)+' · '+when.slice(11,prefs.fineTime?19:16)
+export function recordedTime(row:Line){
+  const delta=(Date.parse(row.wall.replace(' ','T')+'Z')-instant(row).valueOf())/1000
+  const source=row.zone==='archive'?'Из архива · расчётное смещение':/^[+-]/.test(row.zone)?'':zoneName(row.zone)
+  return [iso(row.wall)+' '+row.wall.slice(11,19),source,Math.abs(delta)<=50400?'UTC'+offsetText(delta):'Смещение неизвестно'].filter(Boolean).join(' · ')
+}
 export function originalTime(row:Line){
+  if(prefs.fineTime)return recordedTime(row)
   if(row.wall.slice(0,16)===row.when.slice(0,16))return ''
   return operationTime(row.wall)+' · '+(row.zone==='archive'?'Архив':zoneName(row.zone))
 }

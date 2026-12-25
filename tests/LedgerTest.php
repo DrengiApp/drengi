@@ -564,6 +564,36 @@ final class LedgerTest extends TestCase
         self::assertSame('233600',$this->read->statement($q+['text'=>'наличные'])['rows'][0]['running']);
     }
 
+    public function testRecordedTimeAndOffsetUseThePostingDateAcrossAllPagesAndZones(): void
+    {
+        $this->db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,asset,ref,minor,note,tags,author)
+            SELECT 'personal',op,wall::timestamp,moment::timestamptz,zone,'expense','bank','eur','food',-100,'','{}','me'
+            FROM (VALUES
+              ('winter','2017-01-15 00:00:15','2017-01-15 00:00:15+01','Europe/Podgorica'),
+              ('summer','2017-07-15 00:00:15','2017-07-15 00:00:15+02','Europe/Podgorica'),
+              ('unknown','2017-07-15 00:00:16','2017-07-15 00:00:16+02','archive')
+            ) t(op,wall,moment,zone)");
+        $q=['timeBasis'=>'wall','fromAt'=>'2017-01-15T00:00:15','beforeAt'=>'2017-07-15T00:00:17',
+            'recordedZone'=>'Europe/Podgorica','timeDetails'=>true];
+        $viewer=new Reports($this->db,'America/New_York');
+        $hits=$viewer->journal($q);
+        self::assertSame(2,$hits['total']);
+        self::assertSame('2017-07-14 18:00:15',$hits['ops'][0][0]['when']);
+        self::assertSame(['+01:00','+02:00'],array_column($hits['timeCounts']['recordedOffset'],'value'));
+        $summer=$this->read->journal($q+['recordedOffset'=>'+02:00']);
+        self::assertSame('summer',$summer['ops'][0][0]['op']);
+        self::assertSame(1,$summer['total']);
+        self::assertSame(['Europe/Podgorica','unnamed'],array_column($summer['timeCounts']['recordedZone'],'value'));
+        $all=['recordedZone'=>'unnamed,Europe/Podgorica','recordedOffset'=>'+02:00,+01:00']+$q;
+        self::assertSame(3,count(iterator_to_array($viewer->batchLines($all,null,''))));
+        $archive=$viewer->journal(['recordedZone'=>'unnamed']+$q)['ops'][0][0];
+        self::assertSame(['wall'=>'2017-07-15T00:00:16','recordedZone'=>null,'recordedOffset'=>'+02:00',
+            'calculatedOffset'=>true],Drengi\TimeFilter::details($archive));
+        $cut=['timeBasis'=>'instant','fromAt'=>'2017-07-14T22:00:15Z','beforeAt'=>'2017-07-15T00:00:16+02:00'];
+        self::assertSame(1,$viewer->journal($cut)['total']);
+        self::assertSame('-100',$viewer->journal($cut)['totals'][0]['minor']);
+    }
+
     public function testIndependentCurrencyAndTimeFilters(): void
     {
         $q=['from'=>'2020-02-29','to'=>'2020-02-29'];

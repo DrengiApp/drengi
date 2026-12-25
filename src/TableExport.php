@@ -322,7 +322,8 @@ final readonly class TableExport
     {
         $start = isset($q['after']) ? Clock::cutoff($q['after'])->modify('+1 second')
             ->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT) : $q['from'];
-        $period = ['С'=>$start,'По'=>$q['to']];
+        $period = isset($q['timeBasis']) ? ['С'=>$q['fromAt'],'До, не включая'=>$q['beforeAt'],
+            'Отбор'=>$q['timeBasis']==='wall'?'По часам записи':'По моменту'] : ['С'=>$start,'По'=>$q['to']];
         if ($this->statement) {
             $report = $this->reports->statement($q,1);
             if (!$report['totals']) return;
@@ -343,6 +344,8 @@ final readonly class TableExport
         $totals = $this->reports->journal($q)['totals'];
         if (!$totals) return;
         $filters = [];
+        if (isset($q['recordedZone'])) $filters['Пояс записи']=$q['recordedZone'];
+        if (isset($q['recordedOffset'])) $filters['Смещение от UTC']=$q['recordedOffset'];
         foreach (['account'=>'Счёт','ref'=>'Статья','tag'=>'Тег','author'=>'Автор'] as $key=>$label) {
             if (($q[$key]??'')!=='') $filters[$label] = $this->path($q[$key]);
         }
