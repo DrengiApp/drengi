@@ -3,11 +3,6 @@ import type {ApiKey} from './model'
 export const scopes={identity:'Только проверка подключения',catalog:'Справочники без остатков',balances:'Справочники, остатки и курсы',ledger:'Весь учёт, включая операции и выписки'}
 export const actions={create:'Создавать',update:'Редактировать',void:'Отменять'}
 export const catalogActions={create:'Добавлять',update:'Редактировать',delete:'Удалять'}
-export const mcpCatalogActions={
-  create:'Добавлять элементы справочников и иконки',
-  update:'Редактировать описания, иконки и публичные ссылки на них',
-  delete:'Удалять свободные иконки',
-}
 export const canMerge=(rights:ApiKey['catalogWrites'])=>rights.includes('create')&&rights.includes('delete')
 </script>
 
@@ -46,14 +41,14 @@ function resetRights(){
     </fieldset>
     <fieldset class="scopes rights" :disabled="busy">
       <legend>Справочники</legend>
-      <label v-for="(label,value) in mcp?mcpCatalogActions:catalogActions" :key="value" class="flex">
-        <input type="checkbox" name="catalogWrites" v-model="catalogWrites" :value="value" :aria-label="mcp?undefined:label+' элементы справочников'">
+      <label v-for="(label,value) in catalogActions" :key="value" class="flex">
+        <input type="checkbox" name="catalogWrites" v-model="catalogWrites" :value="value" :aria-label="label+' элементы справочников'">
         {{label}}
       </label>
       <small v-if="mcp" aria-live="polite">
         <template v-if="catalogWrites.includes('create')">Можно добавлять счета, папки, категории, источники доходов, валюты, теги и иконки. </template>
-        <template v-if="catalogWrites.includes('update')">Можно менять описания и иконки счетов и папок. Замена картинки в галерее видна везде, где она используется. </template>
-        <template v-if="catalogWrites.includes('delete')">Неиспользуемые иконки можно удалить навсегда. </template>
+        <template v-if="catalogWrites.includes('update')">Можно менять описания и иконки счетов и папок, а также публичные ссылки на иконки. Замена картинки в галерее видна везде, где она используется. </template>
+        <template v-if="catalogWrites.includes('delete')">Через MCP можно удалить только свободные иконки. </template>
         Любой, у кого есть ссылка на иконку, может открыть её без входа.
       </small>
       <small v-else aria-live="polite">Счета, категории, источники доходов, валюты, иконки и теги.<template v-if="catalogWrites.includes('update')"> Можно менять основную валюту, ограничения счетов, иконки и публичные ссылки на них.</template>

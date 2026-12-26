@@ -3,7 +3,7 @@ import {computed,ref,useId} from 'vue'
 import {account,api,Failure,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
 import ApiConnection from './ApiConnection.vue'
 import Credentials from './Credentials.vue'
-import KeyRights,{actions,canMerge,catalogActions,mcpCatalogActions,scopes} from './KeyRights.vue'
+import KeyRights,{actions,canMerge,catalogActions,scopes} from './KeyRights.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -25,9 +25,8 @@ const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
 function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites'],mcp=false){
   const list=[]
-  const labels=mcp?mcpCatalogActions:catalogActions
   if(ops.length)list.push('Операции — '+ops.map(r=>actions[r].toLowerCase()).join(', '))
-  if(catalog.length)list.push('Справочники — '+catalog.map(r=>labels[r].toLowerCase()).join(', ')+(!mcp&&canMerge(catalog)?', объединять':''))
+  if(catalog.length)list.push('Справочники — '+catalog.map(r=>catalogActions[r].toLowerCase()).join(', ')+(!mcp&&canMerge(catalog)?', объединять':''))
   return list.join(' · ')||'Без записи'
 }
 function show(next?:keyof typeof titles){

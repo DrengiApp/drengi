@@ -109,9 +109,12 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   await duration.press('Tab')
   assert.equal(await pg.locator(':focus').innerText(),'Отклонить')
   assert.equal(await duration.inputValue(),'180d')
-  await pg.getByLabel('Весь учёт, включая операции и выписки').check()
-  for(const label of ['Добавлять элементы справочников и иконки','Редактировать описания, иконки и публичные ссылки на них','Удалять свободные иконки']){
-    const option=pg.getByRole('checkbox',{name:label})
+  await pg.getByLabel('Справочники без остатков').check()
+  const catalog=pg.getByRole('group',{name:'Справочники',exact:true})
+  const labels=['Добавлять','Редактировать','Удалять']
+  assert.deepEqual((await catalog.locator('label').allTextContents()).map(text=>text.trim()),labels)
+  for(const label of labels){
+    const option=catalog.getByRole('checkbox',{name:label+' элементы справочников',exact:true})
     assert.equal(await option.isChecked(),false)
     await option.check()
   }
@@ -144,6 +147,8 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   const checkDays=(key,days)=>assert.ok(Math.abs(key.expires-Date.now()/1000-days*86400)<60)
   checkDays(initial,180)
   const mcp=client(resource,issued.access_token)
+  assert.deepEqual((await mcp.call('get_budget')).permissions,
+    ['budget:read','catalog:read','catalog:create','catalog:update','catalog:delete'])
   await client(base+'mcp/personal',issued.access_token).rpc('tools/list',{},401)
   await client(resource,issued.refresh_token).rpc('tools/list',{},401)
   for(const path of ['api/v1','api/v1/budgets/'+book])assert.equal((await fetch(base+path,{headers:mcp.headers})).status,401)
@@ -183,9 +188,10 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   await pg.goto(base+'?book='+book)
   await click(pg,'Настройки')
   await click(pg,'API-ключи')
-  await pg.getByText(/Справочники — .*удалять свободные иконки/).waitFor()
-  assert.equal(await pg.getByText(/Справочники — .*объединять/).count(),0)
+  const summary='Справочники — добавлять, редактировать, удалять'
+  await pg.getByText(summary,{exact:true}).waitFor()
   await click(pg,'Продлить')
+  await pg.getByRole('dialog',{name:'Продлить доступ MCP'}).getByText(summary).waitFor()
   assert.equal(await duration.inputValue(),'180d')
   await duration.selectOption('until_revoked')
   await layout(pg)
