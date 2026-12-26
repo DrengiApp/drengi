@@ -141,10 +141,12 @@ final class TransactionFile
     {
         $objects = $db->fetchAllAssociativeIndexed("SELECT id,name,parent,kind,debt,is_default,description FROM pg_temp.objects WHERE kind<>'author'");
         $ids = $assets = $scales = [];
-        foreach ($db->fetchAllAssociative('SELECT id,name,code,crypto,scale FROM pg_temp.assets ORDER BY id') as $asset) {
+        foreach ($db->fetchAllAssociative('SELECT id,name,code,crypto,scale,instrument,auto_rate FROM pg_temp.assets ORDER BY id') as $asset) {
             $id = $asset['id'];
             $scales[$id] = $asset['scale'];
-            $assets[$id] = $this->item('asset',$asset['name'],array_intersect_key($asset,array_flip(['code','crypto','scale'])),$id);
+            $name = $asset['name'];
+            unset($asset['id'],$asset['name']);
+            $assets[$id] = $this->item('asset',$name,$asset,$id);
         }
         ksort($objects,SORT_STRING);
         foreach ($objects as $id=>$o) {

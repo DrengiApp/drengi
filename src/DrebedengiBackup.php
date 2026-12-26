@@ -59,7 +59,7 @@ final class DrebedengiBackup
                     $data->add('assets', compact('id','name','main') + [
                         'code'=>$code === '' ? $name : $code, 'scale'=>1 + strlen($ratio),
                         'hidden'=>self::flag($hidden), 'auto_rate'=>$code==='EUR' || $auto,
-                        'crypto'=>false, 'position'=>count($assets),
+                        'position'=>count($assets),
                     ]);
                     $data->source('currencies',$id,['id'=>$id,'code'=>strip_tags($code),'rate'=>strip_tags($rate),
                         'ratio'=>(int)$ratio,'auto_update'=>(int)$auto,'investing'=>(int)self::flag($investing)]);

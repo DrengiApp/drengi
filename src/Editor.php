@@ -513,7 +513,7 @@ final class Editor
         $inAccounts = in_array($kind,['account','folder'],true);
         Problem::check($inAccounts || !array_key_exists('description',$data),'Описание доступно только для счёта или папки.');
         if ($kind==='asset' && $instrument!==null) {
-            $item = $this->db->fetchAssociative('SELECT code,kind,scale,series FROM instruments WHERE id=?',[$instrument]);
+            $item = $this->db->fetchAssociative('SELECT code,legacy,kind,scale,series FROM instruments WHERE id=?',[$instrument]);
             Problem::check((bool)$item,'Инструмент не найден.');
             $data += ['name'=>$item['code'],'code'=>$item['code'],'scale'=>$item['scale'],
                 'crypto'=>in_array($item['kind'],['native','token'],true)];
@@ -528,10 +528,11 @@ final class Editor
             Problem::check(!$this->db->fetchOne('SELECT 1 FROM assets WHERE lower(name)=lower(?) AND lower(code)=lower(?)',[$name,$code]),
                 'Такая валюта уже есть.');
             if ($instrument!==null) {
-                Problem::check($code===$item['code'] && $crypto===in_array($item['kind'],['native','token'],true),
+                Problem::check(in_array($code,[$item['code'],$item['legacy']],true) && $crypto===in_array($item['kind'],['native','token'],true),
                     'Проверь выбранный инструмент и его код.');
             }
-            $auto=isset($item['series']);
+            Problem::check(is_bool($data['auto_rate']??true));
+            $auto=isset($item['series']) && ($data['auto_rate']??true);
             $this->db->executeStatement("INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,instrument,auto_rate)
                 VALUES(current_setting('drengi.book'),?,?,?,?,?,?,(SELECT coalesce(max(position),0)+1 FROM assets),?,?)",
                 [$id,$name,$code,$scale,(int)$crypto,(int)$hidden,$instrument,(int)$auto]);

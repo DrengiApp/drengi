@@ -17,7 +17,8 @@ final class TransactionMap
     {
         Problem::check(!array_diff_key($choices,$source),'Набор столбцов или справочников изменился. Проверь файл заново.',409);
         $objects = $db->fetchAllAssociativeIndexed("SELECT id,kind,name,parent,debt,hidden,excluded FROM objects WHERE kind<>'author'");
-        $assets = $db->fetchAllAssociativeIndexed('SELECT id,name,code,hidden,crypto FROM assets');
+        $assets = $db->fetchAllAssociativeIndexed('SELECT id,name,code,hidden,crypto,instrument FROM assets');
+        $instruments = null;
         $paths = $names = $codes = $taken = [];
         foreach ($objects as $id=>$o) {
             $path = $o['name'];
@@ -63,6 +64,11 @@ final class TransactionMap
             } elseif ($isAsset) {
                 $byCode = $codes[$code]??[];
                 $byName = $names['asset'][$name]??[];
+                if (isset($item['crypto']) && $byCode) {
+                    $byCode = array_values(array_filter($byCode,fn($id)=>$assets[$id]['crypto']===$item['crypto']
+                        && (!isset($item['instrument']) || $assets[$id]['instrument']===$item['instrument'])));
+                    if (!$byCode) $ambiguous = true;
+                }
                 $matches = array_values(array_intersect($byCode,$byName)) ?: $byCode;
                 if (!$matches && $byName) $ambiguous = true;
             } else {
@@ -84,8 +90,17 @@ final class TransactionMap
             $name = trim($choice['name']??(($item['missing']??false)?'':$item['name']));
             $draft = compact('kind','name');
             if ($isAsset) {
-                $draft += ['code'=>strtoupper(trim($choice['code']??$code)), 'scale'=>$choice['scale']??$item['scale'],
-                    'crypto'=>$choice['crypto']??$item['crypto']];
+                Problem::check(is_string($choice['code']??$code),'Проверь код валюты.');
+                $draft += ['code'=>strtoupper(trim($choice['code']??$code)), 'scale'=>$choice['scale']??$item['scale']];
+                if (isset($choice['crypto']) || isset($item['crypto'])) $draft['crypto']=$choice['crypto']??$item['crypto'];
+                if (array_key_exists('instrument',$item) && $draft['code']===$code && $draft['crypto']===$item['crypto']) {
+                    // The archive has already been resolved, including any explicit network.
+                    $draft['instrument']=$item['instrument'];
+                    $draft['auto_rate']=$item['auto_rate'];
+                } else {
+                    $instruments??=new ImportInstruments($db);
+                    $draft=$instruments->resolve($draft);
+                }
             } elseif ($kind==='account') {
                 $draft['debt'] = $item['debt']??false;
                 if (($item['description']??'')!=='') $draft['description']=$item['description'];

@@ -583,6 +583,57 @@ final class TransactionImportTest extends TestCase
         $this->rejected($this->apply($plan,[4]));
     }
 
+    public function testNewCurrenciesUseTheCatalogWithoutGuessingATokenNetwork(): void
+    {
+        file_put_contents($this->path,<<<'CSV'
+            Дата;Счёт;Сумма;Валюта;Категория
+            2025-01-03;Биржа;-0,000000000001;XMR;Продукты
+            2025-01-03;Биржа;-1;USDT;Продукты
+            2025-01-03;Биржа;-1;SOL;Продукты
+            2025-01-03;Биржа;-1;CAD;Продукты
+            2025-01-03;Биржа;-1;MTL;Продукты
+            2025-01-03;Биржа;-1;ABC;Продукты
+            CSV);
+        $plan=$this->load();
+        $this->load($this->apply($plan,range(1,6)));
+        $rows=$this->db->fetchAllNumeric("SELECT code,crypto,instrument,auto_rate,scale,minor FROM assets a
+            JOIN entries e ON e.asset=a.id WHERE e.op LIKE 'n%' ORDER BY e.id");
+        self::assertSame([
+            ['XMR',true,'native:monero',true,12,-1],['USDT',true,null,false,2,-100],
+            ['SOL',true,'native:solana',true,2,-100],['CAD',false,'iso:CAD',true,2,-100],
+            ['MTL',false,null,false,2,-100],['ABC',false,null,false,2,-100],
+        ],$rows);
+    }
+
+    public function testAppendPreservesExplicitInstrumentAndDisabledRatesAcrossNetworks(): void
+    {
+        $db=$this->db;
+        $db->executeStatement('SAVEPOINT source_book');
+        $db->executeStatement("INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,auto_rate,instrument)
+            SELECT 'personal','tron','Tron',code,scale,true,false,12,false,id FROM instruments WHERE code='USDT' AND id LIKE 'tron:%'");
+        $db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+            VALUES('personal','tr','2025-01-03','2025-01-03','archive','expense','coins','food','tron',-1,'Tron','{}','me')");
+        $archive=new BookArchive($db);
+        $full=$archive->export();
+        $partial=$archive->export(operations:true);
+        $db->executeStatement('ROLLBACK TO SAVEPOINT source_book');
+        file_put_contents($this->path,$partial);
+        $item=array_column($this->load()['items'],null,'name')['Tron'];
+        self::assertNull($item['draft']['instrument']);
+        $db->executeStatement("INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,instrument)
+            SELECT 'personal','eth','Ethereum',code,scale,true,false,12,id FROM instruments WHERE code='USDT' AND id LIKE 'ethereum:%'");
+        file_put_contents($this->path,$full);
+        $preview=$this->load();
+        self::assertSame('@choose',array_column($preview['items'],'target','name')['Tron']);
+        $options=$this->map($preview,['Tron'=>'@new']);
+        $plan=$this->load($options);
+        $row=array_search('Tron',array_map(fn($r)=>$r['lines'][0]['note'],$plan['rows']),true);
+        self::assertNotFalse($row);
+        $this->load($options+$this->apply($plan,[$row+1]));
+        self::assertSame([true,false,-1],$db->fetchNumeric("SELECT instrument LIKE 'tron:%',auto_rate,minor
+            FROM assets a JOIN entries e ON e.asset=a.id WHERE e.note='Tron'"));
+    }
+
     public function testLevSymbolMatchesTheRightCurrency(): void
     {
         file_put_contents($this->path,"Дата;Счёт;Сумма;Валюта;Категория\n2025-01-03;Наличные;-4,50;лв.;Продукты");

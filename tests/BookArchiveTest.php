@@ -294,6 +294,49 @@ final class BookArchiveTest extends TestCase
         $files->release($token,$period,true);
     }
 
+    public function testImportFillsOnlyUnambiguousInstrumentsAndUndoPreservesEmptyLinks(): void
+    {
+        $db=$this->db;
+        $db->executeStatement(<<<'SQL'
+            INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,auto_rate) VALUES
+                ('personal','monero','Монеро','XMR',12,true,false,10,true),
+                ('personal','wrong','Баллы','XMR',4,false,false,11,true),
+                ('personal','private','Своя','ABC',5,true,false,12,true),
+                ('personal','unknown','Без сети','USDT',6,true,false,13,true),
+                ('personal','uah','Гривны','UAH',3,false,false,14,false),
+                ('personal','ton','Монеты','TON',9,true,false,15,true),
+                ('personal','maltese','Лира','MTL',2,false,false,16,false),
+                ('personal','stellar','Фонд','MTL',7,true,false,17,true);
+            INSERT INTO assets(book,id,name,code,scale,crypto,hidden,position,auto_rate,instrument)
+                SELECT 'personal','tron','Tether',code,scale,true,false,18,false,id FROM instruments
+                WHERE code='USDT' AND id LIKE 'tron:%';
+            INSERT INTO manual_rates VALUES ('personal','uah','2020-02-28',0.028);
+            INSERT INTO rate_rules VALUES ('personal','uah','2020-03-01','peg','eur',0.03);
+            SQL);
+        (new Editor($db,'UTC'))->run('save',['request'=>$db->fetchOne('SELECT gen_random_uuid()'),'lines'=>[
+            ['when'=>'2020-02-29 12:00:00','account'=>'coins','ref'=>'food','kind'=>'expense','asset'=>'monero','minor'=>'-1'],
+        ]]);
+        $original=$this->snapshot();
+        $files=$this->contents($this->archive->export());
+        self::assertSame('drengi-book/3',json_decode($files['manifest.json'],true)['format']);
+        $expected=$original;
+        $links=['monero'=>'native:monero','uah'=>'iso:UAH','ton'=>'native:ton','maltese'=>'iso:MTL',
+            'stellar'=>$db->fetchOne("SELECT id FROM instruments WHERE code='MTL' AND kind='token'")];
+        foreach ($expected['assets'] as &$asset) $asset['instrument']=$links[$asset['id']]??$asset['instrument'];
+        unset($asset);
+        $preview=$this->load();
+        self::assertSame($original,$this->snapshot());
+        $this->load($preview['confirm']);
+        self::assertSame($expected,$this->snapshot());
+        self::assertSame('crypto',Drengi\Rates::at($db,'2020-02-29')['monero']['source']);
+        $this->load($this->load(undo:true)['confirm'],true);
+        self::assertSame($original,$this->snapshot());
+        for ($i=0;$i<2;$i++) {
+            $this->load($this->load()['confirm']);
+            self::assertSame($expected,$this->snapshot());
+        }
+    }
+
     public function testRoundTripAndUndo(): void
     {
         $db = $this->db;
@@ -716,6 +759,7 @@ final class BookArchiveTest extends TestCase
         $zip->addFromString('backup.txt',<<<'CSV'
             [currency]
             1;Евро;1;EUR;t;f;t;f;1
+            2;Монеро;1;XMR;t;f;f;f;10000000000
             [objects]
             11;-1;4;Карта;;f;f;f;1;;f
             12;-1;4;Наличные;;f;f;f;2;;f
@@ -737,6 +781,7 @@ final class BookArchiveTest extends TestCase
             self::assertSame($i===0,$preview['canConvert']);
             self::assertSame(3,$preview['after']['operations']);
             $this->load($preview['confirm']);
+            self::assertSame([true,12,'native:monero'],$this->db->fetchNumeric("SELECT crypto,scale,instrument FROM assets WHERE code='XMR'"));
             self::assertSame(5,$this->db->fetchOne('SELECT count(*) FROM entries'));
             self::assertSame(2,$this->db->fetchOne("SELECT count(*) FROM entries WHERE mentions->'parts'->>1=tags[1]"));
             self::assertSame(250,(int)$this->db->fetchOne("SELECT sum(minor) FROM entries WHERE account='11'"));

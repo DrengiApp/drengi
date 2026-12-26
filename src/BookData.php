@@ -24,6 +24,7 @@ class BookData
     private array $batch = [];
     private int $bytes = 0;
     private array $controls = [];
+    private ?ImportInstruments $instruments=null;
     private ?array $defaults = null;
     public string $tagMode='link';
     public ?TagNotes $notes=null;
@@ -42,7 +43,7 @@ class BookData
         $this->add('entries',$linked+$row);
     }
 
-    public function __construct(private readonly Connection $db)
+    public function __construct(private readonly Connection $db, private readonly bool $undo=false)
     {
         $db->executeStatement('CREATE TEMP TABLE archive_users (id text PRIMARY KEY, name text NOT NULL,
             member boolean NOT NULL) ON COMMIT DROP');
@@ -94,6 +95,10 @@ class BookData
                 && array_all($row['allowed'],static fn($s)=>is_string($s)), 'Проверь ограничения валют.');
         } elseif ($table==='assets') {
             $row += ['auto_rate'=>true];
+            if (!$this->undo && ($row['instrument']??'')==='') {
+                $this->instruments??=new ImportInstruments($this->db);
+                $row=$this->instruments->resolve($row);
+            }
         } elseif ($table==='icons') {
             $row['created_at'] ??= null;
             Problem::check($row['created_at']===null || (is_string($row['created_at'])
@@ -199,14 +204,14 @@ class BookData
             WHERE book=current_setting('drengi.book') AND (kind='opening' OR wall<?) GROUP BY account,asset",[$stop]);
     }
 
-    public function check(bool $native, ?string $fee, bool $legacy=false, bool $partial=false, bool $undo=false): int
+    public function check(bool $native, ?string $fee, bool $legacy=false, bool $partial=false): int
     {
         if (!$native) $this->add('objects',['id'=>'me','kind'=>'author','name'=>'Вы · Дреньги','position'=>1]);
         $this->flush();
         $db = $this->db;
         $names=TagNotes::names($db);
         // The server's previous copy may predate the naming rules for mentions.
-        if (!$undo) {
+        if (!$this->undo) {
             $tagKeys=[];
             foreach ($names as $name) {
                 $key=TagNotes::key($name);
@@ -231,8 +236,6 @@ class BookData
             GROUP BY r.id HAVING r.id IS NULL OR min(page)<>1 OR max(page)<>count(*) OR sum(bytes)>?",[ReceiptFiles::BATCH]),
             'Проверь комплект файлов чека.');
         if (!$native) {
-            $db->executeStatement("UPDATE pg_temp.assets a SET instrument=i.id FROM instruments i
-                WHERE (i.legacy=a.code OR (a.code='GRAM' AND i.id='native:ton')) AND a.crypto=(i.kind IN ('native','token'))");
             $db->executeStatement("INSERT INTO pg_temp.archive_users SELECT id,name,id='me' FROM objects WHERE kind='author'");
         }
         if (!$legacy && !$partial) {

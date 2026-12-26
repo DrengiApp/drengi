@@ -350,9 +350,8 @@ final class TransactionTable
             'евро','€'=>'EUR','доллар','доллары','долл.','$','us$'=>'USD','₿'=>'BTC',
             default=>strtoupper($currency),
         };
-        $crypto = in_array($code,['BTC','ETH','XLM','EURMTL','USDT','USDC'],true);
         $name = $currency ?: ($currencyId ? "Валюта №$currencyId" : 'Валюта не указана');
-        $asset = $this->file->item('asset',$name,['code'=>$code,'crypto'=>$crypto,'scale'=>max(2,$scale),
+        $asset = $this->file->item('asset',$name,['code'=>$code,'scale'=>max(2,$scale),
             'missing'=>$currency===''],$currencyId!==''?$currencyId:null);
         return compact('asset','minor','scale');
     }
