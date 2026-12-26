@@ -761,6 +761,22 @@ final class LedgerTest extends TestCase
         self::assertFalse($this->db->fetchOne("SELECT has_table_privilege(current_user,'live_rates','UPDATE')"));
     }
 
+    public function testMoneroUsesSharedPricesOnlyWhenSelectedFromCatalog(): void
+    {
+        $local=$this->write(['kind'=>'asset','name'=>'Своя XMR','code'=>'XMR','scale'=>12,'crypto'=>true],'add')['op'];
+        $id=$this->write(['kind'=>'asset','instrument'=>'native:monero'],'add')['op'];
+        $asset=$this->assetEdit($id);
+        self::assertSame('XMR',$asset['code']);
+        self::assertSame(12,$asset['scale']);
+        self::assertTrue($asset['crypto']);
+        self::assertTrue($asset['auto_rate']);
+        $this->write(['lines'=>[$this->line('coins','-500000000000',$id)]]);
+        $q=['from'=>'2020-02-29','to'=>'2020-02-29','asset'=>$id,'target'=>'eur'];
+        self::assertSame('-2500',$this->read->report($q)['groups'][0]['minor']);
+        self::assertSame('-5000',$this->read->report($q+['mode'=>'current'])['groups'][0]['minor']);
+        self::assertArrayNotHasKey($local,Rates::at($this->db,'2020-02-29'));
+    }
+
     public function testTokenIdentityInceptionGoldAndLivePrice(): void
     {
         self::assertArrayNotHasKey('mtl',Rates::at($this->db,'2021-05-31'));

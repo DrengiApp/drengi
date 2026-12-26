@@ -29,6 +29,7 @@ $db->transactional(static function ($db) {
         INSERT INTO market_rates(code,day,n,d,source) VALUES
           ('USD','2016-01-02',1,1.25,'fiat'),('BTC','2016-01-02',400,1.25,'crypto'),
           ('BTC','2020-02-29',8500,1.1,'crypto'),('USD','2020-02-29',1,1.1,'fiat'),('ECB:USD','2020-02-29',1,1.2,'fiat'),
+          ('XMR','2020-02-29',55,1.1,'crypto'),
           ('RUB',current_date-1,1,100,'fiat'),('USD',current_date-1,1,1.05,'fiat'),
           ('XLM',current_date-1,0.25,1.05,'crypto'),('BTC',current_date-1,50000,1.05,'crypto')
           ON CONFLICT DO NOTHING;
@@ -75,7 +76,7 @@ $db->transactional(static function ($db) {
     }
     $db->executeStatement("INSERT INTO market_rates(code,day,n,d,source) VALUES('XAU','2021-11-29',3100,1,'fiat')");
     $db->executeStatement("UPDATE market_rates SET n=3110.34768 WHERE code='XAU' AND day='2021-11-29'");
-    $db->executeStatement("INSERT INTO live_rates VALUES ('GEL',now(),1,3,'fiat')");
+    $db->executeStatement("INSERT INTO live_rates VALUES ('GEL',now(),1,3,'fiat'),('XMR',now(),125,1.25,'crypto')");
     $db->executeStatement('RESET ROLE');
     if (!$db->fetchOne("SELECT 1 FROM rate_corrections WHERE code='XAU' AND day='2021-11-29' AND n=3100")) {
         throw new RuntimeException('Lost previous daily quote');
