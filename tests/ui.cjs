@@ -17,6 +17,18 @@ async function mobileEntry(browser,storageState,startUrl){
   await phone.goto(base+'?book=personal#journal')
   const current=phone.locator('.dock [aria-current=page]')
   await current.filter({hasText:'Журнал'}).waitFor()
+  // Chrome emulates touch but keeps the test page in a browser tab.
+  assert.deepEqual(await phone.evaluate(()=>{
+    const gestures=()=>getComputedStyle(document.documentElement).touchAction
+    const tab=gestures()
+    const rule=[...document.styleSheets].flatMap(sheet=>[...sheet.cssRules])
+      .find(r=>r instanceof CSSMediaRule && r.conditionText.includes('display-mode: standalone'))
+    const original=rule.media.mediaText
+    rule.media.mediaText=original.replace('standalone','browser')
+    const installed=gestures()
+    rule.media.mediaText=original
+    return [tab,installed]
+  }),['auto','pan-x pan-y'])
   // Brave makes the running window visible again without navigating to start_url.
   await phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
   assert.equal(await current.innerText(),'Журнал')
@@ -93,6 +105,7 @@ async function mobileEntry(browser,storageState,startUrl){
   assert.equal(await phone.getByLabel('Время',{exact:true}).inputValue(),'23:59')
   await phone.getByRole('button',{name:'Ввести дату и время текстом'}).tap()
   assert.ok(await phone.getByLabel('Дата и время операции').evaluate(hasCaret))
+  assert.ok(await phone.getByLabel('Дата и время операции').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16))
   await phone.getByRole('button',{name:'Применить дату и время'}).tap()
   const pending=Promise.withResolvers()
   await phone.route(base+'api/save',async route=>{
