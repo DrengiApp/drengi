@@ -620,7 +620,7 @@ async function exceptionalOperations(pg,identity){
   const when=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'})+' 12:00:00'
   const expense={when,asset:'eur',account:'cash',kind:'expense',ref:'food'}
   const income={...expense,kind:'income',ref:'unsourced'}
-  await api(pg,'save',{...ctx,request:randomUUID(),lines:[
+  const {op}=await api(pg,'save',{...ctx,request:randomUUID(),lines:[
     {...expense,minor:'-1100'},{...expense,minor:'-3000',tags:[tags[0]]},{...expense,minor:'-5000',tags}]})
   await api(pg,'save',{...ctx,request:randomUUID(),lines:[
     {...income,minor:'4000',note:'Оклад'},{...income,minor:'13000',tags:[tags[1]]}]})
@@ -692,7 +692,44 @@ async function exceptionalOperations(pg,identity){
   assert.equal(await card.locator('.line .metatags a').count(),3)
   assert.match(await card.locator('.totalsRow').innerText(),/−91,00/)
   await layout(pg)
+  const saveSplit=async()=>{
+    await click(pg,'Сохранить изменения')
+    await pg.locator('dialog[open]').waitFor({state:'hidden'})
+    return (await api(pg,'operation',{...ctx,op,zone:'Europe/Berlin'})).lines
+  }
+  await click(pg,'Изменить')
+  await select(pg,'Категория для всех','Комиссия')
+  await select(pg,'Счёт для всех','Карта')
+  await fill(pg,'Время для всех','14:35')
+  assert.equal(await pg.locator('dialog .part-fields .picker').count(),0)
+  await click(pg,'Настройки позиции 3')
+  await select(pg,'Счёт','Наличные')
+  await select(pg,'Категория','Продукты')
+  await fill(pg,'Время позиции 3','16:15')
+  await layout(pg)
+  const saved=await saveSplit()
+  assert.deepEqual(saved.map(r=>[r.account,r.ref,r.when.slice(11),r.minor,r.tags]),[
+    ['card','fee','14:35:00','-1100',[]],['card','fee','14:35:00','-3000',[tags[0]]],['cash','food','16:15:00','-5000',tags]])
+  await journal.locator('.op-title').filter({hasText:'Покупка · 3 поз.'}).click()
+  await click(pg,'Изменить')
+  assert.equal(await field(pg,'Время для всех').inputValue(),'')
+  await select(pg,'Счёт для всех','Карта')
+  const moved=await saveSplit()
+  assert.ok(moved.every(r=>r.account==='card'))
+  assert.deepEqual(moved.map(r=>r.moment),saved.map(r=>r.moment))
+  await journal.locator('.op-title').filter({hasText:'Покупка · 3 поз.'}).click()
+  await click(pg,'Изменить')
+  // Explicitly choosing the first time must also update the last line.
+  await fill(pg,'Время для всех','14:35')
+  const unified=await saveSplit()
+  assert.ok(unified.every(r=>r.account==='card'&&r.when===saved[0].when))
+  assert.deepEqual(unified.map(r=>r.ref),['fee','fee','food'])
+  await journal.locator('.op-title').filter({hasText:'Без источника · 2 поз.'}).click()
+  await click(pg,'Изменить')
+  await button(pg,'Источник для всех · Без источника').waitFor()
+  assert.equal(await pg.locator('dialog .received').count(),0)
   await close(pg)
+  console.log('OK shared and per-line split edits, persisted tags and mixed times, grouped income')
   await click(pg,'Тёмная тема')
   console.log('OK multiple exception tags, split receipt, monthly totals, temporary report override and journal drill-down')
 }

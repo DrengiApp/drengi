@@ -229,8 +229,6 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .clock input::-webkit-calendar-picker-indicator {display:none}
 .clock input:focus,.searchbox input:focus,.amount-shell input:focus {box-shadow:none}
 .part {display:flex;flex-direction:column;gap:13px}
-.divided {background:var(--well);border:1px solid var(--rule);padding:12px;border-radius:12px;gap:8px}
-.divided+.divided {margin-top:10px}
 .amount-group {display:flex;align-items:center;gap:8px}
 .amount-shell {flex:1;border:1px solid var(--edge);background:var(--well);border-radius:12px;padding:8px 10px 8px 15px}
 .composer :is(.amount-shell,.pick-row .picker,.fee .picker,.fee input) {
@@ -282,6 +280,46 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .memo {order:1;min-height:45px;font-weight:400;field-sizing:content;max-height:160px}
 .tags {order:2}
 .part>.picker,.fee>.picker {order:3}
+.composer form {container:entry-fields / inline-size}
+.common-fields {margin-bottom:12px}
+.part.divided {display:grid;grid-template-columns:minmax(0,1fr) clamp(184px,114px + var(--digits),56%) auto;gap:5px 8px;align-items:start;
+  border-top:1px solid var(--rule);padding-block:11px}
+.divided>.tag-input {grid-area:1/1}
+.divided>.amount-group {grid-area:1/2}
+.divided .amount-shell {padding:3px 5px 3px 10px;border-radius:10px}
+.divided .amount-shell .amount-input {font-size:1.07rem;min-height:35px;font-variant-numeric:tabular-nums;text-align:right}
+.divided .amount-shell .picker.small {max-width:52%;padding:5px 7px;gap:4px;font-size:.85rem}
+.part-actions {grid-area:1/3;gap:0;min-height:44px}
+.part-actions button[aria-expanded=true] {color:var(--mint-text);background:var(--soft)}
+.part-fields,.divided>.tags,.divided>.picker {grid-column:1/-1}
+.part-fields:empty {display:none}
+.part-fields {gap:4px 8px}
+.part-fields .picker.small,.part-fields .clock {color:var(--muted);padding:4px 6px;gap:5px;min-height:32px;max-width:100%;border-color:var(--rule);background:none}
+.part-fields .picker img {width:16px;height:16px}
+.part-fields .clock input {width:auto}
+@container entry-fields (width < 510px) {
+  .part.divided {grid-template-columns:minmax(0,1fr) auto}
+  .divided>.amount-group {grid-area:1/1}
+  .divided>.tag-input {grid-area:2/1/3/-1}
+  .part-actions {grid-area:1/2}
+  .long-amounts .divided>.amount-group {grid-column:1/-1}
+  .long-amounts .divided>.tag-input {grid-column:1}
+  .long-amounts .part-actions {grid-row:2}
+  .long-amounts .amount-shell>.flex {flex-wrap:wrap;justify-content:flex-end}
+  .long-amounts .amount-input {flex:1 0 min(var(--digits),100%)}
+}
+@container entry-fields (width < 370px) {
+  .common-fields .picker {padding-inline:7px;gap:5px;font-size:.9rem}
+  .common-fields .picker.placeholder>.icon:first-child {display:none}
+  .common-fields .picker.placeholder>span {white-space:normal;line-height:1.1}
+  .common-fields {align-items:stretch}
+  .common-fields .picker {flex:1;padding-block:5px}
+}
+@media (pointer:coarse) {
+  .part-fields .picker.small,.part-fields .clock,.part-actions .iconbtn {min-height:44px}
+  .part-actions .iconbtn {width:44px}
+  .divided .amount-shell .amount-input {min-height:44px}
+}
 .extras {margin:9px 0 14px;gap:5px 18px}
 .extras .link {font-size:.89rem;padding:3px 0}
 .extras input {height:15px;width:15px}
@@ -913,7 +951,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .entry-value,.entry time {grid-column:2}
   .extras .link {font-size:.82rem;gap:4px}
   .dual .picker.small {gap:4px;padding-inline:6px}
-  .fee .pick-row,.divided .pick-row {grid-template-columns:minmax(0,1fr)}
+  .fee .pick-row {grid-template-columns:minmax(0,1fr)}
   .betweenAccounts .picker>:first-child:not(span) {display:none}
   .modal-inner {padding:12px}
   .operation-actions .icon {display:none}

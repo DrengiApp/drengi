@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  manualTags,now,prefs,preferred,requestKey,singular,state,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
+  manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
-import {instants,parseDateTime} from './dateTime'
+import {instants,parseDateTime,seconds} from './dateTime'
 import Picker from './Picker.vue'
 import AccountShortcuts from './AccountShortcuts.vue'
 import Money from './Money.vue'
@@ -20,12 +20,17 @@ const editing=!!origin && !props.copy
 const openedZone=zone.value
 const mode=origin?ref<Kind>(kindOf(origin.lines) as Kind):entryKind
 const date=ref(editing?origin!.lines[0].when.slice(0,10):day.value)
-const chosen=computed({get:()=>origin?date.value:day.value,set:(d:string)=>{if(origin)date.value=d;else day.value=d}})
+const chosen=computed<string>({
+  get:()=>origin?date.value:day.value,
+  set:value=>{
+    if(origin)date.value=value
+    else day.value=value
+    for(const p of d.value.parts)p.date=undefined
+  }
+})
 const currentTime=ref(now().slice(11,16))
 const clockTime=(stamp:string)=>stamp.slice(11,stamp.slice(17,19)==='00'?16:19)
-const time=ref(editing?clockTime(origin!.lines[0].when):currentTime.value)
-const fullTime=computed(()=>time.value.length===5?time.value+':00':time.value)
-const offTime=computed(()=>fullTime.value!==currentTime.value+':00')
+const baseTime=ref(editing?clockTime(origin!.lines[0].when):currentTime.value)
 const dateText=ref<string|null>(null), dateInput=ref<HTMLInputElement>(), dateError=ref('')
 const dateErrorId=useId()
 const dateAction=computed(()=>dateText.value===null?'Ввести дату и время текстом':'Применить дату и время')
@@ -33,7 +38,7 @@ const manualTime=ref(editing)
 const form=ref<HTMLFormElement>()
 const saving=ref(false), error=ref(''), exception=ref(false), offsets=ref<string[]>([])
 const calc=ref(false)
-const foldChoice=ref<number>()
+const foldChoice=ref<{index:number;explicit?:boolean}>()
 let request=requestKey()
 const refKind=(kind:Kind)=>kind==='income'?'source':'category'
 const refs=computed(()=>list(refKind(mode.value)))
@@ -42,7 +47,11 @@ const defaultRef=(kind:Kind)=>state.value?.objects.find(o=>o.is_default&&o.kind=
 function part(kind:Kind,old?:Line){
   const account=old?.account||defaultAccount()
   const asset=old?.asset||preferred(account)||mainAsset.value
+  // В другом часовом поясе позиции одного чека могут попасть на разные дни.
+  const when=editing&&old?old.when:''
   return {old,account,asset,manual:!!old,n:old?decimal(old.minor,units.value[asset].scale):'',
+    clock:when&&clockTime(when)!==baseTime.value?clockTime(when):undefined,
+    date:when&&when.slice(0,10)!==chosen.value?when.slice(0,10):undefined,
     ref:old?.ref||defaultRef(kind),
     note:old?.note||'',tags:old?manualTags(old).slice():[] as string[]}
 }
@@ -50,8 +59,8 @@ type Part=ReturnType<typeof part>
 const destination=(from:string)=>accounts.value.find(o=>!o.hidden && !items.value[o.id].debt && o.id!==from)?.id||''
 function draft(k:Kind,lines:Line[]=[]){
   const paired=k==='transfer'||k==='exchange'
-  const a=lines.find(o=>o.kind===k&&BigInt(o.minor)<0n)
-  const b=lines.find(o=>o.kind===k&&BigInt(o.minor)>0n)
+  const a=paired?lines.find(o=>o.kind===k&&BigInt(o.minor)<0n):undefined
+  const b=paired?lines.find(o=>o.kind===k&&BigInt(o.minor)>0n):undefined
   const fee=paired?lines.find(o=>o.kind==='expense'):undefined
   const base=part(k,paired?a:lines[0])
   const dest=b?.account||destination(base.account)
@@ -100,6 +109,44 @@ const fee=computed(()=>{
   return {...f,account,asset,ref:f.ref||(category&&!archivedBy.value.has(category)?category:defaultRef('expense'))}
 })
 const split=computed(()=>d.value.parts.length>1)
+const expanded=ref<Part>()
+const article=computed(()=>mode.value==='income'?'Источник':'Категория')
+const commonAccount=computed(()=>sharedValue(d.value.parts,p=>p.account))
+const commonRef=computed(()=>sharedValue(d.value.parts,p=>p.ref))
+const digits=computed(()=>Math.max(...d.value.parts.map(p=>p.n.length)))
+const clockOf=(p:Part)=>p.clock??baseTime.value
+const stamp=(p:Part)=>seconds((p.date??chosen.value)+' '+clockOf(p))
+function foldFor(p:Part){
+  // Уточнение повторного часа для одной строки не должно менять момент остальных.
+  if(editing&&!foldChoice.value?.explicit&&p.old?.when===stamp(p))return
+  return foldChoice.value?.index
+}
+const commonTime=computed(()=>sharedValue(d.value.parts,clockOf))
+const time=computed({
+  get:()=>commonTime.value??'',
+  set:(v:string)=>{
+    baseTime.value=v
+    for(const p of d.value.parts)p.clock=undefined
+  }
+})
+const offTime=computed(()=>time.value!==currentTime.value)
+const differentAuthors=computed(()=>editing&&sharedValue(d.value.parts,author)===undefined)
+function author(p:Part){
+  const id=p.old?.author??state.value?.viewer.member
+  return id&&items.value[id]?.assigned_to||id
+}
+function changeClock(p:Part,value:string){
+  manualTime.value=true
+  p.clock=value
+  if(commonTime.value!==undefined)expanded.value=p
+  foldChoice.value=undefined
+}
+function setAll(field:'account'|'ref',id:string){
+  for(const p of d.value.parts){
+    if(field==='account')pickAccount(p,id)
+    else p.ref=id
+  }
+}
 const labelSave=computed(()=>editing?'Сохранить изменения':'Создать '+({expense:'расход',income:'доход',transfer:'перевод',exchange:'обмен'}[mode.value]))
 const warning=computed(()=>{
   const accounts=d.value.parts.map(p=>[p.account,p.asset])
@@ -108,11 +155,12 @@ const warning=computed(()=>{
   if(d.value.hasFee)accounts.push([fee.value.account,fee.value.asset])
   const blocked=accounts.find(([a],i)=>{
     const cut=items.value[a]?.through
-    if(!cut||!fullTime.value)return false
-    const old=editing?(d.value.parts[i]?.old||origin!.lines[0]):undefined
-    const when=stamp(old)
-    const times=old&&when===old.when&&foldChoice.value===undefined?[instant(old).valueOf()]:instants(when,zone.value)
-    const ms=times.length===1?times[0]:times[foldChoice.value??-1]
+    const p=d.value.parts[i]||first.value
+    if(!cut||!clockOf(p))return false
+    const old=editing?(p.old||origin!.lines[0]):undefined
+    const when=stamp(p), fold=foldFor(p)
+    const times=old&&when===old.when&&fold===undefined?[instant(old).valueOf()]:instants(when,zone.value)
+    const ms=times.length===1?times[0]:times[fold??-1]
     return ms<=Date.parse(cut)
   })
   if(blocked)
@@ -159,7 +207,7 @@ function resetMessages(){error.value='';exception.value=false;offsets.value=[]}
 watch([mode,chosen,time,d,zone],resetMessages,{deep:true})
 watch([chosen,time,zone],()=>foldChoice.value=undefined,{flush:'sync'})
 function editDate(){
-  dateText.value=fullTime.value+' '+iso(chosen.value)
+  dateText.value=time.value?stamp(first.value).slice(11)+' '+iso(chosen.value):''
   nextTick(()=>dateInput.value?.focus())
 }
 function closeDate(){
@@ -169,12 +217,13 @@ function closeDate(){
 }
 function applyDate(){
   if(dateText.value===null)return true
+  if(!dateText.value&&commonTime.value===undefined){closeDate();return true}
   try{
     const {when,fold}=parseDateTime(dateText.value,zone.value)
     chosen.value=when.slice(0,10)
     time.value=clockTime(when)
     manualTime.value=true
-    if(fold!==undefined)foldChoice.value=fold
+    if(fold!==undefined)foldChoice.value={index:fold,explicit:true}
     closeDate()
     return true
   }catch(e){
@@ -208,9 +257,19 @@ async function toggleTags(){
 }
 function addPart(){
   const p=part(mode.value)
-  p.asset=first.value.asset;p.account=first.value.account
+  p.asset=first.value.asset;p.account=first.value.account;p.manual=first.value.manual
+  if(split.value&&commonRef.value)p.ref=commonRef.value
+  p.clock=first.value.clock
   d.value.parts.push(p)
   nextTick(()=>Array.from(form.value!.querySelectorAll<HTMLInputElement>('.amount-input')).at(-1)?.focus())
+}
+function removePart(i:number){
+  d.value.parts.splice(i,1)
+  if(!split.value){
+    expanded.value=undefined
+    chosen.value=first.value.date??chosen.value
+    time.value=clockOf(first.value)
+  }
 }
 function toggleConvert(){
   if(!d.value.convert)return
@@ -267,21 +326,13 @@ const remainder=computed(()=>{
   const blank=d.value.parts.filter(p=>!p.n)
   return {n,asset:r.asset,blank:n>0n && blank.length===1?blank[0]:undefined}
 })
-function stamp(old?:Line){
-  if(editing && fullTime.value===origin!.lines[0].when.slice(11,19)){
-    const source=(old||origin!.lines[0]).when
-    return chosen.value===origin!.lines[0].when.slice(0,10)?source:chosen.value+' '+source.slice(11)
-  }
-
-  return chosen.value+' '+fullTime.value
-}
 function prepare(){
   const k=mode.value, o=d.value, base=first.value
   if(o.parts.some(p=>!units.value[p.asset]) || (o.convert&&!units.value[o.second]) || (o.hasFee&&!units.value[fee.value.asset]))
     throw Error('Выбери валюту.')
   const value=(p:Part)=>amount(p.n,units.value[p.asset].scale)
   const one=(p:Part,kind:Kind,n:bigint,asset=p.asset,account=p.account,old=p.old)=>({
-    id:editing?old?.id:undefined,when:stamp(old),kind,account,asset,minor:String(n),
+    id:editing?old?.id:undefined,when:stamp(p),fold:foldFor(p),kind,account,asset,minor:String(n),
     ref:kind==='expense'||kind==='income'?p.ref:null,note:p.note,tags:p.tags,manualTags:true,
     previousNote:editing&&old?.mentions?old.note:undefined})
   if(!paired.value) return o.parts.map(p=>one(p,k,(k==='income'?1n:-1n)*value(p)))
@@ -332,8 +383,8 @@ async function submit(once=false,fold?:number){
     if(editing && zone.value!==openedZone)
       throw Error('Часовой пояс изменился. Открой операцию заново, чтобы проверить время.')
     if(!form.value?.reportValidity())return
-    if(fold!==undefined)foldChoice.value=fold
-    const lines=prepare().map(p=>({...p,fold:foldChoice.value}))
+    if(fold!==undefined)foldChoice.value={index:fold}
+    const lines=prepare()
     const date=chosen.value, title=singular[mode.value]
     const {hasFee,previousFee}=d.value
     const remember=state.value!.viewer.admin && hasFee && previousFee!==undefined
@@ -360,11 +411,14 @@ async function submit(once=false,fold?:number){
       </button>
     </nav>
     <form ref="form" autocomplete="off" @submit.prevent="submit()">
-      <fieldset :disabled="saving">
+      <fieldset :disabled="saving" :style="split?{'--digits':digits+'ch'}:undefined" :class="{'long-amounts':split&&digits>9}">
         <div class="between form-date">
           <template v-if="dateText===null">
             <DateNav v-model="chosen" :off-time="offTime" @now="goNow()"/>
-            <label class="clock" :class="{pinned:!origin && manualTime && offTime}" :title="zone"><Icon name="time" :size="16"/><input type="time" v-model="time" :step="time.length>5?1:60" aria-label="Время" required @input="manualTime=true"></label>
+            <label class="clock" :class="{pinned:!origin && manualTime && offTime}" :title="commonTime===undefined?'Разное время позиций':zone">
+              <Icon name="time" :size="16"/>
+              <input type="time" v-model="time" :step="time.length>5?1:60" :aria-label="split?'Время для всех':'Время'" :required="commonTime!==undefined" @input="manualTime=true">
+            </label>
           </template>
           <input v-else ref="dateInput" v-model="dateText" class="date-text" aria-label="Дата и время операции"
             :aria-invalid="!!dateError" :aria-describedby="dateError?dateErrorId:undefined" :title="zone"
@@ -374,8 +428,19 @@ async function submit(once=false,fold?:number){
             @click="dateText===null?editDate():applyDate()"><Icon :name="dateText===null?'edit':'check'" :size="16"/></button>
         </div>
         <p v-if="dateError" :id="dateErrorId" class="warn" role="alert">{{dateError}}</p>
-        <div v-for="(p,i) of d.parts" :key="i" class="part" :class="{divided:split}">
-          <div v-if="split" class="between micro"><strong>Позиция {{i+1}}</strong><button class="iconbtn" type="button" aria-label="Убрать позицию" @click="d.parts.splice(i,1)"><Icon name="close"/></button></div>
+        <div v-if="split" class="pick-row common-fields">
+          <div class="field"><span>{{article}} для всех</span>
+            <Picker :label="article+' для всех'" glyph="catalog" :options="refs" :model-value="commonRef"
+              :placeholder="mode==='income'?'Разные источники':'Разные категории'" @pick="setAll('ref',$event)"/>
+          </div>
+          <div class="field"><span>Счёт для всех</span>
+            <Picker label="Счёт для всех" glyph="wallet" :options="accounts" :model-value="commonAccount"
+              placeholder="Разные счета" @pick="setAll('account',$event)"/>
+          </div>
+          <AccountShortcuts v-if="prefs.showAccountShortcuts" :account="commonAccount||''" label="Избранные счета для всех позиций" @pick="setAll('account',$event)"/>
+        </div>
+        <div v-for="(p,i) of d.parts" :key="p.old?.id??i" class="part" :class="{divided:split}"
+          :role="split?'group':undefined" :aria-label="split?'Позиция '+(i+1):undefined">
           <div class="amount-group" :class="{dual:d.convert}">
             <div class="amount-shell">
               <span v-if="d.convert" class="caption">{{mode==='exchange'?'Продали':'Списать'}}</span>
@@ -404,12 +469,30 @@ async function submit(once=false,fold?:number){
             <button type="button" class="soft" @click="calcNow">=</button>
           </div>
           <TagInput v-model="p.note" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
-          <div class="pick-row" :class="{betweenAccounts:mode==='transfer'}">
-            <div v-if="!paired" class="field"><span>{{mode==='expense'?'Категория':'Источник'}}</span>
-              <Picker :label="mode==='expense'?'Категория':'Источник'" glyph="catalog" v-model="p.ref" :options="refs" :quick-submit="!split" @confirm="submit()"/>
+          <template v-if="split">
+            <div class="part-actions flex">
+              <button v-if="commonRef||commonAccount||commonTime!==undefined" class="iconbtn" type="button"
+                :aria-label="'Настройки позиции '+(i+1)" :title="article+', счёт и время позиции'" :aria-expanded="expanded===p"
+                @click="expanded=expanded===p?undefined:p"><Icon name="filter" :size="16"/></button>
+              <button class="iconbtn" type="button" :aria-label="'Убрать позицию '+(i+1)" title="Убрать позицию" @click="removePart(i)"><Icon name="close"/></button>
+            </div>
+            <div class="part-fields flex wrap">
+              <Picker v-if="!commonRef||expanded===p" :label="article" glyph="catalog" v-model="p.ref" :options="refs" small/>
+              <Picker v-if="!commonAccount||expanded===p" label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" small/>
+              <label v-if="commonTime===undefined||expanded===p||p.date" class="clock" :title="zone">
+                <Icon name="time" :size="15"/><span v-if="p.date">{{iso(p.date)}}</span>
+                <input type="time" :value="clockOf(p)" :step="clockOf(p).length>5?1:60" :aria-label="'Время позиции '+(i+1)" :disabled="dateText!==null"
+                  required @input="changeClock(p,($event.target as HTMLInputElement).value)">
+              </label>
+              <small v-if="differentAuthors&&author(p)" class="inline"><Icon name="person" :size="15"/>{{label(author(p))}}</small>
+            </div>
+          </template>
+          <div v-else class="pick-row" :class="{betweenAccounts:mode==='transfer'}">
+            <div v-if="!paired" class="field"><span>{{article}}</span>
+              <Picker :label="article" glyph="catalog" v-model="p.ref" :options="refs" quick-submit @confirm="submit()"/>
             </div>
             <div class="field"><span>{{mode==='income'?'На счёт':mode==='exchange'?'Счёт обмена':'Со счёта'}}</span>
-              <Picker label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!split&&!paired" @confirm="submit()"/>
+              <Picker label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!paired" @confirm="submit()"/>
             </div>
             <template v-if="mode==='transfer'">
               <button type="button" class="swap iconbtn" title="Поменять счета местами" aria-label="Поменять счета местами" @click="swap" :disabled="d.convert && d.hasFee && !!d.commission.n"><Icon name="transfer"/></button>
