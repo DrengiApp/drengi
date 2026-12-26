@@ -27,9 +27,7 @@ final class McpBudget
             'find_catalog'=>$this->find($args),
             'list_icons'=>self::slice(array_map(self::icon(...),$this->api->read('icons',null,
                 isset($args['ids']) ? ['ids'=>implode(',',$args['ids'])] : [])['items']),$args),
-            'get_icon'=>self::icon($this->api->read('icon',$args['id'],[]))+[
-                'mimeType'=>'image/png','png'=>$this->db->fetchOne('SELECT png FROM icons WHERE id=?',[$args['id']]),
-            ],
+            'get_icon'=>$this->getIcon($args['id'],$profile['permissions']),
             'breakdown'=>$this->breakdown($args,$profile),
             'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],
                 !empty($args['timeDetails'])?['timeDetails'=>'true']:[]))+['timezone'=>$this->zone],
@@ -44,7 +42,17 @@ final class McpBudget
 
     private static function icon(array $data): array
     {
-        return array_intersect_key($data,['id'=>true,'createdAt'=>true,'url'=>true]);
+        return array_intersect_key($data,array_flip(['id','createdAt','url','version','deleteBlocked','accountIds','folderIds']));
+    }
+
+    private function getIcon(string $id, array $permissions): array
+    {
+        $data = $this->api->read('icon',$id,[]);
+        // Show the impact of replacement. API detail already includes usage for callers allowed to delete.
+        if (in_array('catalog:update',$permissions,true) && !in_array('catalog:delete',$permissions,true)) {
+            $data += Icons::usage($this->db,$id);
+        }
+        return self::icon($data)+['mimeType'=>'image/png','png'=>$this->db->fetchOne('SELECT png FROM icons WHERE id=?',[$id])];
     }
 
     private static function receipt(array $data): array
@@ -74,16 +82,26 @@ final class McpBudget
             if (!$saved['replayed']) $saved['item'] = $this->catalog($catalog)[$saved['resourceId']];
             return $saved;
         }
-        if ($tool==='edit_account_description') {
+        if ($tool==='create_icon' || $tool==='edit_icon' || $tool==='delete_icon') {
+            $method = match ($tool) {'create_icon'=>'POST','edit_icon'=>'PATCH','delete_icon'=>'DELETE'};
+            $id = $args['id']??null;
+            unset($args['id']);
+            $saved = self::receipt($this->api->mcpWrite($id===null?'icons':'icon',$id,$request,$args,$method));
+            if (!$saved['replayed'] && $method!=='DELETE') {
+                $saved['item'] = self::icon($this->api->read('icon',$saved['resourceId'],[]));
+            }
+            return $saved;
+        }
+        if ($tool==='edit_account_description' || $tool==='set_account_icon') {
             $id = $args['id'];
             unset($args['id']);
-            return self::receipt($this->api->mcpWrite('account',$id,$request,$args));
+            return self::receipt($this->api->mcpWrite('account',$id,$request,$args,'PATCH'));
         }
         if ($tool==='edit_transaction' || $tool==='void_transaction') {
             $resource = $tool==='edit_transaction' ? 'transaction' : 'void';
             $id = $args['id'];
             unset($args['id']);
-            $saved = $this->api->mcpWrite($resource,$id,$request,$args);
+            $saved = $this->api->mcpWrite($resource,$id,$request,$args,$resource==='transaction'?'PATCH':'POST');
         } else {
             $fields = ['lines'=>self::createLines($tool,$args)]+array_intersect_key($args,array_flip(['reason','timezone']));
             $saved = $this->api->mcpWrite('transactions',null,$request,$fields);

@@ -3,7 +3,7 @@ import {computed,ref,useId} from 'vue'
 import {account,api,Failure,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
 import ApiConnection from './ApiConnection.vue'
 import Credentials from './Credentials.vue'
-import KeyRights,{actions,canMerge,catalogActions,scopes} from './KeyRights.vue'
+import KeyRights,{actions,canMerge,catalogActions,mcpCatalogActions,scopes} from './KeyRights.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -23,10 +23,11 @@ const duration=ref('180d')
 const scope=ref<ApiKey['scope']>('identity')
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
-function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites']){
+function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites'],mcp=false){
   const list=[]
+  const labels=mcp?mcpCatalogActions:catalogActions
   if(ops.length)list.push('Операции — '+ops.map(r=>actions[r].toLowerCase()).join(', '))
-  if(catalog.length)list.push('Справочники — '+catalog.map(r=>catalogActions[r].toLowerCase()).join(', ')+(canMerge(catalog)?', объединять':''))
+  if(catalog.length)list.push('Справочники — '+catalog.map(r=>labels[r].toLowerCase()).join(', ')+(!mcp&&canMerge(catalog)?', объединять':''))
   return list.join(' · ')||'Без записи'
 }
 function show(next?:keyof typeof titles){
@@ -110,7 +111,7 @@ async function revoke(){
             <template v-else>до отзыва</template>
           </small>
           <small>{{scopes[key.scope]}}</small>
-          <small>{{summary(key.writes,key.catalogWrites)}}</small>
+          <small>{{summary(key.writes,key.catalogWrites,!!key.redirect)}}</small>
           <small v-if="key.lastUsed!==null" class="usage">
             {{key.trackedSince===null?'Последнее использование':'Последняя известная запись'}}
             <time :datetime="new Date(key.lastUsed*1000).toISOString()" :title="zone">{{timestamp(key.lastUsed)}}</time>
@@ -142,7 +143,7 @@ async function revoke(){
       <button class="soft" @click="back">Готово</button>
     </template>
     <form v-else-if="screen==='extend'&&selected" class="stack" method="post" action="/api/oauthExtend" @submit.prevent="submit">
-      <p>«<bdi>{{selected.name}}</bdi>» · <bdi>{{selected.redirect}}</bdi><br>{{scopes[selected.scope]}}<br>{{summary(selected.writes,selected.catalogWrites)}}</p>
+      <p>«<bdi>{{selected.name}}</bdi>» · <bdi>{{selected.redirect}}</bdi><br>{{scopes[selected.scope]}}<br>{{summary(selected.writes,selected.catalogWrites,true)}}</p>
       <small v-if="selected.expires">Сейчас доступ действует до {{timestamp(selected.expires)}}.</small>
       <OAuthDuration v-model="duration" :busy="busy"/>
       <div class="flex wrap">

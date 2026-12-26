@@ -129,7 +129,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   for(const name of ['create_expense','create_income','create_transfer','create_exchange','edit_transaction']){
     assert.match(tools.find(t=>t.name===name).inputSchema.properties.timezone.description,priority)
   }
-  assert.equal(tools.length,20)
+  assert.equal(tools.length,21)
   assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','apply_time_change','void_transaction'])
   assert.ok(tools.find(t=>t.name==='preview_time_change').annotations.readOnlyHint)
   assert.ok(tools.every(t=>t.annotations.readOnlyHint || t.annotations.idempotentHint && t.inputSchema.required.includes('requestId')))
@@ -156,7 +156,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const tool='edit_account_description'
   assert.equal((await rpc('tools/call',{name:tool})).error.code,-32602)
   const updater=await connect({scope:'catalog',catalogWrites:['update']})
-  assert.deepEqual(await updater.list(),['get_budget','find_catalog','list_icons','get_icon',tool,'request_status'])
+  assert.deepEqual(await updater.list(),['get_budget','find_catalog','list_icons','get_icon',tool,'set_account_icon','edit_icon','request_status'])
   const account=async()=> (await updater.call('find_catalog',{catalog:'accounts',query:'Проекты / Мастерская'})).items[0]
   assert.equal((await account()).iconId,null)
   const {op:icon}=await browser('icon',{pixels:Buffer.alloc(64*64*4,190).toString('base64'),request:randomUUID()})
@@ -171,7 +171,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const filtered=await updater.call('list_icons',{ids:['missing',icon,icon]})
   assert.equal(filtered.items.length,1)
   const [listed]=filtered.items
-  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','url'])
+  assert.deepEqual(Object.keys(listed).sort(),['createdAt','id','url','version'])
   assert.equal(listed.id,icon)
   assert.ok(Number.isFinite(Date.parse(listed.createdAt)))
   assert.equal(new URL(listed.url).origin,new URL(base).origin)
@@ -182,6 +182,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const {result:picture}=await updater.rpc('tools/call',{name:'get_icon',arguments:{id:icon}})
   assert.equal(picture.structuredContent.id,icon)
   assert.equal(picture.structuredContent.url,listed.url)
+  assert.equal(picture.structuredContent.version,listed.version)
   assert.deepEqual(picture.structuredContent,JSON.parse(picture.content[0].text))
   assert.equal(picture.structuredContent.png,undefined)
   assert.equal(picture.content[1].type,'image')
@@ -207,6 +208,9 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   await updater.call(tool,{requestId:randomUUID(),id:categoryId,description,expectedVersion:after.version},'not_found')
   await updater.call(tool,{requestId:randomUUID(),id:folder,description,expectedVersion:after.version})
   assert.equal((await account()).path,'Проекты / Мастерская')
+  const remover=await connect({scope:'catalog',catalogWrites:['delete']})
+  await iconWrites({writer,updater,remover,add,account,picture,browser})
+  await remover.revoke()
   await updater.revoke()
   const found=await call('find_catalog',{catalog:'categories',query:'Дом / Ремонт'})
   assert.deepEqual(found.items.map(i=>i.id),[categoryId])
@@ -321,4 +325,73 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   await writer.revoke()
   await restricted.revoke()
   console.log('OK MCP: five catalogs, create-only rights, receipts, atomic transfers, edits, cancellations, replay and conflicts')
+}
+
+async function iconWrites({writer,updater,remover,add,account,picture,browser}){
+  assert.deepEqual(await remover.list(),['get_budget','find_catalog','list_icons','get_icon','delete_icon','request_status'])
+  for(const [key,name] of [[writer,'edit_icon'],[updater,'delete_icon'],[remover,'create_icon']]){
+    assert.equal((await key.rpc('tools/call',{name})).error.code,-32602)
+  }
+  const old=picture.structuredContent, before=await account()
+  const edit={id:old.id,requestId:randomUUID(),expectedVersion:before.version}
+  await updater.call('edit_icon',edit,'invalid_parameter')
+  await updater.call('edit_icon',{...edit,expectedVersion:old.version,resetUrl:true},'version_conflict')
+  const {large}=require('./api.cjs').iconFiles()
+  const prefix='data:image/png;base64,'
+  const replacement=await updater.call('edit_icon',{...edit,url:prefix+large.toString('base64')})
+  assert.deepEqual(replacement.item,{id:old.id,createdAt:old.createdAt,url:old.url,version:replacement.version})
+  assert.equal((await account()).iconId,old.id)
+  const pixels=Buffer.from(await (await fetch(old.url)).arrayBuffer())
+  assert.deepEqual([pixels.readUInt32BE(16),pixels.readUInt32BE(20)],[64,64])
+  assert.notEqual(pixels.toString('base64'),picture.content[1].data)
+  for(const url of ['https://drengi.example.com/icon.png',prefix+'!!']){
+    await writer.call('create_icon',{requestId:randomUUID(),url},'invalid_parameter')
+  }
+  const upload={requestId:randomUUID(),url:prefix+picture.content[1].data}
+  const created=await writer.call('create_icon',upload)
+  const id=created.resourceId
+  assert.deepEqual([created.resource,created.action,created.item.id],['icons','create',id])
+  assert.equal((await writer.call('create_icon',{...upload,requestId:randomUUID()},'write_conflict')).error.existing,id)
+  const rotate={requestId:randomUUID(),id,expectedVersion:created.version,resetUrl:true}
+  const rotated=await updater.call('edit_icon',rotate)
+  assert.notEqual(rotated.item.url,created.item.url)
+  assert.equal((await fetch(created.item.url)).status,404)
+  assert.equal((await updater.call('edit_icon',rotate)).replayed,true)
+  const folder=await add('accounts','С иконкой',{kind:'folder',iconId:id})
+  const set={requestId:randomUUID(),id:before.id,expectedVersion:(await account()).version,iconId:id}
+  await updater.call('set_account_icon',{...set,expectedVersion:before.version},'version_conflict')
+  await updater.call('set_account_icon',set)
+  assert.equal((await account()).iconId,id)
+  const used=await remover.call('get_icon',{id})
+  assert.ok(used.deleteBlocked)
+  assert.deepEqual([used.accountIds,used.folderIds],[[before.id],[folder]])
+  assert.deepEqual(await updater.call('get_icon',{id}),used)
+  assert.equal((await writer.call('get_icon',{id})).accountIds,undefined)
+  const remove={id,requestId:randomUUID(),expectedVersion:used.version}
+  const blocked=await remover.call('delete_icon',remove,'catalog_in_use')
+  assert.deepEqual([blocked.error.accountIds,blocked.error.folderIds],[[before.id],[folder]])
+  for(const target of [before.id,folder]){
+    await updater.call('set_account_icon',{id:target,requestId:randomUUID(),expectedVersion:(await account()).version,iconId:null})
+  }
+  assert.equal((await account()).iconId,null)
+  await remover.call('delete_icon',remove,'version_conflict')
+  const free=await remover.call('get_icon',{id})
+  const drop={...remove,requestId:randomUUID(),expectedVersion:free.version}
+  // An avatar can start using the icon without changing the catalog version.
+  const {member}=await writer.call('get_budget')
+  const avatar=(icon,previous)=>browser('profile',{target:member.id,name:member.name,icon,previous:{name:member.name,icon:previous,active:true}})
+  await avatar(id,null)
+  const linked=await updater.call('get_icon',{id})
+  assert.deepEqual(linked,{...free,deleteBlocked:used.deleteBlocked,accountIds:[],folderIds:[]})
+  await updater.call('edit_icon',{...drop,requestId:randomUUID(),url:upload.url},'catalog_in_use')
+  await remover.call('delete_icon',drop,'catalog_in_use')
+  await avatar(null,id)
+  assert.equal((await remover.call('delete_icon',drop)).action,'delete')
+  assert.equal((await remover.call('delete_icon',drop)).replayed,true)
+  assert.equal((await remover.call('request_status',{requestId:drop.requestId})).resourceId,id)
+  await remover.call('get_icon',{id},'not_found')
+  assert.equal((await fetch(rotated.item.url)).status,404)
+  const replay=await writer.call('create_icon',upload)
+  assert.ok(replay.replayed && !replay.item)
+  console.log('OK MCP icons: 5 MiB replacement, creation, assignment, public link reset, deletion, permissions and replay')
 }

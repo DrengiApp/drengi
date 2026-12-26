@@ -399,10 +399,10 @@ final class ApiV1
         return $this->apply($resource,$id,$right,$data,$body,'API');
     }
 
-    public function mcpWrite(string $resource, ?string $id, string $request, array $fields): array
+    public function mcpWrite(string $resource, ?string $id, string $request, array $fields, string $method='POST'): array
     {
         $request = strtolower($request);
-        $right = $this->writeAccess($resource,in_array($resource,['transaction','account'],true)?'PATCH':'POST',$request);
+        $right = $this->writeAccess($resource,$method,$request);
         if (isset($fields['lines'])) $fields['lines'] = array_map(static fn($row)=>(object)$row,$fields['lines']);
         return $this->apply($resource,$id,$right,compact('request'),(object)$fields,'MCP');
     }
@@ -412,11 +412,13 @@ final class ApiV1
         $merge = $right===self::MERGE;
         $catalog = $merge || str_starts_with($right,'catalog:');
         if (!$catalog) $data['op'] = $id??'';
-        if ($id!==null && !$merge && $right!=='catalog:delete') {
+        if ($id!==null && !$merge && !isset($data['ifMatch'])) {
             $version = $body->expectedVersion??null;
             Problem::check(is_string($version) && ctype_digit($version) && (string)(int)$version===$version,
                 'Передай текущую версию в expectedVersion.');
-            $data['version'] = (int)$version;
+            // MCP sends the version it read. Derive the same precondition without looking up a possibly replayed deletion.
+            if ($right==='catalog:delete') $data['ifMatch'] = ApiCatalog::etag($this->identity['id'],$resource,$id,(int)$version);
+            else $data['version'] = (int)$version;
             unset($body->expectedVersion);
         }
         if (property_exists($body,'reason')) {

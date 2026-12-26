@@ -110,8 +110,12 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   assert.equal(await pg.locator(':focus').innerText(),'Отклонить')
   assert.equal(await duration.inputValue(),'180d')
   await pg.getByLabel('Весь учёт, включая операции и выписки').check()
-  await pg.getByLabel('Добавлять элементы справочников').check()
-  assert.equal(await pg.getByLabel('Удалять элементы справочников').count(),0)
+  for(const label of ['Добавлять элементы справочников и иконки','Редактировать описания, иконки и публичные ссылки на них','Удалять свободные иконки']){
+    const option=pg.getByRole('checkbox',{name:label})
+    assert.equal(await option.isChecked(),false)
+    await option.check()
+  }
+  assert.equal(await pg.getByText(/объединять дубли/).count(),0)
   await pg.locator('details summary').click()
   await layout(pg)
   await click(pg,await pg.getByRole('button',{name:'Светлая тема'}).count()?'Светлая тема':'Тёмная тема')
@@ -121,7 +125,8 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   await click(pg,'Подтвердить вход')
   const code=(await callback()).get('code')
   assert.ok(code)
-  await api(pg,'oauthApprove',{...consent,scope:'ledger',catalogWrites:['delete']},422)
+  for(const catalogWrites of [['delete','delete'],['merge']])await api(pg,'oauthApprove',{...consent,scope:'ledger',catalogWrites},422)
+  await api(pg,'oauthApprove',{...consent,scope:'identity',catalogWrites:['delete']},422)
   for(const value of ['once','365d',null,180])await api(pg,'oauthApprove',{...consent,duration:value},422)
   await api(pg,'oauthApprove',{...consent,ticket:await begin(accessOnly),duration:'until_revoked'},422)
   const extend=(key,value='until_revoked')=>({book,...context,identity:id,id:key.id,previous:key.expires,duration:value})
@@ -144,6 +149,18 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   for(const path of ['api/v1','api/v1/budgets/'+book])assert.equal((await fetch(base+path,{headers:mcp.headers})).status,401)
   const tools=await mcp.list()
   assert.ok(tools.includes('create_catalog_item')&&!tools.includes('create_expense'))
+  const schema=(await mcp.rpc('tools/list')).result.tools
+  for(const name of ['create_icon','edit_icon','set_account_icon','delete_icon']){
+    const tool=schema.find(t=>t.name===name)
+    assert.equal(tool.annotations.readOnlyHint,false)
+    assert.equal(tool.annotations.destructiveHint,name!=='create_icon')
+    assert.ok(tool.annotations.idempotentHint && tool.inputSchema.required.includes('requestId'))
+    if(name!=='create_icon')assert.ok(tool.inputSchema.required.includes('expectedVersion'))
+  }
+  const icon=await mcp.call('create_icon',{requestId:randomUUID(),
+    url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='})
+  const edit=await mcp.call('edit_icon',{requestId:randomUUID(),id:icon.resourceId,expectedVersion:icon.version,resetUrl:true})
+  assert.equal((await mcp.call('delete_icon',{requestId:randomUUID(),id:icon.resourceId,expectedVersion:edit.version})).action,'delete')
   const requestId=randomUUID()
   const made=await mcp.call('create_catalog_item',{requestId,catalog:'tags',name:'Через OAuth'})
   const refresh={grant_type:'refresh_token',refresh_token:issued.refresh_token}
@@ -166,6 +183,8 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   await pg.goto(base+'?book='+book)
   await click(pg,'Настройки')
   await click(pg,'API-ключи')
+  await pg.getByText(/Справочники — .*удалять свободные иконки/).waitFor()
+  assert.equal(await pg.getByText(/Справочники — .*объединять/).count(),0)
   await click(pg,'Продлить')
   assert.equal(await duration.inputValue(),'180d')
   await duration.selectOption('until_revoked')

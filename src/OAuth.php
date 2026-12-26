@@ -247,7 +247,6 @@ final readonly class OAuth
             $data['refresh'] && in_array($duration,['30d','180d','until_revoked'],true),'Проверь срок доступа.');
         $db->executeStatement('DELETE FROM api_keys WHERE member=? AND id IN (
             SELECT key_id FROM oauth_grants WHERE expires<=clock_timestamp())',[$owner]);
-        Problem::check(in_array($p['catalogWrites']??[],[[],['create']],true),'Проверь права справочников.');
         $key = (new ApiKeys($db))->issue([
             'owner'=>$owner,'name'=>'OAuth · '.mb_substr($data['name'],0,58).' · '.bin2hex(random_bytes(4)),
             'scope'=>$p['scope']??'identity','writes'=>$p['writes']??[],'catalogWrites'=>$p['catalogWrites']??[],

@@ -704,6 +704,16 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
   console.log('OK v1 independent catalog permissions, six catalogs, instruments, shared revisions, history and retries')
 }
 
+module.exports.iconFiles=function(){
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAD0lEQVQImWNUMnZhYGAAAALpAJvGRxXRAAAAAElFTkSuQmCC','base64')
+  // A valid 5 MiB file tests both HTTP body limits and removal of PNG metadata.
+  const text=Buffer.alloc(5*1024*1024-png.length,65)
+  text.writeUInt32BE(text.length-12)
+  text.write('tEXtNote\0',4)
+  text.writeUInt32BE(require('node:zlib').crc32(text.subarray(4,-4)),text.length-4)
+  return {png,large:Buffer.concat([png.subarray(0,-12),text,png.subarray(-12)])}
+}
+
 async function iconWrites({add,edit,drop,editor,actions,links,read,send,inline,make,modify,browser,member}){
   const create=actions.createIcon, source={url:inline.url}
   assert.deepEqual(create,{method:'POST',href:links.icons})
@@ -713,13 +723,7 @@ async function iconWrites({add,edit,drop,editor,actions,links,read,send,inline,m
     for(const [key,value] of Object.entries(fields))body.set(key,value)
     return body
   }
-  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAD0lEQVQImWNUMnZhYGAAAALpAJvGRxXRAAAAAElFTkSuQmCC','base64')
-  // A valid 5 MiB file tests both HTTP body limits and removal of PNG metadata.
-  const text=Buffer.alloc(5*1024*1024-png.length,65)
-  text.writeUInt32BE(text.length-12)
-  text.write('tEXtNote\0',4)
-  text.writeUInt32BE(require('node:zlib').crc32(text.subarray(4,-4)),text.length-4)
-  const large=Buffer.concat([png.subarray(0,-12),text,png.subarray(-12)])
+  const {png,large}=module.exports.iconFiles()
   await send(add,create,'file=test',415,randomUUID(),{'Content-Type':'application/x-www-form-urlencoded'})
   for(const invalid of [{},{url:'https://drengi.example.com/image.png'},{url:'data:image/png;base64,!!'},
     {url:'data:image/jpeg;base64,'+png.toString('base64')},{...source,resetUrl:true},{...source,other:1},

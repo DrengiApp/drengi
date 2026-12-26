@@ -47,7 +47,8 @@ final readonly class Mcp implements ToolHandlerInterface
             ]));
             $http = new ServerRequest('POST',$resource,$headers,$request->getContent());
             $result = $builder->build()->run(new StreamableHttpTransport($http,
-                middleware:[new DnsRebindingProtectionMiddleware([parse_url($origin,PHP_URL_HOST)])]));
+                middleware:[new DnsRebindingProtectionMiddleware([parse_url($origin,PHP_URL_HOST)])],
+                maxBodyBytes:array_intersect(['catalog:create','catalog:update'],$permissions) ? 8*1024*1024 : 256*1024));
             return new Response((string)$result->getBody(),$result->getStatusCode(),$result->getHeaders());
         } catch (Problem $e) {
             $challenge = 'Bearer resource_metadata="'.$origin.'/.well-known/oauth-protected-resource/mcp/'.$budget.'", scope="mcp"';
@@ -68,6 +69,9 @@ final readonly class Mcp implements ToolHandlerInterface
             $data = ($this->inBook)($write,fn($api,$db)=>(new McpBudget($api,$db))->call($this->tool->name,$arguments));
         } catch (Problem $e) {
             $data = ['error'=>['code'=>Api::problemCode($e,$write),'message'=>$e->getMessage()]];
+            if (in_array($this->tool->name,['create_icon','edit_icon','delete_icon'],true)) {
+                $data['error'] += array_intersect_key($e->fields,['existing'=>true,'accountIds'=>true,'folderIds'=>true]);
+            }
         } catch (\Throwable $e) {
             error_log('Drengi MCP tool: '.$e::class.' in '.basename($e->getFile()).':'.$e->getLine());
             $data = ['error'=>['code'=>'internal_error','message'=>'Не удалось подтвердить результат.']];
