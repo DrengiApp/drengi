@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,watch} from 'vue'
 import {accounts,api,books,bookUrl,bootstrap,changes,items,requestKey,savePreferences,state,toast,type Filters,type Go} from './model'
-import {activeLink,debtInvite,linked,linkError,linksReady,refreshLinks,requestSync} from './debts'
+import {activeLink,debtInvite,linked,linkError,linksReady,refreshLinks,requestSync,type DebtScope} from './debts'
 import DebtSheet from './DebtSheet.vue'
 import Icon from './Icon.vue'
 import InvitationLink from './InvitationLink.vue'
@@ -13,7 +13,11 @@ const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{open:[id:string]}>()
 const account=ref(p.initial?.account||'')
 const code=ref(debtInvite.value),join=ref(!!code.value||p.initial?.account==='')
-const balances=ref(false),notes=ref(false),consent=ref(false),create=ref(false),newName=ref('')
+const scopes:Record<DebtScope,string>={
+  balances:'Только остатки',history:'Остатки и движения',notes:'Остатки, движения и примечания'
+}
+const offered=ref<DebtScope>('history')
+const consent=ref(false),create=ref(false),newName=ref('')
 const busy=ref(false),error=ref(''),disconnect=ref(false)
 const invitation=ref<{code:string;expires:number;id:string}>()
 const debts=computed(()=>accounts.value.filter(a=>items.value[a.id]?.debt&&!a.hidden))
@@ -34,7 +38,7 @@ watch(()=>selected.value?.state==='invite'&&selected.value.expires,(expires,_,cl
 },{immediate:true})
 const lifetime=computed(()=>minutes.value===1?'меньше минуты':'ещё '+minutes.value+' мин')
 const parsed=computed(()=>code.value.trim().match(/^(https?:\/\/[^/?#\s]+)\/#debt=link1-(history|notes|balances)-[0-9a-f]{64}$/))
-const scope=computed(()=>join.value?parsed.value?.[2]:balances.value?'balances':notes.value?'notes':'history')
+const scope=computed(()=>join.value?parsed.value?.[2]:offered.value)
 const withNotes=computed(()=>scope.value==='notes')
 const admin=computed(()=>state.value?.viewer.admin)
 const making=computed(()=>join.value&&(create.value||!eligible.value.length))
@@ -135,7 +139,7 @@ async function retry(){
           <Notice :error="selected.issue||''"/>
           <button v-if="selected.issue" class="link" :disabled="selected.busy" @click="retry">Повторить</button>
         </template>
-        <small>{{selected.scope==='balances'?'Только остатки':selected.notes?'С обменом примечаниями':'Без примечаний'}}</small>
+        <small>{{scopes[selected.scope]}}</small>
         <button class="link negative" :disabled="busy" @click="cancel">{{selected.state==='invite'?'Отозвать ссылку':'Отменить подключение'}}</button>
       </div>
       <div v-else-if="!admin" class="stack debt-setup">
@@ -167,12 +171,15 @@ async function retry(){
         <button v-if="join&&eligible.length" class="link" type="button" :disabled="busy" @click="create=!create">
           {{create?'Выбрать существующий счёт':'Создать новый счёт'}}
         </button>
-        <label v-if="!join" class="inline"><input type="checkbox" v-model="balances" :disabled="busy" @change="notes=false">Только остатки</label>
+        <fieldset v-if="!join" class="radio-options" aria-label="Что показывать друг другу" :disabled="busy">
+          <label v-for="(label,value) in scopes" :key="value">
+            <input type="radio" name="debtScope" v-model="offered" :value="value">{{label}}
+          </label>
+        </fieldset>
         <p v-if="scope==='balances'">Участники обоих бюджетов увидят только текущие остатки по валютам и время расчёта. Без движений, примечаний и подтверждений.</p>
         <template v-else-if="scope">
           <p>Участники обоих бюджетов увидят начальные остатки, все движения с точным временем, валютой и суммой, а также старые и новые подтверждения.</p>
           <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете.</small>
-          <label v-if="!join" class="inline"><input type="checkbox" v-model="notes" :disabled="busy">Показывать друг другу примечания</label>
         </template>
         <div v-if="withNotes" class="stack debt-consent">
           <strong>Откроется полный текст примечаний.</strong>
