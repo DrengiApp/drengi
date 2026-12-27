@@ -5,6 +5,7 @@ import Credentials from './Credentials.vue'
 import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
+import {debtInvite} from './debts'
 
 const invite=ref<InviteInfo>(), error=ref(''), profile=ref(''), busy=ref(false), register=ref(true)
 const signup=ref(false),installation=ref<InstallationInvite>()
@@ -32,6 +33,7 @@ async function preview(){
 }
 if(inviteToken!==null)void preview()
 async function signedIn(){
+  if(debtInvite.value){history.replaceState(null,'',debtInvite.value);location.reload();return}
   if(inviteToken!==null){
     // The invitation can already have been accepted in another tab.
     if(!invite.value || !openIfMember(invite.value.book))await preview()

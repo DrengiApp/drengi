@@ -404,7 +404,6 @@ final class Api
             return new Response($data,200,['Content-Type'=>'application/zip',
                 'Content-Disposition'=>'attachment; filename="'.$name.'"']);
         }
-        if ($action==='debtChange') return (new DebtLinks($db,$this->origin()))->change($p);
         if ($action==='debtList' || $action==='debtView' || ($action==='exportTable' && ($p['view']??null)==='peer')) {
             $view=new DebtView($db,$this->origin(),$zone);
             return match ($action) {
@@ -430,6 +429,13 @@ final class Api
             ? $this->confirmationKey($request,'time:'.$viewer['access_id']) : $this->digest($request);
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$session))->run($command,$data);
+        if ($action==='debtChange') {
+            if (($p['action']??'')==='join' && isset($p['newName'])) {
+                $created=$edit('add',['kind'=>'account','name'=>$p['newName'],'debt'=>true,'request'=>$p['request']??null]);
+                $p['account']=$created['op'];
+            }
+            return (new DebtLinks($db,$this->origin()))->change($p)+['account'=>$p['account']];
+        }
         // Keep both settings under one request ID in the same transaction as the name/ID change.
         if ($action==='renameBook') {
             $settings=[];

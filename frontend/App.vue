@@ -17,6 +17,8 @@ import Entry from './Entry.vue'
 import Journal from './Journal.vue'
 import Balances from './Balances.vue'
 import Statement from './Statement.vue'
+import Settlements from './Settlements.vue'
+import {debtInvite,followLinks,linked} from './debts'
 import Receipts from './Receipts.vue'
 import ReceiptReview from './ReceiptReview.vue'
 import {receiptCount} from './model'
@@ -45,9 +47,11 @@ function openReceipt(id:string,next=''){
 }
 const queue=ref<InstanceType<typeof Receipts>>()
 const dock:Page[]=['home','balances','report','journal','receipts']
-const short={home:'Ввод',journal:'Журнал',balances:'Остатки',report:'Отчёты',statement:'Выписка',receipts:'Чеки',history:'Правки',catalog:'Справочники'}
-const menuPages=Object.entries(pages).filter(([k])=>k!=='history') as [Page,string][]
-const desktopPages=menuPages.filter(([k])=>k!=='balances')
+const short={...pages,home:'Ввод',journal:'Журнал',history:'Правки'}
+const menuPages=computed(()=>Object.entries(pages).filter(([k])=>k!=='history'&&
+  (k!=='settlements'||page.value===k||Object.keys(linked.value).length)) as [Page,string][])
+const desktopPages=computed(()=>menuPages.value.filter(([k])=>k!=='balances'))
+followLinks()
 watch(state,(v,previous)=>{
   if(v){
     if(!previous && v.viewer.admin){
@@ -105,7 +109,7 @@ function openSettings(){
   history.replaceState(history.state,'',location.pathname+location.search)
 }
 window.addEventListener('hashchange',()=>{
-  if(location.hash.startsWith('#invite='))location.reload()
+  if(location.hash.startsWith('#invite=')||location.hash.startsWith('#debt='))location.reload()
   else openSettings()
 })
 const go:Go=(to,preset)=>{
@@ -185,9 +189,10 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
           <Entry ref="entry" @saved="saved" @busy="saving=$event"/>
           <Journal daily :go="go" :saving="saving" :reset="reset" @open="op=$event"/>
         </div>
-        <KeepAlive :max="5">
+        <KeepAlive :max="5" exclude="Settlements">
           <Journal v-if="page==='journal'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
           <Statement v-else-if="page==='statement'" :initial="initial" :go="go" @open="op=$event" @receipt="openReceipt" :key="page+revision"/>
+          <Settlements v-else-if="page==='settlements'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
           <Receipts ref="queue" v-else-if="page==='receipts'" :key="page+revision" @review="openReceipt"/>
           <Report v-else-if="page==='report'" :initial="initial" :go="go" :key="page+revision"/>
           <Catalog v-else-if="page==='catalog'" :initial="initial" :go="go" @receipt="openReceipt" :key="page+revision"/>
@@ -228,6 +233,10 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
           <Icon :name="dark?'sun':'moon'"/>
         </button>
       </div>
+      <label v-if="debtInvite" class="field">Приглашение к взаиморасчётам
+        <input readonly :value="debtInvite" autocomplete="off" spellcheck="false" @focus="($event.target as HTMLInputElement).select()">
+        <small>Войди в свой бюджет. Если он на другом сервере, скопируй ссылку и вставь в настройках долгового счёта там.</small>
+      </label>
       <template v-if="replaced">
         <h1>Данные бюджета заменены</h1>
         <p role="alert">Чтобы не записать старый черновик в новый бюджет, открой обновлённую версию.</p>

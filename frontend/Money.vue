@@ -16,9 +16,9 @@ document.addEventListener('visibilitychange',conceal)
 watch(hidden,conceal)
 </script>
 <script setup lang="ts">
-const p=defineProps<{n:string|bigint;asset:string;signed?:boolean;absolute?:boolean;plain?:boolean}>()
+const p=defineProps<{n:string|bigint;asset:string|{code:string;name:string;scale:number};signed?:boolean;absolute?:boolean;plain?:boolean}>()
 const key=useId()
-const c=computed(()=>knownUnit(p.asset))
+const c=computed(()=>typeof p.asset==='string'?knownUnit(p.asset):p.asset)
 const digits=computed(()=>{
   const [main,tail]=decimal(p.n,c.value?.scale??2).split(',')
   return [main.replace(/\B(?=(\d{3})+(?!\d))/g,' '),tail]

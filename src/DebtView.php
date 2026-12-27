@@ -37,11 +37,17 @@ final readonly class DebtView
         foreach ($this->db->iterateAssociative('SELECT * FROM debt_links WHERE expires IS NULL OR expires>now()') as $link) {
             $peer=$this->links->peer($link,$through);
             $equal=null;
+            $differences=[];
             if ($peer) {
                 $mine=(new DebtLedger($this->db,$link))->read(balanceAt:$through);
-                $equal=DebtComparison::compare($mine,$peer,DebtLinks::pairs($link),$through)['equal'];
+                $result=DebtComparison::compare($mine,$peer,DebtLinks::pairs($link),$through);
+                $equal=$result['equal'];
+                foreach ($result['balances'] as $b) {
+                    if ($b['difference']==='0') continue;
+                    $differences[]=['scale'=>$b['scale'],'code'=>($b['own']??$b['peer'])['code'],'minor'=>$b['difference']];
+                }
             }
-            $out[]=self::status($link)+compact('equal');
+            $out[]=self::status($link)+compact('equal','differences');
         }
         return $out;
     }

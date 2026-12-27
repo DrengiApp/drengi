@@ -13,6 +13,7 @@ import JournalRows from './JournalRows.vue'
 import Filters from './Filters.vue'
 import BulkActions from './BulkActions.vue'
 import TableExport from './TableExport.vue'
+import DebtStrip from './DebtStrip.vue'
 
 const p=defineProps<{daily?:boolean;initial?:Partial<Query>;go:Go;reset?:number;saving?:boolean}>()
 const emit=defineEmits<{open:[id:string]}>()
@@ -127,6 +128,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         </button>
       </template>
     </template>
+    <DebtStrip v-if="!daily&&filter.account" :filters="filter" :go="go"/>
     <button v-if="filter.exactRef" @click="filter.exactRef=false" class="chip">Только сама статья<Icon name="close" :size="13"/></button>
     <button v-if="filter.exceptions" @click="delete filter.exceptions" class="chip">{{exceptionLabels[filter.exceptions]}}<Icon name="close" :size="13"/></button>
     <button v-if="filtered" @click="reset" class="chip">Сбросить фильтры<Icon name="close" :size="13"/></button>

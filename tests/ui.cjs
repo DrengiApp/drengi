@@ -2122,6 +2122,8 @@ async function test(browser) {
   await click('Закрыть')
   console.log('OK mobile .drengi export, conversion without replacement, preview, confirmation, stale write, previous copy and both themes')
   await require('./receipts.cjs')({pg,base,click,field,pick,openArchive})
+  await require('./settlements.cjs')(ctx,base)
+  await pg.bringToFront()
   await click('Закрыть доступ')
   await pg.locator('dialog').getByText('Закрыть доступ',{exact:true}).click()
   await waitText('Вход в Дреньги')

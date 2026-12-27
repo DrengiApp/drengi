@@ -2,9 +2,9 @@
 import {onMounted,onUnmounted,ref} from 'vue'
 import Icon from './Icon.vue'
 
-const props=defineProps<{invitation:{token:string;expires:number}}>()
+const props=defineProps<{invitation:({token:string}|{code:string})&{expires:number}}>()
 const emit=defineEmits<{done:[]}>()
-const link=location.origin+'/#invite='+props.invitation.token
+const link='code' in props.invitation?props.invitation.code:location.origin+'/#invite='+props.invitation.token
 const expires=new Date(props.invitation.expires*1000).toLocaleString('ru')
 const input=ref<HTMLInputElement>(),button=ref<HTMLButtonElement>(),message=ref('')
 const commands='CommandEvent' in window

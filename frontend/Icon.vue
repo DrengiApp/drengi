@@ -19,6 +19,8 @@ const paths: Record<string,string> = {
   camera:'M5 6h2l2-3h6l2 3h2q3 0 3 3v9q0 2-3 2H5q-3 0-3-2V9q0-3 3-3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   sparkle:'M10 4q0 8 8 9-8 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6',
   statement:'M3 3h18v18H3zM3 9h18M3 15h18M14 9v12',
+  settlements:'M3 8h17l-4-4m5 12H4l4 4',
+  refresh:'M20 9a8.5 8.5 0 1 0 .2 5M20 4v5h-5',
   graph: 'M3 20h18M6 16V9m6 7V4m6 12v-6',
   catalog: 'M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z',
   history: 'M3 5v5h5M3.5 10A9 9 0 1 1 5 18M12 7v5l3 2',

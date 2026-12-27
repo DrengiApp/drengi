@@ -1,13 +1,14 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import {localDate,offsetText,utc,type TimeRange} from './dateTime'
 import mark from './mark.svg?raw'
+import type {DebtLink,DebtView} from './debts'
 
 export const kinds = {expense:'Расходы',income:'Доходы',transfer:'Переводы',exchange:'Обмены'}
 export type Kind = keyof typeof kinds
 export const singular = {expense:'Расход',income:'Доход',transfer:'Перевод',exchange:'Обмен валют',opening:'Начальный остаток'}
-export const pages = {home:'Ввод операций',report:'Отчёты',journal:'Журнал операций',statement:'Выписка',receipts:'Чеки',balances:'Остатки',catalog:'Справочники',history:'История правок'}
+export const pages = {home:'Ввод операций',report:'Отчёты',journal:'Журнал операций',statement:'Выписка',settlements:'Взаиморасчёты',receipts:'Чеки',balances:'Остатки',catalog:'Справочники',history:'История правок'}
 export type Page = keyof typeof pages
-export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'statement',receipts:'sheet',report:'graph',catalog:'catalog',history:'history'}
+export const navIcons:Record<Page,string> = {home:'addBox',journal:'list',balances:'wallet',statement:'statement',settlements:'settlements',receipts:'sheet',report:'graph',catalog:'catalog',history:'history'}
 export type ObjKind = 'category'|'account'|'folder'|'source'|'tag'|'author'
 export type Choice = {id:string;name:string;hint?:string;keywords?:string;icon?:string;hidden?:boolean;disabled?:boolean}
 export type Item = Choice & {position:number;kind:ObjKind;description?:string;is_default:boolean;parent:string|null;debt:boolean;excluded:boolean;preferred:string|null;allowed:string[];through:string|null;assigned_to?:string|null}
@@ -491,6 +492,9 @@ export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:b
 export type ActiveSession = {id:string;created:number;expires:number;current:boolean}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
 type Answers = {
+  debtList:{links:DebtLink[]}
+  debtView:DebtView
+  debtChange:{account:string;id?:string;code?:string;expires?:string;disconnected?:boolean}
   receipts:{count:number;more:boolean;rows:ReceiptRow[]};receipt:ReceiptReview
   fiscalReceipt:{document:Pick<ReceiptData,'seller'|'currency'|'total'|'items'|'payments'>&{instant:string}}
   previewReceipt:{debit:string;amounts:string[];matches:ReceiptReview['matches']}

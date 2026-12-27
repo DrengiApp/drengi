@@ -172,7 +172,8 @@ async function save(){
       <button class="primary" :disabled="order.busy" @click="order.move(order.parent||null,order.before||null)">Переместить</button>
     </Modal>
     <Currency v-if="asset&&units[asset]" :asset="asset" :day="initial?.from||today" @close="asset=''"/>
-    <Account v-if="settings&&items[settings]" :account="settings" @saved="reveal" @close="settings=''" @receipt="emit('receipt',$event)"/>
+    <Account v-if="settings&&items[settings]" :account="settings" @saved="reveal" @close="settings=''" @receipt="emit('receipt',$event)"
+      @settlements="go('settlements',{account:$event})"/>
     <Modal v-if="add" :title="editing?.name||names[kind]" :busy="busy" @close="add=false">
       <template #leading v-if="tab==='account'"><IconGallery v-model="picture" :folder="folder" :disabled="busy"/></template>
       <form autocomplete="off" class="stack" @submit.prevent="save">

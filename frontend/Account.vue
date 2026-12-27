@@ -11,8 +11,9 @@ import Money from './Money.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import Openings from './Openings.vue'
+import {linked} from './debts'
 const p=defineProps<{account:string;date?:string}>()
-const emit=defineEmits<{close:[];saved:[id:string];receipt:[id:string]}>()
+const emit=defineEmits<{close:[];saved:[id:string];receipt:[id:string];settlements:[id:string]}>()
 const a=items.value[p.account]
 const initialParent=a.parent||(a.excluded?excludedFolder.id:'')
 const parent=ref(initialParent), picture=ref(a.icon||''), hidden=ref(!!a.hidden)
@@ -99,6 +100,14 @@ async function submit(){
       <IconGallery v-model="picture" :revision="revision" @updated="revision=$event" :disabled="busy||stale||revision===undefined"/>
     </template>
     <form class="stack account-settings" @submit.prevent="submit">
+      <div v-if="a.debt&&!archivedBy.has(a.id)" class="between wrap">
+        <button type="button" class="link" :disabled="busy||changed" @click="emit('close');emit('settlements',a.id)">
+          <Icon name="settlements" :size="18"/>Взаиморасчёты<Icon name="next" :size="14"/>
+        </button>
+        <small v-if="hidden&&linked[a.id]" class="warn">Если скрыть счёт, связь разорвётся.</small>
+        <small v-else-if="changed" class="muted">Сначала сохрани настройки</small>
+        <small v-else-if="linked[a.id]?.equal===false" class="incomplete">Есть расхождение</small>
+      </div>
       <label class="field description">Описание<textarea v-model="description" rows="2" maxlength="10000" autocomplete="off" spellcheck="false"></textarea></label>
       <div class="field" v-if="parents.length||parent">
         <span>Папка</span>

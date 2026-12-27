@@ -15,6 +15,7 @@ import Pager from './Pager.vue'
 import Period from './Period.vue'
 import Notice from './Notice.vue'
 import LineNotes from './LineNotes.vue'
+import DebtStrip from './DebtStrip.vue'
 
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{open:[id:string];receipt:[id:string]}>()
@@ -62,6 +63,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       <span class="inline"><Icon name="lock" :size="14"/>Сверено по {{cutLabel(account.through)}} включительно</span>
       <button class="link" v-if="!f.after&&nextDay<=f.to" @click="afterCutoff">После сверки<Icon name="next" :size="13"/></button>
     </div>
+    <DebtStrip v-if="account?.debt" :filters="f" :go="go" sync/>
     <Period v-model="f"/>
     <div class="searchbox statement-search">
       <Icon name="search" :size="16"/><input type="search" aria-label="Поиск в выписке" placeholder="Статья, встречный счёт, комментарий" v-model="f.text" maxlength="160">
@@ -116,7 +118,8 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
     </template>
     <Notice v-if="!filters.error&&!error" error="" :loading="loading" :empty="!data?.total"/>
-    <Account v-if="settings" :account="f.account!" :date="f.to" @close="settings=false" @receipt="emit('receipt',$event)"/>
+    <Account v-if="settings" :account="f.account!" :date="f.to" @close="settings=false" @receipt="emit('receipt',$event)"
+      @settlements="go('settlements',{account:$event,from:f.from,to:f.to})"/>
     <Openings v-if="openings" :account="f.account!" @close="openings=false" @saved="openings=false"/>
   </section>
 </template>

@@ -3,6 +3,7 @@ import {computed,ref} from 'vue'
 import {archivedBy,asof,cutLabel,day,today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
+import {discrepancy,linked} from './debts'
 import {favoriteOrder} from './tree'
 import {convert,sums} from './money'
 import Money from './Money.vue'
@@ -36,7 +37,7 @@ const view=computed(()=>{
   for(const o of objects){
     if(o.kind!=='account'||(o.debt&&!prefs.debts)||q.value&&!clean(path(o.id)).includes(q.value))continue
     const list=(rows.get(o.id)||[]).filter(r=>BigInt(r.minor)!==0n||prefs.zeros&&(prefs.archive||!units.value[r.asset]?.hidden))
-    if(!list.length&&!showZero)continue
+    if(!list.length&&!showZero&&!discrepancy(o.id))continue
     const section=o.excluded?'excluded':'money'
     if(!to){
       if(!o.debt)accounts.set(section+':'+o.id,list)
@@ -59,7 +60,7 @@ const view=computed(()=>{
         if(counted)for(const c of [from,to])if(!quotes[c.id]?.n)missing.add(c.id)
       }else net+=n
     }
-    if(complete&&!net&&!showZero)continue
+    if(complete&&!net&&!showZero&&!discrepancy(o.id))continue
     const side=!o.debt?section:!complete?'unknown':net<0n?'debt':net>0n?'owed':'zero'
     accounts.set(side+':'+o.id,complete?[{asset:to.id,minor:String(net)}]:null)
   }
@@ -146,6 +147,9 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
       <Notice :error="error"/>
       <p v-if="!view.tree.length && !error" class="empty">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
       <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.level}">
+        <button v-if="o.account&&discrepancy(o.account.id)" class="debt-flag" :class="{stale:linked[o.account.id].stale}"
+          :aria-label="'Остатки расходятся сейчас · '+o.label" :title="linked[o.account.id].stale?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
+          @click="go('settlements',{account:o.account.id})">≠</button>
         <button :class="o.account?'balance-row':['group-row',{root:!o.level}]" :aria-expanded="o.account?undefined:!o.folded"
           :title="o.account?'Открыть выписку · '+path(o.account.id):undefined"
           :disabled="!!q&&!o.account&&o.key!=='excluded'"
@@ -163,7 +167,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
           <span v-if="o.balances.length||o.account||o.incomplete" class="balances-nums">
             <Money v-for="v of o.balances" :key="v.asset" :class="{negative:BigInt(v.minor)<0n,positive:BigInt(v.minor)>0n}" :n="v.minor" :asset="v.asset"/>
             <small v-if="o.incomplete" class="incomplete">{{o.balances.length?'Частично':'Нет курса'}}</small>
-            <small v-else-if="!o.balances.length">—</small>
+            <small v-else-if="!o.balances.length">{{o.account&&discrepancy(o.account.id)?'0':'—'}}</small>
           </span>
         </button>
       </div>
