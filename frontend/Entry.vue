@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
+  manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,tagKey,tagPattern,tagsByName,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
-import {instants,parseDateTime,seconds} from './dateTime'
+import {instants,offsetText,parseDateTime,seconds,utc} from './dateTime'
 import Picker from './Picker.vue'
 import AccountShortcuts from './AccountShortcuts.vue'
 import Money from './Money.vue'
@@ -115,13 +115,24 @@ const commonAccount=computed(()=>sharedValue(d.value.parts,p=>p.account))
 const commonRef=computed(()=>sharedValue(d.value.parts,p=>p.ref))
 const digits=computed(()=>Math.max(...d.value.parts.map(p=>p.n.length)))
 const clockOf=(p:Part)=>p.clock??baseTime.value
-const stamp=(p:Part)=>seconds((p.date??chosen.value)+' '+clockOf(p))
+const commonTime=computed(()=>sharedValue(d.value.parts,clockOf))
+const typedDate=computed(()=>{
+  if(dateText.value===null||(!dateText.value&&commonTime.value===undefined))return
+  try{return parseDateTime(dateText.value,zone.value)}
+  catch(e){return {when:'',fold:undefined,error:(e as Error).message}}
+})
+const stamp=(p:Part)=>typedDate.value?.when??seconds((p.date??chosen.value)+' '+clockOf(p))
+const moments=computed(()=>{
+  const result=new Map<string,number[]>()
+  for(const when of new Set(d.value.parts.map(stamp)))result.set(when,instants(when,zone.value))
+  return result
+})
 function foldFor(p:Part){
+  if(typedDate.value)return typedDate.value.fold
   // Уточнение повторного часа для одной строки не должно менять момент остальных.
   if(editing&&!foldChoice.value?.explicit&&p.old?.when===stamp(p))return
   return foldChoice.value?.index
 }
-const commonTime=computed(()=>sharedValue(d.value.parts,clockOf))
 const time=computed({
   get:()=>commonTime.value??'',
   set:(v:string)=>{
@@ -160,12 +171,12 @@ const warning=computed(()=>{
   const blocked=original?original.account:accounts.find(([a],i)=>{
     const cut=items.value[a]?.through
     const p=d.value.parts[i]||first.value
-    if(!cut||!clockOf(p))return false
+    if(!cut)return false
     const old=editing?(p.old||origin!.lines[0]):undefined
     const when=stamp(p), fold=foldFor(p)
-    const times=old&&when===old.when&&fold===undefined?[instant(old).valueOf()]:instants(when,zone.value)
-    const ms=times.length===1?times[0]:times[fold??-1]
-    return ms<=Date.parse(cut)
+    const times=old&&when===old.when&&fold===undefined?[instant(old).valueOf()]:moments.value.get(when)!
+    const ms=times.length===1?times[0]:times.at(fold??-1)
+    return ms!==undefined&&ms<=Date.parse(cut)
   })?.[0]
   if(blocked){
     const text='«'+label(blocked)+'» сверено по '+cutSummary(items.value[blocked].through!)+'. '
@@ -223,20 +234,20 @@ function closeDate(){
 }
 function applyDate(){
   if(dateText.value===null)return true
-  if(!dateText.value&&commonTime.value===undefined){closeDate();return true}
-  try{
-    const {when,fold}=parseDateTime(dateText.value,zone.value)
-    chosen.value=when.slice(0,10)
-    time.value=clockTime(when)
-    manualTime.value=true
-    if(fold!==undefined)foldChoice.value={index:fold,explicit:true}
-    closeDate()
-    return true
-  }catch(e){
-    dateError.value=(e as Error).message
+  const typed=typedDate.value
+  if(typed&&'error' in typed){
+    dateError.value=typed.error
     dateInput.value?.focus()
     return false
   }
+  if(typed){
+    chosen.value=typed.when.slice(0,10)
+    time.value=clockTime(typed.when)
+    manualTime.value=true
+    if(typed.fold!==undefined)foldChoice.value={index:typed.fold,explicit:true}
+  }
+  closeDate()
+  return true
 }
 function switchKind(k:Kind){ mode.value=k;calc.value=false;focus() }
 function pickAccount(p:Part,id:string){
@@ -326,6 +337,7 @@ const remainder=computed(()=>{
   const blank=d.value.parts.filter(p=>!p.n)
   return {n,asset:r.asset,blank:n>0n && blank.length===1?blank[0]:undefined}
 })
+const partLimit=editing?Math.max(150,origin!.lines.length):150
 function prepare(){
   const k=mode.value, o=d.value, base=first.value
   if(o.parts.some(p=>!units.value[p.asset]) || (o.convert&&!units.value[o.second]) || (o.hasFee&&!units.value[fee.value.asset]))
@@ -376,16 +388,61 @@ function attached(){
     emit('saved',chosen.value)
   }
 }
-async function submit(once=false,fold?:number){
+// Ноль и незавершённое выражение при наборе не должны сдвигать форму предупреждением.
+function unfinished(text:string){
+  const s=text.trim()
+  return !s||/^0+([.,]0*)?$/.test(s)||/[.,+*×÷/-]$/.test(s)
+}
+const originals=new Map(editing?origin!.lines.map(row=>[row.id,row]):[])
+function tagProblem(row:ReturnType<typeof prepare>[number],old?:Line){
+  if(row.tags.some(id=>items.value[id]?.kind!=='tag'))return 'Проверь теги операции.'
+  const tags=new Set(row.tags)
+  // В старых комментариях скобки могли быть простым текстом.
+  if(!old||row.note!==old.note||old.mentions)for(const [,raw] of row.note.matchAll(tagPattern)){
+    const key=tagKey(raw)
+    if(!key)continue
+    const tag=tagsByName.value.get(key)
+    if(!tag&&Array.from(raw.trim()).length>64)return 'В названии тега может быть до 64 знаков.'
+    tags.add(tag?.id??'['+key+']')
+  }
+  if(tags.size>50)return 'В одной позиции может быть до 50 тегов.'
+}
+// Кнопка, Enter и быстрый ввод из справочника используют одни и те же готовые строки.
+const prepared=computed(()=>{
+  const o=d.value
+  if(warning.value?.account||typedDate.value?.when===''||o.parts.some(p=>unfinished(p.n))||
+    (o.convert&&unfinished(o.received))||(o.hasFee&&unfinished(o.commission.n)))return
+  if(editing&&zone.value!==openedZone)return {problem:'Часовой пояс изменился. Открой операцию заново, чтобы проверить время.'}
+  if(o.parts.length>partLimit)return {problem:'В одной операции допустимо до '+partLimit+' позиций.'}
+  if(!typedDate.value&&o.parts.some(p=>!clockOf(p)))return {problem:'Укажи время операции.'}
+  try{
+    const lines=prepare()
+    for(const row of lines){
+      if(items.value[row.account]?.kind!=='account')return {problem:'Выбери счёт.'}
+      if(row.ref&&items.value[row.ref]?.kind!==refKind(row.kind))return {problem:'Выбери статью заново.'}
+      const old=row.id?originals.get(row.id):undefined
+      const problem=tagProblem(row,old)
+      if(problem)return {problem}
+      if(editing&&row.fold===undefined&&row.when===(old??origin!.lines[0]).when)continue
+      const times=moments.value.get(row.when)!
+      if(!times.length)return {problem:'При переводе часов такого времени нет. Выбери другое время.'}
+      if(times.length>1&&row.fold===undefined)return {problem:'Это время было дважды. Выбери смещение.',
+        offsets:times.map(ms=>offsetText((utc(row.when)-ms)/1000))}
+    }
+    return {lines}
+  }catch(e){return {problem:(e as Error).message}}
+})
+function chooseOffset(index:number){
+  if(!applyDate())return
+  resetMessages()
+  foldChoice.value={index}
+}
+async function submit(once=false){
   if(saving.value||!applyDate())return
   resetMessages()
   try{
-    if(editing && zone.value!==openedZone)
-      throw Error('Часовой пояс изменился. Открой операцию заново, чтобы проверить время.')
-    if(!form.value?.reportValidity())return
-    if(fold!==undefined)foldChoice.value={index:fold}
-    if(warning.value?.account)return
-    const lines=prepare()
+    const lines=prepared.value?.lines
+    if(!lines||!form.value?.reportValidity())return
     const date=chosen.value, title=singular[mode.value]
     const {hasFee,previousFee}=d.value
     const remember=state.value!.viewer.admin && hasFee && previousFee!==undefined
@@ -514,7 +571,7 @@ async function submit(once=false,fold?:number){
         </div>
         <div class="flex wrap extras">
           <LineTags v-if="!split" v-model:note="first.note" v-model:manual="first.tags" caption="Теги операции"/>
-          <button v-if="mode==='expense' || split" type="button" class="link muted" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
+          <button v-if="mode==='expense' || split" type="button" class="link muted" :disabled="d.parts.length>=partLimit" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
           <button v-if="mode==='expense'&&!split&&!origin" type="button" class="link muted" @click="attach"><Icon name="sheet" :size="16"/>Чек</button>
           <label v-if="paired" class="link muted"><input type="checkbox" v-model="d.hasFee" @change="d.hasFee && focus('.fee input')">Комиссия</label>
           <label v-if="mode==='transfer'" class="link muted"><input type="checkbox" v-model="d.convert" @change="toggleConvert">Другая валюта</label>
@@ -547,15 +604,15 @@ async function submit(once=false,fold?:number){
             <LineTags icon v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
           </div>
         </div>
-        <div v-if="error||warning" class="warn" role="alert">
+        <div v-if="error||prepared?.problem||warning" class="warn" role="alert">
           <span v-if="warning?.account">{{warning.text}} <button type="button" class="unlock" aria-haspopup="dialog" @click="emit('reconcile',warning.account)">сними блокировку</button>.</span>
           <template v-else>
-            {{error||warning?.text}}
-            <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>
-            <button v-for="(offset,i) in offsets" :key="offset" class="soft" type="button" @click="submit(false,i)">UTC{{offset}}</button>
+            {{error||prepared?.problem||warning?.text}}
+            <button v-if="exception&&prepared?.lines" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>
+            <button v-for="(offset,i) in prepared?.offsets||offsets" :key="offset" class="soft" type="button" @click="chooseOffset(i)">UTC{{offset}}</button>
           </template>
         </div>
-        <button class="primary create" type="submit" :disabled="!!warning?.account"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
+        <button class="primary create" type="submit" :disabled="!prepared?.lines"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
       </fieldset>
     </form>
     <ReceiptUpload v-if="upload" :line="purchase" :from-account="first.account" @close="upload=false" @added="attached"/>
