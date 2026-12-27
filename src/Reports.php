@@ -390,15 +390,16 @@ final readonly class Reports
 
     // Limit the window to the page's time span for each account and asset. Include every
     // earlier movement in the opening amount, even when the journal filter hides it.
+    // Materialize both sums so nested loops cannot recompute them for each entry.
     private const JOURNAL_BALANCES = <<<'SQL'
         , bounds AS (
             SELECT account,asset,min(moment) AS first_at,max(moment) AS last_at
             FROM entries JOIN page USING(op) GROUP BY account,asset
-        ), initial AS (
+        ), initial AS MATERIALIZED (
             SELECT account,asset,sum(minor) AS opening
             FROM entries JOIN bounds USING(account,asset)
             WHERE kind='opening' OR moment<first_at GROUP BY account,asset
-        ), balances AS (
+        ), balances AS MATERIALIZED (
             SELECT id,(coalesce(opening,0)+sum(minor) OVER(
                 PARTITION BY account,asset ORDER BY moment,id ROWS UNBOUNDED PRECEDING))::text AS running
             FROM entries JOIN bounds USING(account,asset) LEFT JOIN initial USING(account,asset)
