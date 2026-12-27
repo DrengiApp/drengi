@@ -9,6 +9,17 @@ const base='http://127.0.0.1:43188/'
 const file=pathToFileURL(DRENGI_HOME+'/Drengi.html').href
 const hasCaret=el=>el===document.activeElement&&el.selectionStart===el.selectionEnd
 
+async function waitOk(page,action){
+  const response=await page.waitForResponse(base+'api/'+action)
+  assert.equal(response.status(),200,`${action} returned HTTP ${response.status()}`)
+}
+
+async function downloadFile(page,action,trigger){
+  const [download]=await Promise.all([page.waitForEvent('download'),waitOk(page,action),trigger()])
+  assert.equal(await download.failure(),null)
+  return download
+}
+
 async function mobileEntry(browser,storageState,startUrl){
   const viewport={width:384,height:760}
   const phone=await browser.newPage({storageState,viewport,hasTouch:true,isMobile:true,locale:'ru-RU',timezoneId:'Europe/Berlin'})
@@ -53,10 +64,7 @@ async function mobileEntry(browser,storageState,startUrl){
     assert.equal(await phone.locator('.table-export fieldset:last-of-type small').count(),0)
     assert.ok(await phone.getByRole('radio',{name:'CSV'}).isChecked())
     await phone.getByRole('radio',{name:'Excel'}).tap()
-    const file=phone.waitForEvent('download')
-    await phone.getByRole('button',{name:'Скачать Excel'}).tap()
-    const download=await file
-    assert.equal(await download.failure(),null)
+    const download=await downloadFile(phone,'exportTable',()=>phone.getByRole('button',{name:'Скачать Excel'}).tap())
     assert.match(download.suggestedFilename(),/^Drengi-personal-.+\.xlsx$/)
     await download.delete()
   }
@@ -310,10 +318,7 @@ async function test(browser) {
   const downloadTable=async format=>{
     const label=format==='XLSX'?'Excel':format
     await radio(label).check()
-    const downloading=pg.waitForEvent('download')
-    await click('Скачать '+label)
-    const dl=await downloading
-    assert.equal(await dl.failure(),null)
+    const dl=await downloadFile(pg,'exportTable',()=>click('Скачать '+label))
     assert.ok(dl.suggestedFilename().startsWith('Drengi-personal-')&&dl.suggestedFilename().endsWith('.'+format.toLowerCase()))
     const content=await require('node:fs/promises').readFile(await dl.path())
     await dl.delete()
@@ -1952,10 +1957,7 @@ async function test(browser) {
   assert.match(await timePreview.innerText(),/Интервал 1 .*17:59:59.*18:00:01.*Asia\/Tbilisi/)
   assert.match(await timePreview.innerText(),/Интервал 2 .*18:00:01.*18:00:02.*UTC\+01:00/)
   const applyClock=async(button=timePreview.getByRole('button',{name:'Применить · 1',exact:true}))=>{
-    const saved=pg.waitForResponse(r=>r.url()===base+'api/timeChange')
-    await button.click()
-    const response=await saved
-    assert.equal(response.status(),200,(await response.json()).error)
+    await Promise.all([waitOk(pg,'timeChange'),button.click()])
     await pg.locator('dialog[open]').first().waitFor({state:'hidden'})
   }
   await timePreview.getByRole('checkbox').uncheck()
@@ -2037,32 +2039,31 @@ async function test(browser) {
   await clockMode.selectOption('keepWall')
   await pick(zonePicker,'UTC')
   await proposed('Момент UTC').filter({hasText:'15:00:00'}).waitFor()
-  await saveTime.click()
-  await timeEditor.getByRole('alert').filter({hasText:'По расчёту сервера время и пояс уже совпадают'}).waitFor()
+  const previewOnly=async message=>{
+    assert.equal(clockRequests.length,0)
+    await Promise.all([waitOk(pg,'timePreview'),saveTime.click()])
+    await timeEditor.getByRole('alert').filter({hasText:message}).waitFor()
+    assert.deepEqual(clockRequests.map(r=>r.url()),[base+'api/timePreview'])
+    clockRequests.length=0
+  }
+  await previewOnly('По расчёту сервера время и пояс уже совпадают')
   assert.ok(await saveTime.isDisabled())
-  assert.deepEqual(clockRequests.map(r=>r.url()),[base+'api/timePreview'])
-  clockRequests.length=0
   await pick(zonePicker,'Подгорица')
   await clockMode.selectOption('set')
   await exactClock.fill('2020-02-29T18:00:41')
-  assert.equal(clockRequests.length,0)
-  await saveTime.click()
-  await timeEditor.getByRole('alert').filter({hasText:'Ничего не сохранено'}).waitFor()
-  assert.deepEqual(clockRequests.map(r=>r.url()),[base+'api/timePreview'])
-  clockRequests.length=0
+  await proposed('Момент UTC').filter({hasText:'15:00:41'}).waitFor()
+  await previewOnly('Ничего не сохранено')
   await exactClock.fill('2020-02-29T18:00:42')
-  assert.equal(await timeEditor.getByRole('alert').count(),0)
   await proposed('Момент UTC').filter({hasText:'15:00:42'}).waitFor()
+  assert.equal(await timeEditor.getByRole('alert').count(),0)
   await pg.evaluate(()=>{window.restoreFormat();delete window.restoreFormat})
   await fits()
-  assert.equal(clockRequests.length,0)
-  await saveTime.click()
-  await timeEditor.getByRole('alert').filter({hasText:'Ничего не сохранено'}).waitFor()
+  await previewOnly('Ничего не сохранено')
   assert.match(await clockTable.innerText(),/На устройстве.*На сервере.*15:00:42.*17:00:42/s)
-  assert.deepEqual(clockRequests.map(r=>r.url()),[base+'api/timePreview'])
   assert.equal((await post('operation',{op:gel.op})).lines[0].wall,merged.lines[0].wall)
   await fits()
   await applyClock(timeEditor.getByRole('button',{name:'Сохранить расчёт сервера'}))
+  assert.deepEqual(clockRequests.map(r=>r.url()),[base+'api/timeChange'])
   const exactResult=(await post('operation',{op:gel.op})).lines[0]
   assert.equal(exactResult.wall,'2020-02-29 18:00:42')
   assert.equal(new Date(exactResult.moment).toISOString(),'2020-02-29T17:00:42.000Z')
@@ -2193,13 +2194,12 @@ async function test(browser) {
   }
   await click('Скрыть суммы')
   await openArchive()
-  const archiveDownload=async label=>{
-    const event=pg.waitForEvent('download')
-    await click(label)
-    const download=await event
+  const archiveDownload=async (label,action='export')=>{
+    const download=await downloadFile(pg,action,()=>click(label))
     const name=download.suggestedFilename()
     assert.match(name,/^Drengi-personal-(?:operations-|import-)?\d{4}-\d{2}-\d{2}\.drengi$/)
     const buffer=await require('node:fs/promises').readFile(await download.path())
+    await download.delete()
     assert.equal(buffer.subarray(0,2).toString(),'PK')
     return {name,mimeType:'application/octet-stream',buffer}
   }
@@ -2242,11 +2242,12 @@ async function test(browser) {
   await field('Теги в комментариях').selectOption('wide')
   assert.equal((await (await policy).json()).tagMode,'wide')
   assert.doesNotMatch(await ui('.archive').innerText(),/авторы из файла|авторы получат|перестанут работать/i)
-  const convert=pg.waitForRequest(r=>r.url()===base+'api/convert')
-  const convertedFile=await archiveDownload('Скачать .drengi без замены')
+  const [convert,convertedFile]=await Promise.all([
+    pg.waitForRequest(base+'api/convert'),archiveDownload('Скачать .drengi без замены','convert')
+  ])
   assert.match(convertedFile.name,/^Drengi-personal-import-/)
-  assert.ok(!(await convert).postDataBuffer().includes('name="confirm"'))
-  assert.ok((await convert).postDataBuffer().includes('name="tagMode"\r\n\r\nwide'))
+  assert.ok(!convert.postDataBuffer().includes('name="confirm"'))
+  assert.ok(convert.postDataBuffer().includes('name="tagMode"\r\n\r\nwide'))
   assert.ok(await field('Создать новый бюджет').isChecked())
   await field('Заменить текущий бюджет').check()
   assert.equal(await field('Подтверждаю замену всего бюджета').isChecked(),false)
