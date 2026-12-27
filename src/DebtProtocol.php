@@ -59,7 +59,8 @@ final readonly class DebtProtocol
             $action,$route,$digest,$notes,$origin,$grant,$version,$p
         ) {
             $id=$route['id'];
-            $row=$db->fetchAssociative('SELECT * FROM debt_links WHERE id=? AND (expires IS NULL OR expires>clock_timestamp())',[$id]);
+            $row=$db->fetchAssociative('SELECT id,account,notes,state,ticket,digest,origin,issuer,box,mapping
+                FROM debt_links WHERE id=? AND (expires IS NULL OR expires>clock_timestamp())',[$id]);
             Problem::check($row && ($action==='join'?$row['ticket']:$row['digest'])===$digest,'Связь закрыта.',410);
             Problem::check($row['notes']===$notes,'Условия обмена не совпадают.',409);
             if ($action==='join' && $row['state']==='invite') {
@@ -92,15 +93,26 @@ final readonly class DebtProtocol
     {
         Problem::check(DebtLinks::publicOrigin($origin),self::BAD);
         $curl=curl_init($origin.'/api/debt-peer');
-        curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',
+        $body='';
+        $oversize=false;
+        curl_setopt_array($curl,[CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',
             CURLOPT_RESOLVE=>PublicHttps::resolve($origin,self::OFFLINE),CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>15,
             CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$key,'Content-Type: application/json'],
+            // Keep the same bound for a streamed response without a Content-Length header.
+            CURLOPT_WRITEFUNCTION=>static function($handle,string $chunk) use (&$body,&$oversize): int {
+                if (strlen($body)+strlen($chunk)>self::LIMIT) {
+                    $oversize=true;
+                    return 0;
+                }
+                $body.=$chunk;
+                return strlen($chunk);
+            },
             CURLOPT_POSTFIELDS=>json_encode($request,JSON_THROW_ON_ERROR),CURLOPT_MAXFILESIZE=>self::LIMIT]);
         WorkerStop::interruptible($curl);
-        $body=curl_exec($curl);
+        $ok=curl_exec($curl);
         $status=curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
-        Problem::check(curl_errno($curl)!==CURLE_FILESIZE_EXCEEDED,'Встречная выписка больше 16 МБ.',413);
-        $reply=is_string($body) && strlen($body)<=self::LIMIT?json_decode($body,true,16):null;
+        Problem::check(!$oversize && curl_errno($curl)!==CURLE_FILESIZE_EXCEEDED,'Встречная выписка больше 16 МиБ.',413);
+        $reply=$ok?json_decode($body,true,16):null;
         if ($status===410 && ($reply['error']??null)==='gone' && ($reply['origin']??null)===$origin) {
             throw new Problem('Приглашение истекло или связь разорвана.',410);
         }
@@ -195,8 +207,12 @@ final readonly class DebtProtocol
                 && is_array($m['amounts']??null) && array_is_list($m['amounts']),self::BAD);
             Clock::cutoff($m['at']);
             Clock::cutoff($m['through']);
+            Problem::check($m['through']<=$m['at'],self::BAD);
+            $seen=[];
             foreach ($m['amounts'] as $u) {
-                Problem::check(self::unit($u) && count($u)===5 && self::amount($u['minor']??null) && $u['minor']!=='0',self::BAD);
+                Problem::check(self::unit($u) && count($u)===5 && !isset($seen[$u['key']])
+                    && self::amount($u['minor']??null) && $u['minor']!=='0',self::BAD);
+                $seen[$u['key']]=true;
             }
         }
     }

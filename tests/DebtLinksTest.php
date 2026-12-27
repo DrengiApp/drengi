@@ -200,6 +200,15 @@ final class DebtLinksTest extends TestCase
         $data=$this->book('personal',fn($db)=>(new DebtLedger($db,['id'=>'abc','account'=>'loan','notes'=>true]))->read());
         DebtProtocol::validate($data,true);
         $this->rejected(fn()=>DebtProtocol::validate($data,false));
+        $amount=array_intersect_key(array_values($data['assets'])[0],array_flip(['key','code','name','scale']))+['minor'=>'100'];
+        $data['marks'][]=['at'=>self::WHEN,'through'=>self::WHEN,'amounts'=>[$amount]];
+        DebtProtocol::validate($data,true);
+        $data['marks'][0]['amounts'][]=$amount;
+        $this->rejected(fn()=>DebtProtocol::validate($data,true));
+        $data['marks'][0]['amounts']=[];
+        $data['marks'][0]['through']='2025-10-26T01:30:01Z';
+        $this->rejected(fn()=>DebtProtocol::validate($data,true));
+        $data['marks']=[];
         $data['rows'][0]['author']='someone';
         $this->rejected(fn()=>DebtProtocol::validate($data,true));
     }

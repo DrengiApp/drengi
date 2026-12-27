@@ -34,9 +34,9 @@ function code(output){
 }
 function post(path,data,status,headers={}){
   return new Promise((resolve,reject)=>{
-    const req=http.request({hostname:'127.0.0.1',port,path,method:'POST',headers:{
-      host,origin,'X-Forwarded-Proto':'https','X-Drengi':'1','Content-Type':'application/json',...headers
-    }},res=>{
+    const fields={host,origin,'X-Forwarded-Proto':'https','X-Drengi':'1','Content-Type':'application/json',...headers}
+    if(fields.origin===null)delete fields.origin
+    const req=http.request({hostname:'127.0.0.1',port,path,method:'POST',headers:fields},res=>{
       res.resume()
       if(![status].flat().includes(res.statusCode))reject(new Error(path+' expected '+status+', got '+res.statusCode))
       else resolve(res.statusCode)
@@ -154,6 +154,14 @@ async function main(){
   await post('/api/session',{},403,{'X-Forwarded-Proto':'http'})
   await post('/api/v1',{},403,{host:'other.test'})
   await post('/api/v1',{},403,{'X-Forwarded-Proto':'http'})
+  const peer={origin:'https://peer.drengi.example.com',action:'read',versions:[1],notes:false}
+  const peerHeaders={origin:null,Authorization:'Bearer '+'a'.repeat(64)}
+  await post('/api/debt-peer',peer,403,{...peerHeaders,origin})
+  await post('/api/debt-peer',peer,403,{...peerHeaders,'X-Forwarded-Proto':'http'})
+  await post('/api/debt-peer',peer,401,{origin:null})
+  await post('/api/debt-peer',{...peer,versions:[2]},426,peerHeaders)
+  await post('/api/debt-peer',peer,410,peerHeaders)
+  console.log('OK peer origin, HTTPS, authorization, incompatible protocol and revoked grant')
   for(const path of ['/mcp/family-home','/oauth/register','/oauth/token']){
     await post(path,{},403,{host:'other.test'})
     await post(path,{},403,{'X-Forwarded-Proto':'http'})
