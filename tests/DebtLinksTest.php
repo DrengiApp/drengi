@@ -43,7 +43,7 @@ final class DebtLinksTest extends TestCase
             $this->book($book,static function(Connection $db) {
                 $db->executeStatement("DELETE FROM entries WHERE account='loan'");
                 $db->executeStatement("DELETE FROM objects WHERE id IN ('loan','loan-folder')");
-                $db->executeStatement("DELETE FROM assets WHERE id='loan-unit'");
+                $db->executeStatement("DELETE FROM assets WHERE id IN ('loan-unit','loan-em')");
             });
         }
     }
@@ -118,8 +118,9 @@ final class DebtLinksTest extends TestCase
         $invite=$this->command('personal','invite');
         $other=$this->command('other','join',['code'=>$invite['code']]);
         $this->book('other',static function(Connection $db) {
-            $db->executeStatement("UPDATE assets SET instrument=NULL,code='EM',scale=5 WHERE id='loan-unit'");
-            $db->executeStatement("UPDATE entries SET minor=minor*1000 WHERE account='loan'");
+            $db->executeStatement("INSERT INTO assets(book,id,code,name,scale,crypto,hidden,position)
+                VALUES (current_setting('drengi.book'),'loan-em','EM','Эм',5,false,false,51)");
+            $db->executeStatement("UPDATE entries SET asset='loan-em',minor=minor*1000 WHERE account='loan'");
         });
         $p=['account'=>'loan','link'=>$invite['id'],'through'=>self::WHEN,'from'=>'2025-10-26','to'=>'2025-10-26'];
         $view=new DebtView($this->db,self::A,'Europe/Berlin');

@@ -73,7 +73,7 @@ final readonly class DebtLinks
     private function available(string $account): void
     {
         $this->db->executeStatement('DELETE FROM debt_links WHERE account=? AND expires<=now()',[$account]);
-        Problem::check($this->db->fetchOne("WITH RECURSIVE branch AS (
+        Problem::check((bool)$this->db->fetchOne("WITH RECURSIVE branch AS (
             SELECT id,parent,hidden FROM objects WHERE id=? AND debt AND kind='account'
             UNION SELECT o.id,o.parent,o.hidden FROM objects o JOIN branch b ON o.id=b.parent)
             SELECT bool_and(NOT hidden) FROM branch",[$account]),'Выбери действующий долговой счёт.');
