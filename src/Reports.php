@@ -155,6 +155,18 @@ final readonly class Reports
         return $this->entryRows('op=?',$op);
     }
 
+    /** Private details for the visible rows on our side of a debt comparison. */
+    public function debtLines(string $account,array $ids): array
+    {
+        if (!$ids) return [];
+        $rows=$this->db->fetchAllAssociative("SELECT {$this->fields()},
+            (SELECT p.account FROM entries p WHERE e.kind='transfer' AND p.op=e.op AND p.kind='transfer'
+                AND p.id<>e.id LIMIT 1) AS peer FROM entries e WHERE e.account=? AND e.id IN (?)",
+            [$account,$ids],[\Doctrine\DBAL\ParameterType::STRING,\Doctrine\DBAL\ArrayParameterType::STRING]);
+        foreach ($rows as &$row) self::decode($row);
+        return array_column($rows,null,'id');
+    }
+
     public function openings(string $account): array
     {
         $row = $this->db->fetchAssociative("SELECT through FROM objects WHERE id=? AND kind='account'",[$account]);

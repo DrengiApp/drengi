@@ -1385,6 +1385,60 @@
         }
       }
     },
+    "/api/v1/budgets/{budget}/accounts/{id}/settlement": {
+      "get": {
+        "operationId": "getSettlement",
+        "summary": "Взаиморасчёты на выбранный момент по всем валютам",
+        "description": "Требуется право transactions:read. Выбери один из параметров date и through или пропусти оба для текущего момента. Знаки приведены к своему бюджету. Плюс означает долг перед ним.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/date"},
+          {"$ref":"#/components/parameters/through"},
+          {"$ref":"#/components/parameters/timezone"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Settlement"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/accounts/{id}/peer-statement": {
+      "get": {
+        "operationId": "getPeerStatement",
+        "summary": "Встречная выписка по связанному долговому счёту",
+        "description": "Требуется право transactions:read. Знаки приведены к своему бюджету. Ключи валют действуют в рамках связи. При смене снимка повтори выборку с первой страницы.",
+        "parameters": [
+          {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/from"},
+          {"$ref":"#/components/parameters/to"},
+          {"$ref":"#/components/parameters/timezone"},
+          {"$ref":"#/components/parameters/limit"},
+          {"$ref":"#/components/parameters/cursor"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/PeerStatement"}}}
+          },
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
     "/api/v1/budgets/{budget}/changes": {
       "get": {
         "operationId": "listChanges",
@@ -1684,6 +1738,8 @@
           "transactions": {"type":"string","format":"uri"},
           "transaction": {"type":"string","format":"uri"},
           "statement": {"type":"string","format":"uri"},
+          "settlement": {"type":"string","format":"uri"},
+          "peerStatement": {"type":"string","format":"uri"},
           "changes": {"type":"string","format":"uri"},
           "updates": {
             "type": "string",
@@ -1916,6 +1972,7 @@
           "preferredAssetId": {"type":["string","null"]},
           "allowed": {"type":"array","items":{"type":"string"}},
           "reconciledThrough": {"type":["string","null"],"format":"date-time"},
+          "linked": {"type":"boolean","readOnly":true,"description":"Активная связь взаиморасчётов"},
           "links": {"$ref":"#/components/schemas/Links"},
           "version": {
             "type": "string",
@@ -2336,6 +2393,94 @@
           "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "totals": {"type":"array","items":{"$ref":"#/components/schemas/StatementTotal"}},
           "items": {"type":"array","items":{"$ref":"#/components/schemas/StatementLine"}},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "DebtUnit": {
+        "type": "object",
+        "required": ["key","code","name","scale"],
+        "properties": {
+          "key": {"type":"string","pattern":"^u[a-f0-9]{32}$"},
+          "name": {"type":"string"},
+          "code": {"type":"string"},
+          "scale": {"type":"integer","minimum":0,"maximum":18},
+          "instrument": {"type":["string","null"]},
+          "initialMinor": {"type":"string","description":"Остаток на начало периода встречной выписки"},
+          "minor": {"type":"string","description":"Ненулевая сумма в подтверждении"}
+        }
+      },
+      "DebtBalance": {
+        "type": "object",
+        "required": ["own","peer","manual","ownMinor","peerMinor","differenceMinor","scale","since"],
+        "properties": {
+          "own": {"oneOf":[{"$ref":"#/components/schemas/DebtUnit"},{"type":"null"}]},
+          "peer": {"oneOf":[{"$ref":"#/components/schemas/DebtUnit"},{"type":"null"}]},
+          "manual": {"type":"boolean"},
+          "ownMinor": {"type":"string","description":"В точности own.scale"},
+          "peerMinor": {"type":"string","description":"В точности peer.scale, с точки зрения своего бюджета"},
+          "differenceMinor": {"type":"string","description":"Свой остаток минус встречный с точностью scale"},
+          "scale": {"type":"integer","minimum":0,"maximum":18},
+          "since": {"type":["string","null"],"format":"date-time"}
+        }
+      },
+      "DebtMark": {
+        "type": "object",
+        "required": ["at","through","side","changed","amounts"],
+        "properties": {
+          "at": {"type":"string","format":"date-time"},
+          "through": {"type":"string","format":"date-time"},
+          "side": {"type":"string","enum":["own","peer"]},
+          "changed": {"type":"boolean"},
+          "amounts": {"type":"array","items":{"$ref":"#/components/schemas/DebtUnit"}},
+          "own": {"type":"array","items":{"$ref":"#/components/schemas/DebtUnit"}},
+          "peer": {"type":"array","items":{"$ref":"#/components/schemas/DebtUnit"}}
+        }
+      },
+      "Settlement": {
+        "type": "object",
+        "required": ["accountId","timezone","through","equal","since","local","checked","stale","notes","balances","marks","links"],
+        "properties": {
+          "accountId": {"type":"string"},
+          "timezone": {"type":"string"},
+          "through": {"type":"string","format":"date-time"},
+          "equal": {"type":["boolean","null"],"description":"null до первой успешной загрузки"},
+          "since": {"type":["string","null"],"format":"date-time","description":"Начало текущего расхождения. При расхождении с начальных остатков и при совпадении равно null."},
+          "local": {"type":"boolean"},
+          "checked": {"type":["string","null"],"format":"date-time"},
+          "stale": {"type":"boolean"},
+          "notes": {"type":"boolean"},
+          "balances": {"type":"array","items":{"$ref":"#/components/schemas/DebtBalance"}},
+          "marks": {"type":"array","items":{"$ref":"#/components/schemas/DebtMark"}},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "PeerStatement": {
+        "type": "object",
+        "required": ["from","to","timezone","revision","accountId","checked","notes","assets","items","links"],
+        "properties": {
+          "from": {"type":"string","format":"date"},
+          "to": {"type":"string","format":"date"},
+          "timezone": {"type":"string"},
+          "revision": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+          "accountId": {"type":"string"},
+          "checked": {"type":["string","null"],"format":"date-time"},
+          "notes": {"type":"boolean"},
+          "assets": {"type":"array","items":{"$ref":"#/components/schemas/DebtUnit"}},
+          "items": {
+            "type":"array",
+            "items": {
+              "type":"object","additionalProperties":false,
+              "required":["assetKey","occurredAt","wall","minor","runningMinor"],
+              "properties":{
+                "assetKey":{"type":"string"},
+                "occurredAt":{"type":"string","format":"date-time"},
+                "wall":{"type":"string"},
+                "minor":{"type":"string"},
+                "runningMinor":{"type":"string"},
+                "note":{"type":"string","description":"Только если обе стороны выбрали обмен примечаниями"}
+              }
+            }
+          },
           "links": {"$ref":"#/components/schemas/Links"}
         }
       },

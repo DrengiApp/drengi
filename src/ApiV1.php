@@ -28,13 +28,15 @@ final class ApiV1
         'transactions'=>self::BUDGET.'/transactions', 'transaction'=>self::BUDGET.'/transactions/{id}',
         'void'=>self::BUDGET.'/transactions/{id}/void', 'request'=>self::BUDGET.'/requests/{id}',
         'statement'=>self::BUDGET.'/accounts/{id}/statement', 'changes'=>self::BUDGET.'/changes',
+        'settlement'=>self::BUDGET.'/accounts/{id}/settlement',
+        'peerStatement'=>self::BUDGET.'/accounts/{id}/peer-statement',
     ];
     private const MERGE = ['catalog:create','catalog:delete'];
     private const ACCESS = [
         'budget:read'=>['root','budgets','budget'],
         'catalog:read'=>['accounts','account','icons','icon','assets','asset','instruments','categories','category','sources','source','tags','tag'],
         'balances:read'=>['balances','rates'],
-        'transactions:read'=>['transactions','transaction','statement','authors','changes','summary'],
+        'transactions:read'=>['transactions','transaction','statement','authors','changes','summary','settlement','peerStatement'],
     ];
 
     private array $permissions;
@@ -142,6 +144,8 @@ final class ApiV1
             'transactions'=>['from','to','account','asset','type','category','source','tag','author','text','timezone','cursor','limit','timeDetails',...TimeFilter::FIELDS],
             'transaction'=>['timeDetails'],
             'statement'=>['from','to','asset','timezone','cursor','limit'],
+            'settlement'=>['date','through','timezone'],
+            'peerStatement'=>['from','to','timezone','cursor','limit'],
             'changes'=>['after','limit'],
             default=>[],
         };
@@ -169,7 +173,8 @@ final class ApiV1
             'balances'=>$this->balances($q),
             'rates'=>$this->rates($q),
             'summary'=>$this->summary($q),
-            'transactions','statement'=>$this->page($resource,$id,$q),
+            'transactions','statement','peerStatement'=>$this->page($resource,$id,$q),
+            'settlement'=>$this->settlement($id,$q),
             'transaction'=>$this->transaction($this->reports->operation($id,false),($q['timeDetails']??'')==='true'),
             'request'=>$this->receipt($id),
             'changes'=>$this->changes($q),
@@ -236,7 +241,8 @@ final class ApiV1
         $rows = match ($kind) {
             'icon'=>$this->icons($q['format']??'url',isset($q['ids']) ? self::iconIds($q['ids']) : ($id===null ? null : [$id])),
             'account'=>$this->db->fetchAllAssociative("SELECT id,name,description,icon AS \"iconId\",kind,parent AS \"parentId\",hidden,debt,excluded,
-                preferred AS \"preferredAssetId\",array_to_json(allowed) AS allowed,through
+                preferred AS \"preferredAssetId\",array_to_json(allowed) AS allowed,through,
+                EXISTS(SELECT 1 FROM debt_links d WHERE d.account=objects.id AND d.state IN ('local','active')) AS linked
                 FROM objects WHERE kind IN ('account','folder')".($id===null?'':' AND id=?').' ORDER BY position,id',$args),
             'asset'=>$this->db->fetchAllAssociative('SELECT id,name,code,scale,crypto,main,hidden,instrument
                 FROM assets'.($id===null?'':' WHERE id=?').' ORDER BY main DESC,position,id',$args),
@@ -265,6 +271,10 @@ final class ApiV1
             if (in_array('transactions',$this->allowed,true)) {
                 $row['links']['transactions'] = $this->url('transactions',query:['account'=>$key]);
                 $row['links']['statement'] = $this->url('statement',$key);
+                if ($row['linked']) {
+                    $row['links']['settlement']=$this->url('settlement',$key);
+                    $row['links']['peerStatement']=$this->url('peerStatement',$key);
+                }
             }
         }
         if ($id===null) return ['items'=>$rows,'catalogVersion'=>$version];
@@ -576,9 +586,35 @@ final class ApiV1
         return $data;
     }
 
+    private function settlement(string $id,array $q): array
+    {
+        Problem::check(!isset($q['date'],$q['through']),'Выбери дату или точный момент.');
+        $through=$q['through']??Clock::utc('now');
+        if (isset($q['date'])) {
+            [, $after]=Clock::range($q['date'],$q['date'],$this->zone);
+            $through=Clock::utc($after.' -1 second');
+        }
+        Clock::cutoff($through);
+        $view=new DebtView($this->db,$this->origin,$this->zone);
+        $result=$view->show(['account'=>$id,'through'=>$through],false);
+        $status=$result['status'];
+        Problem::check(in_array($status['state'],['local','active'],true),'У счёта нет взаиморасчётов.',404);
+        $balances=[];
+        foreach ($result['balances']??[] as $row) {
+            $balances[]=['own'=>$row['own'],'peer'=>$row['peer'],'manual'=>$row['manual'],
+                'ownMinor'=>$row['ownMinor'],'peerMinor'=>$row['peerMinor'],'differenceMinor'=>$row['difference'],
+                'scale'=>$row['scale'],'since'=>$row['since']];
+        }
+        return ['accountId'=>$id,'timezone'=>$this->zone,'through'=>$through,'equal'=>$result['equal'],
+            'since'=>$result['since']??null,'checked'=>$status['checked'],'stale'=>$status['stale'],
+            'local'=>$status['state']==='local','notes'=>$status['notes'],'balances'=>$balances,'marks'=>$result['marks']??[],
+            'links'=>['statement'=>$this->url('statement',$id),'peerStatement'=>$this->url('peerStatement',$id)]];
+    }
+
     private function page(string $resource, ?string $id, array $q): array
     {
-        $statement = $resource==='statement';
+        $peer = $resource==='peerStatement';
+        $statement = $resource==='statement' || $peer;
         $limit = (int)($q['limit']??50);
         $q['timezone'] = $this->zone;
         $exact=isset($q['timeBasis']) || isset($q['fromAt']) || isset($q['beforeAt']);
@@ -599,16 +635,33 @@ final class ApiV1
         $position = null;
         if ($cursor!==null) {
             $parts = explode('.',$cursor,3);
-            Problem::check(count($parts)===3 && $parts[1]===$filter && ctype_digit($parts[0])
+            Problem::check(count($parts)===3 && $parts[1]===$filter
+                && ($peer?preg_match('/^[a-f0-9]{64}$/D',$parts[0]):ctype_digit($parts[0]))
                 && preg_match($statement?'/^[0-9]{1,8}$/D':'/^-?[0-9]{1,11}\.[1-9][0-9]{0,18}$/D',$parts[2]),
                 'Недействительный курсор. Повтори первый запрос.');
-            Problem::check($parts[0]===$revision,'Данные изменились. Начни выборку заново.',409);
+            Problem::check($peer || $parts[0]===$revision,'Данные изменились. Начни выборку заново.',409);
             $position = explode('.',$parts[2]);
             Problem::check($statement || (string)(int)$position[1]===$position[1],'Недействительный курсор.');
         }
         $data = ['revision'=>$revision,'timezone'=>$this->zone]+$period;
         $next = null;
-        if ($statement) {
+        if ($peer) {
+            $offset=(int)($position[0]??0);
+            $report=(new DebtView($this->db,$this->origin,$this->zone))->peerPage(['account'=>$id]+$q,$offset,$limit);
+            $data['revision']=$revision=$report['snapshot'];
+            Problem::check($cursor===null || $parts[0]===$revision,'Встречная выписка изменилась. Начни выборку заново.',409);
+            $data['accountId']=$id;
+            $data['checked']=$report['checked'];
+            $data['notes']=$report['notes'];
+            $data['assets']=array_map(static function($unit) {
+                $unit['initialMinor']=$unit['initial'];
+                unset($unit['initial']);
+                return $unit;
+            },$report['assets']);
+            $data['items']=array_map(static fn($r)=>['assetKey'=>$r['asset'],'occurredAt'=>$r['moment'],'wall'=>$r['wall'],
+                'minor'=>$r['minor'],'runningMinor'=>$r['running']]+(isset($r['note'])?['note'=>$r['note']]:[]),$report['items']);
+            if ($offset+$limit<$report['total']) $next=$offset+$limit;
+        } elseif ($statement) {
             $offset = (int)($position[0]??0);
             $report = $this->reports->statement(['account'=>$id,'offset'=>$offset]+$q,$limit);
             $data['accountId'] = $id;

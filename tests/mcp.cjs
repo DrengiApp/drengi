@@ -47,7 +47,7 @@ module.exports=async function testMcp(base,member,token,browser){
   assert.equal((await fetch(url,{method:'POST',headers:{...headers,Origin:'https://invalid.example'}})).status,403)
   await client(base+'mcp/personal',token).rpc('tools/list',{},401)
   const tools=(await rpc('tools/list')).result.tools
-  assert.deepEqual(tools.map(t=>t.name),['get_budget','find_catalog','list_icons','get_icon','balances','summary','breakdown','search_transactions','get_transaction','statement'])
+  assert.deepEqual(tools.map(t=>t.name),['get_budget','find_catalog','list_icons','get_icon','balances','summary','breakdown','search_transactions','get_transaction','statement','settlement','peer_statement'])
   assert.ok(tools.every(t=>t.annotations.readOnlyHint && !t.annotations.openWorldHint && t.outputSchema.required.includes('budget')))
   assert.equal((await rpc('tools/call',{name:'create_expense'})).error.code,-32602)
   assert.equal((await rpc('tools/call',{name:'get_budget',arguments:{book:'other'}})).error.code,-32602)
@@ -129,7 +129,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   for(const name of ['create_expense','create_income','create_transfer','create_exchange','edit_transaction']){
     assert.match(tools.find(t=>t.name===name).inputSchema.properties.timezone.description,priority)
   }
-  assert.equal(tools.length,21)
+  assert.equal(tools.length,23)
   assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','apply_time_change','void_transaction'])
   assert.ok(tools.find(t=>t.name==='preview_time_change').annotations.readOnlyHint)
   assert.ok(tools.every(t=>t.annotations.readOnlyHint || t.annotations.idempotentHint && t.inputSchema.required.includes('requestId')))

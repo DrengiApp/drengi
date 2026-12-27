@@ -2,7 +2,7 @@ const assert=require('node:assert/strict')
 const {randomUUID}=require('node:crypto')
 
 // Walk the same links an external client gets. The browser issues and revokes keys.
-module.exports=async function testApi(base,member,token,browser,owner){
+module.exports=async function testApi(base,member,token,browser,owner,counterpart){
   const root=base+'api/v1', headers={Authorization:'Bearer '+token}
   const visited=new Set()
   function record(method,url){
@@ -192,9 +192,52 @@ module.exports=async function testApi(base,member,token,browser,owner){
   await browser('saveOpenings',{account,request:randomUUID(),revision:saved.version,
     rows:records.map(r=>({id:r.lines[0].id,remove:true}))})
   await writes({get,record,browser,owner,base,links,member,token,defaultCategory:categories[0].id,defaultSource:sources[0].id})
+  await settlements({get,browser,counterpart,base,links,member,token})
   const documented=Object.entries(spec.paths).flatMap(([path,methods])=>Object.keys(methods).map(m=>m.toUpperCase()+' '+path))
   assert.deepEqual([...visited].sort(),documented.sort())
   console.log('OK v1 discovery, contract, balances, summaries, fees, paired rows, snapshot paging and create/edit/void feed')
+}
+
+async function settlements({get,browser,counterpart,base,links,member,token}){
+  const debt=async (post,name)=>(await post('add',{kind:'account',name,debt:true,request:randomUUID()})).op
+  const account=await debt(browser,'Для сверки'),peer=await debt(counterpart,'Частное название')
+  const pay=minor=>counterpart('save',{request:randomUUID(),zone:'UTC',lines:[{account:peer,kind:'expense',
+    ref:'food',asset:'eur',minor,note:'Частное примечание',when:'2025-03-13 19:00:00'}]})
+  await pay('-2050')
+  await pay('-1000')
+  const invite=await browser('debtChange',{action:'invite',account,notes:false})
+  await counterpart('debtChange',{action:'join',account:peer,code:invite.code,notes:false})
+  const item=await get(links.accounts+'/'+account)
+  assert.equal(item.linked,true)
+  const limited=await browser('createApiKey',{owner:member.member,name:'Только остатки',scope:'balances'})
+  for(const url of [item.links.settlement,item.links.peerStatement]){
+    await get(url,403,{headers:{Authorization:'Bearer '+limited.token}})
+  }
+  await browser('revokeApiKey',{id:limited.id})
+  const data=await get(item.links.settlement+'?date=2025-03-13&timezone=UTC')
+  assert.equal(data.through,'2025-03-13T23:59:59Z')
+  assert.equal(data.equal,false)
+  assert.equal(data.since,'2025-03-13T19:00:00Z')
+  assert.equal(data.balances[0].peerMinor,'3050')
+  assert.equal((await get(item.links.settlement+'?through=2025-03-13T18:59:59Z')).equal,true)
+  const first=await get(item.links.peerStatement+'?from=2025-03-01&to=2025-03-31&limit=1')
+  assert.equal(first.items[0].runningMinor,'3050')
+  assert.equal((await get(first.links.next)).items[0].runningMinor,'2050')
+  assert.deepEqual(Object.keys(first.items[0]).sort(),['assetKey','minor','occurredAt','runningMinor','wall'])
+  assert.ok(!JSON.stringify([first,data]).includes('Частное'))
+  const {call}=require('./mcp.cjs').client(base+'mcp/'+member.book,token)
+  assert.ok((await call('find_catalog',{catalog:'accounts',query:'Для сверки'})).items[0].linked)
+  assert.equal((await call('settlement',{account})).balances[0].peerAmount,'30.50')
+  const p={account,from:'2025-03-01',to:'2025-03-31',limit:1}
+  const page=await call('peer_statement',p)
+  assert.equal(page.items[0].running,'30.50')
+  assert.equal((await call('peer_statement',{...p,cursor:page.nextCursor})).items[0].amount,'20.50')
+  await pay('-1')
+  await get(first.links.next,409)
+  await browser('debtChange',{action:'disconnect',account,link:invite.id})
+  await get(item.links.settlement,404)
+  await get(item.links.peerStatement,404)
+  console.log('OK API and MCP debt comparison, private fields, peer-only paging, rights and revocation')
 }
 
 async function writes({get,record,browser,owner,base,links,member,token,defaultCategory,defaultSource}){

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Database,DebtComparison,DebtLedger,DebtLinks,DebtProtocol,DebtWorker,Problem,SecretBox};
+use Drengi\{Database,DebtComparison,DebtLedger,DebtLinks,DebtProtocol,DebtView,DebtWorker,Problem,SecretBox};
 use PHPUnit\Framework\TestCase;
 
 final class DebtLinksTest extends TestCase
@@ -111,6 +111,43 @@ final class DebtLinksTest extends TestCase
         self::assertCount(1,$this->compare('other')['marks']);
         $this->book('other',fn($db)=>$db->executeStatement("UPDATE objects SET hidden=true WHERE id='loan-folder'"));
         $this->rejected(fn()=>$this->compare('personal'));
+    }
+
+    public function testViewExportAndSharedPairsAcrossScales(): void
+    {
+        $invite=$this->command('personal','invite');
+        $other=$this->command('other','join',['code'=>$invite['code']]);
+        $this->book('other',static function(Connection $db) {
+            $db->executeStatement("UPDATE assets SET instrument=NULL,code='EM',scale=5 WHERE id='loan-unit'");
+            $db->executeStatement("UPDATE entries SET minor=minor*1000 WHERE account='loan'");
+        });
+        $p=['account'=>'loan','link'=>$invite['id'],'through'=>self::WHEN,'from'=>'2025-10-26','to'=>'2025-10-26'];
+        $view=new DebtView($this->db,self::A,'Europe/Berlin');
+        $read=fn($f)=>Database::inBook($this->db,'personal',$f);
+        $r=$read(fn()=>$view->show($p));
+        self::assertFalse($read(fn()=>$view->listing())[0]['equal']);
+        self::assertSame(2,$r['total']);
+        self::assertSame('peer',$r['rows'][0]['side']);
+        self::assertArrayNotHasKey('line',$r['rows'][0]);
+        self::assertSame('Приватная заметка',$r['rows'][1]['line']['note']);
+        $a=$r['balances'][0]['own']['key'];
+        $b=$r['balances'][1]['peer']['key'];
+        $join=['pairs'=>[[$a,$b]]]+$r['mapping']+$p;
+        $this->command('personal','currencies',$join);
+        $this->rejected(fn()=>$this->command('personal','currencies',$join));
+        self::assertTrue($read(fn()=>$view->listing())[0]['equal']);
+        self::assertTrue($this->compare('other')['equal']);
+        $export=$p+['format'=>'csv','snapshot'=>$r['snapshot']];
+        $file=$read(fn()=>$view->download($export,'personal'));
+        ob_start();
+        $file->sendContent();
+        $csv=ob_get_clean();
+        self::assertStringContainsString('100.00000',$csv);
+        self::assertStringNotContainsString('Приватная',$csv);
+        self::assertStringNotContainsString('EUR',$csv);
+        $this->book('other',fn($db)=>$db->executeStatement("UPDATE entries SET minor=minor+1 WHERE account='loan'"));
+        $this->rejected(fn()=>$read(fn()=>$view->download($export,'personal')));
+        $this->command('other','disconnect',['link'=>$other['id']]);
     }
 
     public function testTwoOriginsCallbackRefreshAndRevocation(): void

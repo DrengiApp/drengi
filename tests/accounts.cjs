@@ -1446,8 +1446,10 @@ async function test(browser){
   await api(bob,'exportTable',{...table,book:'personal'},403)
   await checkKey(family,familyKey)
   await require('./mcp.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}))
+  const counterpart=context(await catalog(owner,'personal'))
   await require('./api.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}),
-    (action,data)=>api(owner,action,{...home,identity:id,...data}))
+    (action,data)=>api(owner,action,{...home,identity:id,...data}),
+    (action,data)=>api(owner,action,{...counterpart,identity:id,...data}))
   const mcpBook=await api(owner,'createBook',{identity:id,name:'Ассистент',profile:'Автор'})
   const mcpContext=context(await catalog(owner,mcpBook.book))
   await require('./mcp.cjs').writes(base,mcpContext,(action,data)=>api(owner,action,{...mcpContext,identity:id,...data}))

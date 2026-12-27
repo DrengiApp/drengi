@@ -20,18 +20,16 @@ final readonly class DebtLedger
     {
         $account=$this->link['account'];
         $params=[$account];
-        $where='';
         $opening="kind='opening'";
         if ($balanceAt!==null) {
             Clock::cutoff($balanceAt);
-            $where=" AND (kind='opening' OR moment<=?)";
-            $params[]=$balanceAt;
-            $opening='true';
+            $params=[$balanceAt,$account];
+            $opening="kind='opening' OR moment<=?";
         }
         $assets=$keys=$rows=$marks=[];
         foreach ($this->db->iterateAssociative("SELECT a.id,a.code,a.name,a.scale,a.instrument,s.opening
             FROM (SELECT asset,coalesce(sum(minor) FILTER (WHERE $opening),0)::text AS opening
-                FROM entries WHERE account=?$where GROUP BY asset) s JOIN assets a ON a.id=s.asset
+                FROM entries WHERE account=? GROUP BY asset) s JOIN assets a ON a.id=s.asset
             ORDER BY a.position,a.id",$params) as $u) {
             $key=$keys[$u['id']]=$this->key($u['id']);
             unset($u['id']);

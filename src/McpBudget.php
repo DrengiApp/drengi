@@ -31,7 +31,8 @@ final class McpBudget
             'breakdown'=>$this->breakdown($args,$profile),
             'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],
                 !empty($args['timeDetails'])?['timeDetails'=>'true']:[]))+['timezone'=>$this->zone],
-            'search_transactions','statement'=>$this->page($tool,$args),
+            'search_transactions','statement','peer_statement'=>$this->page($tool,$args),
+            'settlement'=>$this->settlement($args),
             'preview_time_change'=>$this->timePreview($args),
             'balances','summary'=>$this->totals($tool,$args),
             'request_status'=>self::receipt($this->api->read('request',$args['requestId'],[])),
@@ -221,19 +222,58 @@ final class McpBudget
         return $tx;
     }
 
+    private static function decimal(string $minor,int $scale): string
+    {
+        return bcdiv($minor,'1'.str_repeat('0',$scale),$scale);
+    }
+
+    private function settlement(array $q): array
+    {
+        $account=$q['account'];
+        unset($q['account']);
+        $data=$this->api->read('settlement',$account,$q);
+        unset($data['links']);
+        $data['account']=$this->label('accounts',$account);
+        foreach ($data['balances'] as &$row) {
+            foreach (['own','peer'] as $side) {
+                $row[$side.'Amount']=self::decimal($row[$side.'Minor'],$row[$side]['scale']??$row['scale']);
+            }
+            $row['difference']=self::decimal($row['differenceMinor'],$row['scale']);
+        }
+        foreach ($data['marks'] as &$mark) {
+            foreach (['amounts','own','peer'] as $field) {
+                if (!isset($mark[$field])) continue;
+                foreach ($mark[$field] as &$amount) $amount['amount']=self::decimal($amount['minor'],$amount['scale']);
+                unset($amount);
+            }
+        }
+        return $data;
+    }
+
     private function page(string $tool, array $q): array
     {
-        $statement = $tool==='statement';
+        $peer = $tool==='peer_statement';
+        $statement = $tool==='statement' || $peer;
         $id = $statement ? $q['account'] : null;
         if ($statement) unset($q['account']);
         if (isset($q['timeDetails'])) $q['timeDetails']=$q['timeDetails']?'true':'false';
         $q['limit'] = (string)($q['limit']??20);
-        $data = $this->api->read($statement?'statement':'transactions',$id,$q);
-        if ($statement) {
-            $data['account'] = $this->label('accounts',$id);
-            $data['totals'] = array_map($this->describe(...),$data['totals']);
+        $data = $this->api->read($peer?'peerStatement':($statement?'statement':'transactions'),$id,$q);
+        if ($statement) $data['account'] = $this->label('accounts',$id);
+        if ($peer) {
+            foreach ($data['assets'] as &$unit) $unit['initial']=self::decimal($unit['initialMinor'],$unit['scale']);
+            $units=array_column($data['assets'],null,'key');
+            foreach ($data['items'] as &$r) {
+                $u=$units[$r['assetKey']];
+                $r['assetCode']=$u['code'];
+                $r['amount']=self::decimal($r['minor'],$u['scale']);
+                $r['running']=self::decimal($r['runningMinor'],$u['scale']);
+                $r['localTime']=(new \DateTimeImmutable($r['occurredAt']))->setTimezone(Clock::zone($this->zone))->format('c');
+            }
+        } else {
+            if ($statement) $data['totals'] = array_map($this->describe(...),$data['totals']);
+            $data['items'] = array_map($statement ? $this->describe(...) : $this->transaction(...),$data['items']);
         }
-        $data['items'] = array_map($statement ? $this->describe(...) : $this->transaction(...),$data['items']);
         $next = $data['links']['next'];
         if ($next) parse_str(parse_url($next,PHP_URL_QUERY),$query);
         $data['nextCursor'] = $query['cursor']??null;

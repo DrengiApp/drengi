@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\{Cookie,JsonResponse, RedirectResponse, Req
 final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','timeChange','icon','myTimezone','import','convert',
-        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','releaseReceiptFiles','prepareExport',
+        'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','releaseReceiptFiles','prepareExport','debtChange',
         'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
@@ -403,6 +403,15 @@ final class Api
             $name = "Drengi-{$viewer['bookId']}$suffix-$day.drengi";
             return new Response($data,200,['Content-Type'=>'application/zip',
                 'Content-Disposition'=>'attachment; filename="'.$name.'"']);
+        }
+        if ($action==='debtChange') return (new DebtLinks($db,$this->origin()))->change($p);
+        if ($action==='debtList' || $action==='debtView' || ($action==='exportTable' && ($p['view']??null)==='peer')) {
+            $view=new DebtView($db,$this->origin(),$zone);
+            return match ($action) {
+                'debtList'=>['links'=>$view->listing()],
+                'debtView'=>$view->show($p),
+                'exportTable'=>$view->download($p,$viewer['bookId']),
+            };
         }
         if ($action==='exportTable') return (new TableExport($db,$zone,$p))->download($viewer['bookId']);
         $r = new Reports($db,$zone);

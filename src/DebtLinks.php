@@ -45,6 +45,7 @@ final readonly class DebtLinks
     public function row(string $account,?string $id=null): array
     {
         $link=$this->db->fetchAssociative('SELECT * FROM debt_links WHERE account=? AND (expires IS NULL OR expires>now())',[$account]);
+        if (!$link && $id===null) throw new Problem('У счёта нет взаиморасчётов.',404);
         Problem::check($link && ($id===null || $link['id']===$id),self::CHANGED,409);
         return $link;
     }
