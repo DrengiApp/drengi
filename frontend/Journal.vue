@@ -57,7 +57,7 @@ watch(()=>p.reset,reset)
 watch([day,filter,kind,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('journal',()=>clean.value.value?{
   ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),
-  timeDetails:precise.value,offset:offset.value}:null,90)
+  running:!p.daily&&prefs.journalBalances,timeDetails:precise.value,offset:offset.value}:null,90)
 const timeFilters=computed(()=>timeFields.map(field=>{
   const selected=filter.value[field]?.split(',')||[]
   const label=field==='recordedOffset'?'Смещение от UTC':'Пояс записи'
@@ -102,6 +102,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         <h2 :aria-label="title.full"><span class="full-title">{{title.full}}</span><span class="short-title">{{title.short}}</span></h2>
         <span v-if="daily" class="muted micro">{{formatDay(day)}}</span>
         <span class="count" v-if="data?.total">{{data.total.toLocaleString('ru')}}</span>
+        <label v-if="!daily" class="inline journal-balances"><input type="checkbox" v-model="prefs.journalBalances">Показывать остатки</label>
       </template>
       <template #actions>
         <template v-if="!daily">

@@ -204,6 +204,56 @@ final class LedgerTest extends TestCase
         self::assertSame($s['totals'][0]['closing'],$s['rows'][0]['running']);
     }
 
+    public function testJournalBalancesFollowWholeOperationsDespiteFiltersAndEdits(): void
+    {
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $this->write(['lines'=>[['when'=>'2020-02-28 20:00:00']+$this->line('cash','-1000')]]);
+        $this->write(['lines'=>[
+            ['when'=>'2020-02-29 12:00:00','note'=>'Чек']+$this->line('cash','-100'),
+            ['when'=>'2020-02-29 11:00:00']+$this->line('cash','-200'),
+        ]]);
+        $hidden=$this->write(['lines'=>[$this->line('cash','-100')]]);
+        $this->write(['lines'=>[
+            ['note'=>'Перевод']+$this->line('cash','-1000','eur','transfer',null),
+            $this->line('bank','1000','eur','transfer',null),
+            $this->line('cash','-25','eur','expense','fee'),
+        ]]);
+        $this->write(['lines'=>[
+            $this->line('cash','-1000','eur','exchange',null),
+            $this->line('cash','1100','usd','exchange',null),
+            $this->line('cash','-1','usd','expense','fee'),
+        ]]);
+        $plain=$this->read->journal($day);
+        self::assertArrayNotHasKey('running',$plain['ops'][0][0]);
+        $q=$day+['running'=>true];
+        $page=$this->read->journal($q);
+        self::assertEqualsCanonicalizing($plain['totals'],$page['totals']);
+        $balances=fn($lines)=>array_column($lines,'running');
+        self::assertSame([['9025','1099','1099'],['10025','235000','10025'],['11050'],['11150','11150']],
+            array_map($balances,$page['ops']));
+        $filtered=$this->read->journal($q+['account'=>'cash','text'=>'Перевод','target'=>'usd'])['ops'][0];
+        self::assertSame([true,false,false],array_column($filtered,'matched'));
+        self::assertSame(['10025','235000','10025'],$balances($filtered));
+        self::assertSame(['11150','11150'],$balances($this->read->journal($q+['text'=>'Чек'])['ops'][0]));
+
+        $this->write($hidden+['lines'=>[['when'=>'2020-02-29 18:30:00']+$this->line('cash','-300')]]);
+        $after=$this->read->journal($q+['asc'=>true,'offset'=>1]);
+        self::assertSame([['10125','235000','10125'],['9125','1099','1099'],['8825']],array_map($balances,$after['ops']));
+    }
+
+    public function testJournalBalancesMatchStatementBeyondFirstPage(): void
+    {
+        $today=new DateTimeImmutable('today',new DateTimeZone('Europe/Berlin'));
+        $q=['from'=>$today->modify('-300 days')->format('Y-m-d'),'to'=>$today->modify('-100 days')->format('Y-m-d'),
+            'account'=>'bank','asset'=>'eur','offset'=>60];
+        foreach ([true,false] as $asc) {
+            $statement=$this->read->statement($q+compact('asc'))['rows'];
+            $journal=$this->read->journal($q+compact('asc')+['running'=>true])['ops'];
+            self::assertCount(60,$journal);
+            self::assertSame(array_column($statement,'running','id'),array_column(array_merge(...$journal),'running','id'));
+        }
+    }
+
     public function testIndependentFeeOnTransferAndExchange(): void
     {
         $day=['from'=>'2020-02-29','to'=>'2020-02-29'];

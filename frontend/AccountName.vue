@@ -9,6 +9,6 @@ const src=computed(()=>icon(items.value[p.account]?.icon))
   <span class="op-account">
     <span class="sep" v-if="arrow">{{arrow}}</span>
     <img v-if="src" :src="src" alt=""><Icon v-else name="wallet" :size="16"/>
-    <span>{{label(account)}}</span>
+    <span>{{label(account)}}<slot/></span>
   </span>
 </template>

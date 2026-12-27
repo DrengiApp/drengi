@@ -9,6 +9,12 @@ import LineNotes from './LineNotes.vue'
 const p=defineProps<{rows:Line[][];dated?:boolean;target?:string;tag?:string}>()
 const prefix=useId()
 const emit=defineEmits<{open:[id:string]}>()
+function accounts(rows:Line[],fee?:Line){
+  return Array.from(Map.groupBy(rows,r=>r.account),([id,lines])=>({
+    id,feeOnly:lines[0]===fee,
+    balances:lines[0].running===undefined?undefined:new Map(lines.map(r=>[r.asset,r.running!]))
+  }))
+}
 const display=computed(()=>p.rows.map((rows,i)=>{
   const pair=pairedLines(rows), paired=!!pair
   const hits=rows.filter(same)
@@ -19,17 +25,19 @@ const display=computed(()=>p.rows.map((rows,i)=>{
     hits.reduce((n,r)=>n+BigInt(r.converted!),0n)
   if(fee && same(fee) && !same(a) && b && !same(b)){
     const notes=k==='exchange'?'Обмен валют · '+label(a.account):'Комиссия · '+label(a.account)+' → '+label(b.account)
-    return {a:fee,k:'expense' as const,main:label(fee.ref),accounts:[fee.account],notes:[fee],group:notes,
+    return {a:fee,k:'expense' as const,main:label(fee.ref),accounts:accounts([fee]),notes:[fee],group:notes,
       paired:false,split:false,when,newDate:p.dated && (!i||p.rows[i-1][0].when.slice(0,10)!==when.slice(0,10)),sums:sums([fee]),value}
   }
   const split=!paired && shown.length>1
   const article=label(split?sharedValue(shown,r=>r.ref):a.ref)
   const title=article||(split&&k==='expense'?'Покупка':singular[k])
   const main=paired?'':split?title+' · '+shown.length+' поз.':title
-  const accounts=k==='transfer'?[a.account,b!.account]:split?[...new Set(shown.map(r=>r.account))]:[a.account]
+  const shownFee=p.tag&&fee&&!same(fee)?undefined:fee
+  const parts=pair?[pair.from,pair.to]:shown
+  if(pair&&shownFee?.running!==undefined)parts.push(shownFee)
   const group=split&&!article?[...new Set(shown.map(o=>label(o.ref)))].join(' · '):''
   const newDate=p.dated && (!i || p.rows[i-1].filter(same).map(r=>r.when).sort().at(-1)?.slice(0,10)!==when.slice(0,10))
-  return {a,b,k,fee:p.tag&&fee&&!same(fee)?undefined:fee,split,paired,main,accounts,notes:hits,group,when,newDate,
+  return {a,b,k,fee:shownFee,split,paired,main,accounts:accounts(parts,shownFee),notes:hits,group,when,newDate,
     partial:!paired&&hits.length<rows.length,sums:sums(hits),value}
 }))
 </script>
@@ -42,7 +50,12 @@ const display=computed(()=>p.rows.map((rows,i)=>{
         <span class="row-info">
           <button type="button" class="op-title" :aria-labelledby="prefix+'-'+o.a.id">
             <span v-if="o.main">{{o.main}}</span>
-            <AccountName v-for="(id,i) in o.accounts" :key="id" :account="id" :arrow="o.paired&&i>0?'→':undefined" :class="{subtle:!o.paired}"/>
+            <AccountName v-for="({id,balances,feeOnly},i) in o.accounts" :key="id" :account="id"
+              :arrow="o.k==='transfer'&&i===1?'→':undefined" :class="{subtle:!o.paired||feeOnly}">
+              <small v-if="balances" class="journal-remaining">
+                <span v-for="([asset,n],j) of balances" :key="asset">{{j?'·':feeOnly?'После комиссии':'Ост.'}} <Money :n="n" :asset="asset"/></span>
+              </small>
+            </AccountName>
           </button>
           <LineNotes :rows="o.notes" separator=", " :fallback="o.group"/>
           <small v-if="prefs.fineTime && dated" class="recorded-time">{{recordedTime(o.notes.find(line=>line.when===o.when)!)}}</small>

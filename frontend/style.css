@@ -555,6 +555,14 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .journal>.chip {margin:0 6px 12px 0}
 .journal .section-title {margin-bottom:12px}
 .journal .short-title {display:none}
+.journal .filter-head>.inline:has(.journal-balances),.filter-tools:has(.journal-sort) {flex-grow:1}
+.journal-sort {margin-right:auto}
+.journal-balances {font-size:.89rem;color:var(--muted);margin-left:auto}
+.journal-balances:has(:checked) {color:var(--mint-text)}
+.op-account:has(.journal-remaining)>span:last-child {display:flex;align-items:baseline;flex-wrap:wrap;gap:0 7px}
+.journal-remaining {display:flex;flex-wrap:wrap;gap:0 4px;font-weight:400}
+.entry .journal-remaining .money {font-size:inherit;white-space:normal;overflow-wrap:anywhere}
+.journal-remaining .symbol {display:inline-block;max-width:100%}
 .journal {padding-bottom:12px}
 .last-day {background:var(--layer);font-size:.87rem;border-radius:9px;color:var(--muted);padding:5px 12px;margin-bottom:8px}
 .last-day .link {font-size:.87rem;white-space:nowrap;flex:none}
@@ -851,6 +859,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .entry {gap:3px 9px;grid-template-columns:auto minmax(0,1fr) auto;font-size:1rem;padding:12px 0}
   .entry .row-info {grid-row:span 2;gap:3px}
   .entry .row-info>.note {font-size:.88rem}
+  .entry .op-account:has(.journal-remaining) {flex-basis:100%}
   .type-marker {width:29px;height:29px;border-radius:10px;grid-row:span 2}
   .type-marker .icon {width:16px}
   .entry-value {grid-column:3;align-self:end}
@@ -938,11 +947,10 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .brand {gap:5px;font-size:1.25rem}
   .brand img {width:27px;height:27px}
   .mainFilters .picker.small {flex-basis:auto;padding-inline:6px;gap:4px}
-  .journal .section-title .micro,.journal .full-title,.filter-tools .link .icon {display:none}
+  .journal .section-title .micro,.journal .full-title,.filter-tools .link:not(.journal-sort) .icon {display:none}
   .journal .short-title {display:inline}
   .filter-tools {gap:5px}
   .filter-tools .link {font-size:.81rem}
-  .filter-tools .journal-sort {max-width:65px;text-align:center}
   .bulk-diff {gap:6px}
   .bulk-scope {padding:10px}
   .modes button {font-size:.8rem;padding:0 2px}
@@ -963,12 +971,12 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 @media (pointer:coarse) {
   /* Keep iOS from zooming the page when a small field receives focus. */
   :root :is(input:not(.amount-input,[type=checkbox],[type=radio],[type=file]),textarea,select) {font-size:max(16px,1rem)}
-  .utilities .iconbtn,.modal-inner>header .iconbtn,.amount-shell .iconbtn,.journal .section-title .iconbtn,.balance-head>.flex .iconbtn {
+  .utilities .iconbtn,.modal-inner>header .iconbtn,.amount-shell .iconbtn,.balance-head>.flex .iconbtn {
     min-height:44px;width:44px
   }
-  .report-head .bulk-trigger {min-height:44px;min-width:44px}
+  .journal .section-title .iconbtn,.report-head .bulk-trigger {min-height:44px;min-width:44px}
   .balance-head {flex-wrap:wrap}
-  .amount-shell .amount-input,.amount-shell .picker.small,.pick-value,.searchbox,.extras .link {min-height:44px}
+  .amount-shell .amount-input,.amount-shell .picker.small,.pick-value,.searchbox,.extras .link,.journal-balances,.journal-sort {min-height:44px}
   .operation-actions button,.history-toggle {min-height:44px}
   .extras {margin-block:3px 6px}
   .form-date :is(.iconbtn,.date-button,.go-today,.clock) {min-height:44px}

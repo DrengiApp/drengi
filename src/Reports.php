@@ -388,16 +388,41 @@ final readonly class Reports
         if ($group) yield $group;
     }
 
+    // Limit the window to the page's time span for each account and asset. Include every
+    // earlier movement in the opening amount, even when the journal filter hides it.
+    private const JOURNAL_BALANCES = <<<'SQL'
+        , bounds AS (
+            SELECT account,asset,min(moment) AS first_at,max(moment) AS last_at
+            FROM entries JOIN page USING(op) GROUP BY account,asset
+        ), initial AS (
+            SELECT account,asset,sum(minor) AS opening
+            FROM entries JOIN bounds USING(account,asset)
+            WHERE kind='opening' OR moment<first_at GROUP BY account,asset
+        ), balances AS (
+            SELECT id,(coalesce(opening,0)+sum(minor) OVER(
+                PARTITION BY account,asset ORDER BY moment,id ROWS UNBOUNDED PRECEDING))::text AS running
+            FROM entries JOIN bounds USING(account,asset) LEFT JOIN initial USING(account,asset)
+            WHERE kind<>'opening' AND moment BETWEEN first_at AND last_at
+        )
+        SQL;
+
     public function journal(array $q): array
     {
         [$where,$p] = $this->filter($q);
         [$dir,$limit] = self::page($q);
+        $with=$join=$amount='';
+        if (($q['running']??false)===true) {
+            $with=self::JOURNAL_BALANCES;
+            $join='JOIN balances b ON b.id=e.id';
+            // A split purchase or a fee in the same currency has just one final balance.
+            $amount=',first_value(b.running) OVER (PARTITION BY e.op,e.account,e.asset ORDER BY e.moment DESC,e.id DESC) AS running';
+        }
         // Filter movements first. Fetch all sides of each matched operation exactly once.
         $sql = "WITH page AS (
               SELECT op, array_agg(id) AS hits, max(moment) AS last, max(id) AS tiebreak, count(*) OVER() AS total
-              FROM entries WHERE $where GROUP BY op ORDER BY last $dir,tiebreak $dir $limit)
-            SELECT {$this->fields()}, e.id=ANY(hits) AS matched, total
-            FROM page JOIN entries e ON e.op=page.op ORDER BY last $dir,tiebreak $dir,e.id";
+              FROM entries WHERE $where GROUP BY op ORDER BY last $dir,tiebreak $dir $limit) $with
+            SELECT {$this->fields()}, e.id=ANY(hits) AS matched, total $amount
+            FROM page JOIN entries e ON e.op=page.op $join ORDER BY last $dir,tiebreak $dir,e.id";
         $ops = [];
         $total = 0;
         foreach ($this->db->iterateAssociative($sql,$p) as $row) {
