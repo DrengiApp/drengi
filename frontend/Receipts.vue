@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {onActivated,onBeforeUnmount,onDeactivated,ref,watch} from 'vue'
+import {initial,useView,details} from './navigation'
+import {onMounted,onBeforeUnmount,ref,watch} from 'vue'
 import {changes,iso,label,receiptCount,type ReceiptRow} from './model'
 import {price,receiptIssue} from './receipt'
 import {useData} from './useData'
@@ -7,8 +8,8 @@ import Icon from './Icon.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
 import Notice from './Notice.vue'
 
-const emit=defineEmits<{review:[id:string,next:string]}>()
-const mine=ref(false), completed=ref(false), offset=ref(0), upload=ref(false)
+const mine=ref(!!initial.value.mine), completed=ref(!!initial.value.completed), offset=ref(initial.value.offset||0), upload=ref(false)
+useView(()=>({mine:mine.value,completed:completed.value,offset:offset.value}))
 watch([mine,completed],()=>offset.value=0)
 const {data,error,loading,refresh}=useData('receipts',()=>({mine:mine.value,completed:completed.value,offset:offset.value}))
 function next(id:string){
@@ -24,12 +25,11 @@ watch(data,(current,previous)=>{
   if(previous?.rows.some(o=>o.pending && current.rows.some(r=>r.id===o.id && !r.pending && r.op!==o.op)))changes.value++
 })
 let poll=0
-onActivated(()=>{
+onMounted(()=>{
   poll=window.setInterval(()=>{
     if(!document.hidden&&!loading.value&&data.value?.rows.some(r=>r.pending))refresh()
   },3000)
 })
-onDeactivated(()=>clearInterval(poll))
 onBeforeUnmount(()=>clearInterval(poll))
 function title(row:ReceiptRow){
   return row.seller|| (row.pending?'Распознаём чек':'Без названия')
@@ -61,7 +61,7 @@ function status(row:ReceiptRow){
     <template v-if="data">
       <ul v-if="data.rows.length" role="list">
         <li v-for="row in data.rows" :key="row.id">
-          <button class="card" @click="emit('review',row.id,next(row.id))">
+          <a class="card" v-bind="details({receipt:row.id})">
             <Icon :name="row.pending?'time':'sheet'" class="muted" :size="21"/>
             <span class="field">
               <strong>{{title(row)}}</strong>
@@ -77,7 +77,7 @@ function status(row:ReceiptRow){
               <small v-if="row.account">{{label(row.account)}}</small>
             </span>
             <Icon name="next" class="muted" :size="17"/>
-          </button>
+          </a>
         </li>
       </ul>
       <div v-else class="empty stack" role="status">

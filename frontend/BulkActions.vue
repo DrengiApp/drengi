@@ -31,7 +31,7 @@ const kind=computed<ObjKind|'asset'>(()=>p.item?('kind' in p.item?p.item.kind:'a
 const duplicate=computed(()=>{
   const f=filter.value
   if(!f||field.value!=='asset'||!f.asset||f.from!=='1900-01-01'||f.to<today.value||
-    f.min||f.max||f.ref||f.account||f.tag||f.exceptions||f.kind||f.author||f.text?.trim()||
+    f.min||f.max||f.ref||f.account||f.tag||f.exceptions||f.kind||f.type||f.author||f.text?.trim()||
     f.timeBasis||f.recordedZone||f.recordedOffset)return
   const a=units.value[f.asset]
   return a&&!a.main?a:undefined
@@ -63,7 +63,7 @@ function reset(){
 function start(){
   filter.value=p.filter&&{...p.filter}
   const f=filter.value
-  field.value=f?.asset?'asset':f?.tag?'tagRemove':f?.kind==='income'||items.value[f?.ref||'']?.kind==='source'?'source':
+  field.value=f?.asset?'asset':f?.tag?'tagRemove':(f?.kind||f?.type)==='income'||items.value[f?.ref||'']?.kind==='source'?'source':
     f?.account&&!f.ref?'account':'category'
   plan.value=undefined;reset();open.value=true
 }

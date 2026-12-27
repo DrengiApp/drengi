@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
-import {accounts,afterCut,cutSummary,defaultAccount,displayAsset,prefs,iso,items,path,period,singular,unitOptions,units,zone,type Filters,type Go,type Line} from './model'
+import {initial,preference,useView,navigate,card,closeCard,details,destination,rowLinks} from './navigation'
+import {accounts,cutSummary,defaultAccount,displayAsset,iso,items,path,singular,unitOptions,units,viewZone as zone,type Filters,type Go,type Line} from './model'
 import {useData} from './useData'
+import {initialPeriod} from './periods'
 import {useFilters} from './useFilters'
 import TableExport from './TableExport.vue'
 import RateMode from './RateMode.vue'
@@ -18,22 +20,27 @@ import LineNotes from './LineNotes.vue'
 import DebtStrip from './DebtStrip.vue'
 
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
-const emit=defineEmits<{open:[id:string];receipt:[id:string]}>()
+const emit=defineEmits<{receipt:[id:string]}>()
 const prefix=useId()
-const f=ref<Filters>({...period(),account:defaultAccount(),...p.initial})
-const offset=ref(0),settings=ref(false),top=ref<HTMLElement>()
-const openings=ref(false)
+const f=ref<Filters>(initialPeriod({account:defaultAccount(),...p.initial}))
+const offset=ref(initial.value.offset||0),top=ref<HTMLElement>()
 const account=computed(()=>items.value[f.value.account!])
-watch(account,(next,old)=>{if(old&&!next){settings.value=false;openings.value=false;f.value.account=defaultAccount()}})
+watch(account,(next,old)=>{if(old&&!next){if(card.value.item||card.value.openings)closeCard();f.value.account=defaultAccount()}})
 const filters=useFilters(f)
-const target=computed(()=>prefs.statementUnit?displayAsset(prefs.statementUnit):'')
-const query=computed<Filters|null>(()=>account.value&&filters.value.value?{...filters.value.value,target:target.value,mode:prefs.statementCurrent?'current':'historical'}:null)
+const unit=preference('statementUnit',p.initial?.target)
+const current=preference('statementCurrent',p.initial?.mode?p.initial.mode==='current':undefined)
+const target=computed(()=>unit.value?displayAsset(unit.value):'')
+const selection=computed(()=>({...f.value,target:target.value,mode:current.value?'current' as const:'historical' as const}))
+useView(()=>({filters:selection.value,offset:offset.value}))
+function choose(id?:string){
+  if(!id||f.value.account===id)return
+  const next={...selection.value,account:id}
+  if(next.preset==='after')Object.assign(next,initialPeriod({account:id,preset:items.value[id]?.through?'after':'month'}))
+  navigate('statement',next)
+}
+const query=computed<Filters|null>(()=>account.value&&filters.value.value?{...filters.value.value,target:target.value,mode:current.value?'current':'historical'}:null)
 const columns=['initial','incoming','outgoing','closing'] as const
 const titles={initial:'На начало',incoming:'Приход',outgoing:'Расход',closing:'На конец'}
-const nextDay=computed(()=>account.value?.through ? afterCut(account.value.through).slice(0,10) : '')
-function afterCutoff(){
-  f.value={...f.value,from:nextDay.value,after:account.value.through!,text:''}
-}
 watch([f,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('statement',()=>query.value?{...query.value,offset:offset.value}:null,65)
 const valuation=computed(()=>data.value?.valuation)
@@ -46,24 +53,23 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
     <div class="between section-title">
       <div class="inline">
         <h2>Выписка</h2>
-        <Picker :model-value="target" @pick="prefs.statementUnit=$event" :options="unitOptions" empty="Без пересчёта" label="Валюта итога выписки" small/>
-        <RateMode v-if="target" v-model="prefs.statementCurrent"/>
+        <Picker :model-value="target" @pick="unit=$event" :options="unitOptions" empty="Без пересчёта" label="Валюта итога выписки" small/>
+        <RateMode v-if="target" v-model="current"/>
       </div>
       <div class="flex wrap">
-        <button class="link muted" :disabled="!account" aria-haspopup="dialog" @click="openings=true"><Icon name="wallet" :size="16"/>Начальные остатки</button>
-        <button class="link muted" :disabled="!account" @click="settings=true"><Icon name="settings" :size="16"/>Сверка и настройки</button>
+        <a v-if="account" class="link muted" aria-haspopup="dialog" v-bind="details({openings:true})"><Icon name="wallet" :size="16"/>Начальные остатки</a>
+        <a v-if="account" class="link muted" aria-haspopup="dialog" v-bind="details({item:account.id})"><Icon name="settings" :size="16"/>Сверка и настройки</a>
         <TableExport view="statement" :query="query" :data="data" :loading="loading" :error="filters.error||error"/>
       </div>
     </div>
     <div class="pick-row">
-      <Picker :model-value="f.account!" @update:model-value="f.account=$event" label="Счёт выписки" :options="accounts" glyph="wallet"/>
+      <Picker :model-value="f.account!" @update:model-value="choose" label="Счёт выписки" :options="accounts" glyph="wallet"/>
       <Picker :model-value="f.asset||''" @update:model-value="f.asset=$event" label="Валюта выписки" :options="unitOptions" empty="Все валюты"/>
     </div>
     <div v-if="account?.through" class="micro inline mint wrap">
-      <span class="inline"><Icon name="lock" :size="14"/>Сверено по {{cutSummary(account.through)}} включительно</span>
-      <button class="link" v-if="!f.after&&nextDay<=f.to" @click="afterCutoff">После сверки<Icon name="next" :size="13"/></button>
+      <span class="inline"><Icon name="lock" :size="14"/>Сверено по {{cutSummary(account.through,zone)}} включительно</span>
     </div>
-    <DebtStrip v-if="account?.debt" :filters="f" :go="go" sync/>
+    <DebtStrip v-if="account?.debt" :filters="f" sync/>
     <Period v-model="f"/>
     <div class="searchbox statement-search">
       <Icon name="search" :size="16"/><input type="search" aria-label="Поиск в выписке" placeholder="Статья, встречный счёт, комментарий" v-model="f.text" maxlength="160">
@@ -96,15 +102,15 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       </p>
       <div v-if="data.total" class="between">
         <button class="link muted" @click="f.asc=!f.asc"><Icon name="history" :size="16"/>{{f.asc?'Сначала старые':'Сначала новые'}}</button>
-        <button class="link" @click="go('journal',{...f,target,mode:prefs.statementCurrent?'current':'historical'})">В журнал<Icon name="next" :size="15"/></button>
+        <a class="link" v-bind="destination('journal',selection)">В журнал<Icon name="next" :size="15"/></a>
       </div>
       <div v-if="data.total" class="stmt-row headings"><span>Дата и время</span><span>Операция</span><span>Движение</span><span>Остаток</span></div>
-      <div class="stmt-row" v-for="r of data.rows" :key="r.id" :id="prefix+'-'+r.id" @click="emit('open',r.op)">
+      <div class="stmt-row" v-for="r of data.rows" :key="r.id" :id="prefix+'-'+r.id" v-bind="rowLinks">
         <time>{{iso(r.when)}} <small>{{r.when.slice(11,16)}}</small></time>
         <span class="row-info">
-          <button type="button" class="op-title" :aria-labelledby="prefix+'-'+r.id">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/>
+          <a v-bind="details({op:r.op})" @click.stop class="op-title" :aria-labelledby="prefix+'-'+r.id">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/>
             <small v-if="r.relatedCount" class="inline linked-count" :aria-label="'Связанных операций — '+r.relatedCount"><Icon name="link" :size="14"/>{{r.relatedCount}}</small>
-          </button>
+          </a>
           <LineNotes :rows="[r]"/>
         </span>
         <span class="statement-amount">
@@ -120,8 +126,8 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
     </template>
     <Notice v-if="!filters.error&&!error" error="" :loading="loading" :empty="!data?.total"/>
-    <Account v-if="settings" :account="f.account!" :date="f.to" @close="settings=false" @receipt="emit('receipt',$event)"
+    <Account v-if="card.item&&account" :account="account.id" :date="f.to" @close="closeCard()" @receipt="emit('receipt',$event)"
       @settlements="go('settlements',{account:$event,from:f.from,to:f.to})"/>
-    <Openings v-if="openings" :account="f.account!" @close="openings=false" @saved="openings=false"/>
+    <Openings v-if="card.openings&&account" :account="account.id" @close="closeCard()" @saved="closeCard()"/>
   </section>
 </template>

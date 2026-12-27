@@ -91,8 +91,33 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   for(const query of ['date=2025-02-29','through=2025','timezone=nonsense','date[]=2025','book=other']){
     assert.equal((await get(links.balances+'?'+query,422)).error.code,'invalid_parameter')
   }
+  const view=(data,page)=>{
+    const url=new URL(data.links.web)
+    assert.equal(url.origin,new URL(base).origin)
+    assert.equal(url.searchParams.get('book'),start.budgets[0].id)
+    assert.ok(url.hash.startsWith('#'+page+'?'))
+    const params=new URLSearchParams(url.hash.split('?')[1])
+    assert.match(params.get('v'),/^[\w-]{12}$/)
+    assert.ok(!params.has('cursor')&&!params.has('limit'))
+    return params
+  }
+  assert.equal(view(balance,'balances').get('balanceAccount'),'cash')
+  const summary=view(await get(links.summary+'?period=last-month&timezone=Europe/Berlin'),'report')
+  assert.equal(summary.get('period'),'last-month')
+  assert.equal(summary.get('tz'),'Europe/Berlin')
+  const journal=await get(cash.links.transactions+'&period=all&limit=1')
+  assert.equal(view(journal,'journal').get('period'),'all')
+  assert.ok(!new URL(journal.links.next).searchParams.has('from'))
+  assert.equal((await get(journal.links.next)).links.web,journal.links.web)
+  for(const bad of ['period=all&from=2026-01-01','period=oops','period=after','period=today&type=opening']){
+    await get(links.transactions+'?'+bad,422)
+  }
+  const precise=view(await get(links.transactions+'?timeBasis=instant&fromAt=2025-01-01T01:00:00%2B01:00&beforeAt=2025-01-02T00:00:00Z&type=expense'),'journal')
+  assert.equal(precise.get('start'),'2025-01-01T00:00:00')
+  assert.equal(precise.get('type'),'expense')
   const period='from=2025-01-01&to=2025-01-31&limit=1'
   const statement=await get(cash.links.statement+'?'+period)
+  assert.equal(view(statement,'statement').get('account'),'cash')
   assert.equal(statement.totals[0].closingMinor,'3750')
   assert.equal(statement.items[0].runningMinor,'3750')
   assert.equal((await get(statement.links.next)).items[0].runningMinor,'-1250')

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {protect} from './navigation'
 import {computed,ref,watch} from 'vue'
 import {zone,api,bootstrap,changes,iso,methods,quoteSource,requestKey,ruleText,state,toast,today,unitOptions,units,type RatePreview,type Rule} from './model'
 import {useData} from './useData'
@@ -9,7 +10,7 @@ import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 import RateHistory from './RateHistory.vue'
 const p=defineProps<{asset:string;day:string}>()
-const emit=defineEmits<{close:[]}>()
+const emit=defineEmits<{close:[];date:[value:string]}>()
 const original=units.value[p.asset]
 const item=state.value?.instruments.find(i=>i.id===original.instrument)
 const euro=item?.id==='iso:EUR'
@@ -34,7 +35,7 @@ watch(data,(value,old)=>{
   factor.value=effective.value?.factor?.replace('.',',')||'1'
   anchor.value=effective.value?.anchor||others.value.find(a=>a.instrument==='iso:EUR')?.id||others.value[0]?.id||''
 })
-watch(day,()=>{price.value=error.value='';remove.value=undo.value=false})
+watch(day,d=>{if(d)emit('date',d);price.value=error.value='';remove.value=undo.value=false})
 watch([method,undo],()=>{if(method.value==='none'||undo.value){price.value='';remove.value=false}})
 watch(main,value=>{if(value)hidden.value=false})
 const fields=computed(()=>({name:name.value,code:code.value,crypto:crypto.value,scale:scale.value,
@@ -47,6 +48,7 @@ const rule=computed(()=>{
 })
 const changed=computed(()=>price.value!==''||remove.value||rule.value||csv.value||
   Object.entries(fields.value).some(([k,v])=>original[k as keyof typeof original]!==v))
+protect(()=>busy.value,()=>!!changed.value)
 const canSave=computed(()=>!busy.value&&!stale.value&&!loading.value&&data.value&&changed.value&&
   (!csv.value||preview.value&&(!preview.value.changed||replace.value)&&preview.value.added+preview.value.changed))
 function clearFile(){

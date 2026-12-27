@@ -186,6 +186,10 @@ final class TelegramFormTest extends TestCase
             array_column($buttons($home),'text'));
         self::assertSame(['💸 Расход'=>'success'],$styles($home));
         self::assertContains(['create','expense'],$state['keys']);
+        $url='https://drengi.example.com/?book=family#journal?period=today';
+        $linked=TelegramScreen::render($state,...TelegramScreen::home($form,true,$url));
+        self::assertSame([$url],array_column($buttons($linked),'url'));
+        self::assertCount(6,$state['keys']);
         $settings = TelegramScreen::render($state,...TelegramScreen::settings($form,[]));
         self::assertStringStartsWith("Настройки\n\n",$settings['text']);
         self::assertSame([['type'=>'bold','offset'=>0,'length'=>mb_strlen('Настройки')]],$settings['entities']);

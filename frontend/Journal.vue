@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from 'vue'
-import {today,day,entryKind,formatDay,kinds,pages,period,mainAsset,prefs,unitOptions,zone,zoneName,type Filters as Query,type Go} from './model'
+import {initial,preference,useDay,useView,destination} from './navigation'
+import {viewToday as today,day,entryKind,formatDay,kinds,pages,mainAsset,prefs,unitOptions,viewZone as zone,zoneName,type Filters as Query} from './model'
 import Picker from './Picker.vue'
 import RateMode from './RateMode.vue'
 import {useData} from './useData'
+import {initialPeriod} from './periods'
 import {exceptionLabels,hasFilters,useFilters} from './useFilters'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
@@ -15,12 +17,13 @@ import BulkActions from './BulkActions.vue'
 import TableExport from './TableExport.vue'
 import DebtStrip from './DebtStrip.vue'
 
-const p=defineProps<{daily?:boolean;initial?:Partial<Query>;located?:{op:string;offset:number};reveal?:boolean;go:Go;reset?:number;saving?:boolean}>()
-const emit=defineEmits<{open:[id:string]}>()
-const filter=ref<Query>({...period(),...p.initial})
-const offset=ref(p.located?.offset??0), top=ref<HTMLElement>()
+const p=defineProps<{daily?:boolean;keepDay?:boolean;initial?:Partial<Query>;located?:{op:string;offset:number};reveal?:boolean;reset?:number;saving?:boolean}>()
+const filter=ref<Query>(initialPeriod(p.initial))
+const offset=ref(p.located?.offset??initial.value.offset??0), top=ref<HTMLElement>()
 const filtered=computed(()=>hasFilters(filter.value))
-const follow=computed(()=>p.daily&&prefs.dailyFollowForm&&!filter.value.kind?entryKind.value:undefined)
+const running=preference('journalBalances',initial.value.running)
+const followForm=preference('dailyFollowForm',initial.value.follow)
+const follow=computed(()=>p.daily&&followForm.value&&!filter.value.kind?entryKind.value:undefined)
 const kind=computed(()=>filter.value.kind||follow.value)
 const titles={
   all:{full:pages.journal,short:'Журнал'},
@@ -32,7 +35,13 @@ const titles={
 const title=computed(()=>titles[follow.value||'all'])
 const current=computed({get:()=>filter.value.mode==='current',set:(v:boolean)=>filter.value.mode=v?'current':'historical'})
 const clean=useFilters(filter)
-const precise=computed(()=>!p.daily&&prefs.fineTime)
+const precise=computed(()=>!p.daily&&!!(prefs.fineTime||filter.value.interval||filter.value.recordedZone||filter.value.recordedOffset))
+const selectedDay=p.daily?useDay(day,initial.value.day,()=>!!p.keepDay):undefined
+useView(()=>{
+  const {from,to,preset,...rest}=filter.value
+  return p.daily?{form:entryKind.value,day:selectedDay?.value,filters:rest,
+    follow:followForm.value,offset:offset.value}:{filters:filter.value,running:running.value,offset:offset.value}
+})
 const timeFields=['recordedZone','recordedOffset'] as const
 type TimeField=typeof timeFields[number]
 function caption(field:TimeField,value:string){
@@ -44,21 +53,21 @@ function selectTime(field:TimeField,values:string[]){
   if(values.length)filter.value[field]=values.join(',')
   else delete filter.value[field]
 }
-watch(precise,on=>{
+watch(()=>prefs.fineTime,on=>{
   if(!on){
     delete filter.value.interval
     for(const field of timeFields)delete filter.value[field]
   }
 })
 function reset(){
-  const {from,to,target,mode}=filter.value
-  filter.value={from,to,target,mode}
+  const {from,to,target,mode,preset,account,after,since}=filter.value
+  filter.value={from,to,target,mode,preset,account:after||since?account:undefined,after,since}
 }
 watch(()=>p.reset,reset)
 watch([day,filter,kind,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('journal',()=>clean.value.value?{
   ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),
-  running:!p.daily&&prefs.journalBalances,timeDetails:precise.value,offset:offset.value}:null,90)
+  running:!p.daily&&running.value,timeDetails:precise.value,offset:offset.value}:null,90)
 const highlight=ref('')
 if(p.located){
   const wanted=p.located.op
@@ -70,7 +79,7 @@ if(p.located){
     await nextTick()
     const row=top.value?.querySelector<HTMLElement>('.entry.highlight')
     row?.scrollIntoView({block:'center'})
-    row?.querySelector<HTMLButtonElement>('.op-title')?.focus({preventScroll:true})
+    row?.querySelector<HTMLAnchorElement>('.op-title')?.focus({preventScroll:true})
     window.setTimeout(()=>highlight.value='',3200)
   })
 }
@@ -113,12 +122,12 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
 </script>
 <template>
   <section class="panel journal" ref="top" :aria-busy="loading">
-    <Filters v-model="filter" :daily="daily" :precise="precise">
+    <Filters v-model="filter" v-model:follow="followForm" :daily="daily" :precise="precise">
       <template #title>
         <h2 :aria-label="title.full"><span class="full-title">{{title.full}}</span><span class="short-title">{{title.short}}</span></h2>
         <span v-if="daily" class="muted micro">{{formatDay(day)}}</span>
         <span class="count" v-if="data?.total">{{data.total.toLocaleString('ru')}}</span>
-        <label v-if="!daily" class="inline journal-balances"><input type="checkbox" v-model="prefs.journalBalances">Показывать остатки</label>
+        <label v-if="!daily" class="inline journal-balances"><input type="checkbox" v-model="running">Показывать остатки</label>
       </template>
       <template #actions>
         <template v-if="!daily">
@@ -143,7 +152,8 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         </button>
       </template>
     </template>
-    <DebtStrip v-if="!daily&&filter.account" :filters="filter" :go="go"/>
+    <DebtStrip v-if="!daily&&filter.account" :filters="filter"/>
+    <button v-if="filter.type" @click="delete filter.type" class="chip">Тип операции целиком · {{kinds[filter.type]}}<Icon name="close" :size="13"/></button>
     <button v-if="filter.exactRef" @click="filter.exactRef=false" class="chip">Только сама статья<Icon name="close" :size="13"/></button>
     <button v-if="filter.exceptions" @click="delete filter.exceptions" class="chip">{{exceptionLabels[filter.exceptions]}}<Icon name="close" :size="13"/></button>
     <button v-if="filtered" @click="reset" class="chip">Сбросить фильтры<Icon name="close" :size="13"/></button>
@@ -154,7 +164,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
           <button class="link" @click="day=previous">За {{formatDay(previous,true)}}<Icon name="next" :size="14"/></button>
         </div>
         <Notice :error="recent.error.value"/>
-        <JournalRows v-if="recent.data.value" :rows="recent.data.value.ops.slice(0,6)" @open="emit('open',$event)"/>
+        <JournalRows v-if="recent.data.value" :rows="recent.data.value.ops.slice(0,6)"/>
       </template>
       <template v-else>
         <div v-if="totals.length" class="totalsRow journal-totals" :class="{below:daily}">
@@ -163,7 +173,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
           </span>
           <button v-if="totals.length>4" class="link" @click="prefs.journalTotals=!prefs.journalTotals">{{prefs.journalTotals?'Свернуть':'Ещё '+(totals.length-4)}}</button>
         </div>
-        <JournalRows :rows="data.ops" :highlight="highlight" :target="filter.target" :tag="filter.tag" :dated="!daily" @open="emit('open',$event)"/>
+        <JournalRows :rows="data.ops" :highlight="highlight" :target="filter.target" :tag="filter.tag" :dated="!daily"/>
         <div class="between" v-if="daily&&!data.total">
           <button v-if="data.earlier" class="link" @click="day=data.earlier">← {{formatDay(data.earlier)}}</button>
           <button v-if="data.later" class="link" @click="day=data.later">{{formatDay(data.later)}} →</button>
@@ -171,6 +181,6 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         <Pager :total="data.total" :model-value="offset" @update:model-value="flip"/>
       </template>
     </template>
-    <button v-if="daily" class="more-link" :disabled="saving" @click="go('journal',{...filter,from:day.slice(0,7)+'-01',to:day})">Открыть журнал<Icon name="next" :size="15"/></button>
+    <a v-if="daily" class="more-link" :aria-disabled="saving" v-bind="destination('journal',{...filter,kind,preset:undefined,from:day.slice(0,7)+'-01',to:day})">Открыть журнал<Icon name="next" :size="15"/></a>
   </section>
 </template>

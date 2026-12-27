@@ -320,7 +320,7 @@ final readonly class TableExport
 
     private function summary(array $q): \Generator
     {
-        $start = isset($q['after']) ? Clock::cutoff($q['after'])->modify('+1 second')
+        $start = isset($q['after']) || isset($q['since']) ? Clock::cutoff($q['after']??$q['since'])->modify('+1 second')
             ->setTimezone(Clock::zone($this->zone))->format(Clock::FORMAT) : $q['from'];
         $period = isset($q['timeBasis']) ? ['С'=>$q['fromAt'],'До, не включая'=>$q['beforeAt'],
             'Отбор'=>$q['timeBasis']==='wall'?'По часам записи':'По моменту'] : ['С'=>$start,'По'=>$q['to']];
@@ -351,6 +351,7 @@ final readonly class TableExport
         }
         if (!empty($q['exactRef']) && isset($filters['Статья'])) $filters['Статья'] .= ' (без вложенных)';
         if (isset($q['exceptions'])) $filters['Исключительные операции']=$q['exceptions']==='only'?'Только они':'Исключены';
+        if (!empty($q['type'])) $filters['Тип всей операции'] = self::KINDS[$q['type']];
         if (!empty($q['kind'])) $filters['Вид операции'] = self::KINDS[$q['kind']];
         if (($q['asset']??'')!=='') $filters['Валюта платежа'] = $this->assets[$q['asset']]['label'];
         if (trim($q['text']??'')!=='') $filters['Поиск'] = trim($q['text']);

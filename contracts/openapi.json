@@ -1180,6 +1180,7 @@
         "description": "Требуется право transactions:read.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/period"},
           {"$ref":"#/components/parameters/from"},
           {"$ref":"#/components/parameters/to"},
           {"$ref":"#/components/parameters/account"},
@@ -1247,6 +1248,7 @@
         "description": "Требуется право transactions:read. Начальные остатки возвращаются отдельно по type=opening. У них нет даты, границы периода к ним не применяются.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
+          {"$ref":"#/components/parameters/period"},
           {"$ref":"#/components/parameters/from"},
           {"$ref":"#/components/parameters/to"},
           {"$ref":"#/components/parameters/account"},
@@ -1364,6 +1366,7 @@
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/period"},
           {"$ref":"#/components/parameters/from"},
           {"$ref":"#/components/parameters/to"},
           {"$ref":"#/components/parameters/asset"},
@@ -1419,6 +1422,7 @@
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
+          {"$ref":"#/components/parameters/period"},
           {"$ref":"#/components/parameters/from"},
           {"$ref":"#/components/parameters/to"},
           {"$ref":"#/components/parameters/timezone"},
@@ -1542,6 +1546,12 @@
         "required": true,
         "description": "Идентификатор в этом бюджете",
         "schema": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"}
+      },
+      "period": {
+        "name": "period",
+        "in": "query",
+        "description": "Относительный период в timezone вместо дат или точного интервала. Для after нужен сверенный счёт. Для встречной выписки и начальных остатков after недоступен.",
+        "schema": {"type":"string","enum":["today","yesterday","30d","month","last-month","year","all","after"]}
       },
       "from": {
         "name": "from",
@@ -1737,7 +1747,7 @@
           "summary": {"type":"string","format":"uri"},
           "transactions": {"type":"string","format":"uri"},
           "transaction": {"type":"string","format":"uri"},
-          "web": {"type":"string","format":"uri","description":"Открывает операцию в журнале. Требует входа в бюджет."},
+          "web": {"type":"string","format":"uri","description":"Открывает выборку в веб-интерфейсе или отдельную операцию в журнале. Требует доступа к бюджету."},
           "statement": {"type":"string","format":"uri"},
           "settlement": {"type":"string","format":"uri"},
           "peerStatement": {"type":"string","format":"uri"},

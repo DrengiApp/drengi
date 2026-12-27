@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts, Api, Budgets, BulkEdit, Clock, Database, Editor, Icons, Problem, Rates, Reports};
+use Drengi\{Accounts, Api, Budgets, BulkEdit, Clock, Database, Editor, Icons, Problem, Rates, Reports, Selection};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -1024,6 +1024,8 @@ final class LedgerTest extends TestCase
         $q=['account'=>'bank','after'=>$cut,'target'=>'eur'];
         foreach (['Europe/Berlin'=>'2020-02-29','Asia/Tokyo'=>'2020-03-01'] as $zone=>$day) {
             $r=new Reports($this->db,$zone);
+            $live=Selection::resolve($this->db,$zone,['account'=>'bank','period'=>'after']);
+            self::assertSame([$day,$cut],[$live['from'],$live['after']]);
             $filter=$q+['from'=>$day,'to'=>$day];
             $s=$r->statement($filter);
             self::assertSame(1,$s['total']);
@@ -1035,6 +1037,13 @@ final class LedgerTest extends TestCase
             $bank=array_filter($r->atCutoff($cut),fn($v)=>$v['account']==='bank');
             self::assertSame('226500',array_column($bank,'minor','asset')['eur']);
         }
+        $this->write(['account'=>'bank','through'=>'2020-02-29T15:23:06Z','revision'=>$this->read->version()],'settings');
+        $live=Selection::resolve($this->db,'Europe/Berlin',['account'=>'bank','period'=>'after']);
+        self::assertSame('2020-02-29T15:23:06Z',$live['after']);
+        self::assertSame(0,$this->read->statement(['to'=>'2020-02-29']+$live)['total']);
+        $frozen=['account'=>'bank','since'=>$cut,'from'=>'2020-02-29','to'=>'2020-02-29'];
+        self::assertSame(1,$this->read->statement($frozen)['total']);
+        self::assertSame(1,$this->read->journal($frozen)['total']);
     }
 
     public function testCurrencyOrder(): void

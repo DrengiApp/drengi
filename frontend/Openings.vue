@@ -4,6 +4,7 @@ import {allowed,api,bootstrap,changes,cutLabel,Failure,hidden,mainAsset,path,pre
   toast,unitOptions,units,type Line} from './model'
 import {amount,decimal} from './money'
 import {useData} from './useData'
+import {protect} from './navigation'
 import History from './History.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -62,6 +63,10 @@ function change(row:Row){
   if(old&&old.asset===asset&&old.minor===minor)return
   return {id:old?.id,asset,scale,minor}
 }
+protect(()=>busy.value,()=>rows.value.some(r=>{
+  if(!r.old)return !!r.value
+  try{return !!change(r)}catch{return true}
+}))
 async function save(once=false){
   if(busy.value||loading.value||!data.value||stale.value||missing.value||data.value.through||masked.value)return
   exception.value=false

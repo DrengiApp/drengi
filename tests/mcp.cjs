@@ -71,12 +71,18 @@ module.exports=async function testMcp(base,member,token,browser){
   const report={...range,kind:'expense',target:'eur',ref:'food',groupBy:'both'}
   const breakdown=await call('breakdown',report)
   assert.equal(breakdown.total,'12.50')
+  assert.match(breakdown.links.web,/#report\?.*ref=food.*section=expense/)
+  assert.match((await call('summary',{period:'yesterday'})).links.web,/#report\?.*period=yesterday/)
+  assert.match((await call('statement',{account:'cash',period:'30d'})).links.web,/#statement\?.*account=cash.*period=30d/)
+  await call('breakdown',{...report,period:'month'},'invalid_parameter')
   assert.equal(breakdown.items[0].period,'2025-01')
   assert.equal(breakdown.items[0].amount,'12.50')
   const missing=await call('breakdown',{...report,target:'btc'})
   assert.deepEqual([missing.total,missing.items[0].amount,missing.missingAssetIds],[null,null,['btc']])
   const filter={...range,account:'cash',limit:1,timezone:'Europe/Berlin'}
   const first=await call('search_transactions',filter)
+  assert.deepEqual(Object.keys(first.links),['web'])
+  assert.match(first.links.web,/#journal\?.*account=cash/)
   assert.deepEqual(first.items[0].lines.map(l=>l.role),['from','to'])
   assert.match(first.items[0].lines[0].localTime,/\+01:00$/)
   const second=await call('search_transactions',{...filter,cursor:first.nextCursor})

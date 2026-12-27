@@ -90,6 +90,12 @@ final class ApiV1
         return OperationLinks::url($this->identity['bookId'],$this->identity['generation'],$op);
     }
 
+    public function viewLink(string $page,array $q): array
+    {
+        return ['web'=>Selection::url($this->identity['bookId'],$this->identity['generation'],$page,
+            $q+['timezone'=>$this->zone])];
+    }
+
     private function discovery(string $resource): array
     {
         $i = $this->identity;
@@ -145,12 +151,12 @@ final class ApiV1
             'accounts','account'=>['icon'],
             'balances'=>['date','through','account','timezone','target'],
             'rates'=>['date','timezone'],
-            'summary'=>['from','to','account','asset','tag','author','timezone'],
-            'transactions'=>['from','to','account','asset','type','category','source','tag','author','text','timezone','cursor','limit','timeDetails',...TimeFilter::FIELDS],
+            'summary'=>['period','from','to','account','asset','tag','author','timezone'],
+            'transactions'=>['period','from','to','account','asset','type','category','source','tag','author','text','timezone','cursor','limit','timeDetails',...TimeFilter::FIELDS],
             'transaction'=>['timeDetails'],
-            'statement'=>['from','to','asset','timezone','cursor','limit'],
+            'statement'=>['period','from','to','asset','timezone','cursor','limit'],
             'settlement'=>['date','through','timezone'],
-            'peerStatement'=>['from','to','timezone','cursor','limit'],
+            'peerStatement'=>['period','from','to','timezone','cursor','limit'],
             'changes'=>['after','limit'],
             default=>[],
         };
@@ -529,6 +535,8 @@ final class ApiV1
             $items[] = ['accountId'=>$row['account']]+$this->money($row['asset'],$row['minor']);
         }
         $data = ['timezone'=>$this->zone,'date'=>$date,'through'=>$q['through']??null,'items'=>$items];
+        if ($date!==null) $data['links']=$this->viewLink('balances',['asof'=>$q['date']??'today','balanceAccount'=>$account,
+            'balanceTarget'=>$q['target']??'-','archive'=>1,'excluded'=>1,'debts'=>1]);
         if (isset($q['target'])) {
             $target = $q['target'];
             $total = $this->reports->balanceValue(['day'=>$date,'target'=>$target,'accounts'=>$account===null?null:[$account]]);
@@ -551,6 +559,7 @@ final class ApiV1
 
     private function summary(array $q): array
     {
+        $q=Selection::resolve($this->db,$this->zone,$q);
         $q['to'] ??= $this->today();
         $q['from'] ??= substr($q['to'],0,7).'-01';
         $items = [];
@@ -559,7 +568,8 @@ final class ApiV1
             $items[] = ['assetId'=>$asset,'income'=>$this->amount($asset,$row['income']),
                 'expense'=>$this->amount($asset,$row['expense']),'net'=>$this->amount($asset,$row['net'])];
         }
-        return ['timezone'=>$this->zone,'from'=>$q['from'],'to'=>$q['to'],'items'=>$items];
+        return ['timezone'=>$this->zone,'from'=>$q['from'],'to'=>$q['to'],'items'=>$items,
+            'links'=>$this->viewLink('report',$q+['include'=>1,'mode'=>'historical'])];
     }
 
     private function line(array $row): array
@@ -623,7 +633,8 @@ final class ApiV1
                 'ownMinor'=>$row['ownMinor'],'peerMinor'=>$row['peerMinor'],'differenceMinor'=>$row['difference'],
                 'scale'=>$row['scale'],'since'=>$row['since']];
         }
-        $links=['statement'=>$this->url('statement',$id)];
+        $links=['statement'=>$this->url('statement',$id)]+$this->viewLink('settlements',
+            ['account'=>$id,'through'=>$result['through']??($status['scope']==='balances'?null:$through)]);
         if ($status['scope']!=='balances') $links['peerStatement']=$this->url('peerStatement',$id);
         return ['accountId'=>$id,'timezone'=>$this->zone,'through'=>$result['through']??($status['scope']==='balances'?null:$through),
             'equal'=>$result['equal'],
@@ -638,6 +649,8 @@ final class ApiV1
         $statement = $resource==='statement' || $peer;
         $limit = (int)($q['limit']??50);
         $q['timezone'] = $this->zone;
+        Problem::check(!$peer || ($q['period']??'')!=='after','Для встречной выписки выбери календарный период.');
+        $q=Selection::resolve($this->db,$this->zone,$q,$id);
         $exact=isset($q['timeBasis']) || isset($q['fromAt']) || isset($q['beforeAt']);
         if ($exact) {
             Problem::check(!isset($q['from']) && !isset($q['to']),'Выбери либо даты, либо точный интервал.');
@@ -707,6 +720,11 @@ final class ApiV1
             }
             $data['items'] = array_map(fn($row)=>$this->transaction($row,$details),$rows);
         }
+        if (($q['type']??'')!=='opening') {
+            $data['links']=$this->viewLink($peer?'settlements':($statement?'statement':'journal'),
+                ($statement?['account'=>$id]:[])+($peer?[]:['target'=>'-'])+$q);
+        }
+        if (isset($q['period'])) unset($q['from'],$q['to'],$q['after']);
         $data['links']['next'] = $next===null ? null :
             $this->url($resource,$id,$q+['cursor'=>$revision.'.'.$filter.'.'.$next]);
         return $data;

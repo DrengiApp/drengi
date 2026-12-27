@@ -104,6 +104,7 @@ final readonly class Reports
         Problem::check((bool)$book, 'Личный архив ещё не загружен.', 409);
         $book['exception_tags'] = json_decode($book['exception_tags']);
         unset($book['archive_id']);
+        $book['viewStamp'] = OperationLinks::stamp($book['generation'],'');
         $objects = $db->fetchAllAssociative('SELECT id,kind,name,description,parent,position,hidden,debt,excluded,icon,
             preferred,array_to_json(allowed) AS allowed,through,assigned_to,is_default FROM objects ORDER BY is_default DESC,position,id');
         foreach ($objects as &$object) {
@@ -209,10 +210,12 @@ final readonly class Reports
     private function filter(array $q, bool $openingsOnly=false): array
     {
         [$basis,$start,$stop] = TimeFilter::period($q,$this->zone);
-        if (isset($q['after'])) {
-            $cut=Clock::cutoff($q['after']);
+        if (isset($q['after']) || isset($q['since'])) {
+            // A bookmarked fixed boundary stays put even after the next reconciliation.
+            Problem::check(!isset($q['after'],$q['since']) && !isset($q['timeBasis']) && !empty($q['account']));
+            $cut=Clock::cutoff($q['after']??$q['since']);
             $next=$cut->modify('+1 second');
-            Problem::check(isset($q['account']) && $this->db->fetchOne(
+            if (isset($q['after'])) Problem::check((bool)$this->db->fetchOne(
                 "SELECT 1 FROM objects WHERE kind='account' AND id=? AND through=?",[$q['account'],$q['after']]),
                 'Изменилась сверка счёта. Заново открой выписку.',409);
             Problem::check($next->setTimezone(Clock::zone($this->zone))->format('Y-m-d')===$q['from'],
@@ -566,7 +569,7 @@ final readonly class Reports
         Problem::check(($q['account']??'')!=='','Выбери счёт для выписки.');
         Problem::check((bool)$this->db->fetchOne(
             "SELECT 1 FROM objects WHERE id=? AND kind='account'", [$q['account']]), 'Счёт не найден.',404);
-        [$where,$p] = $this->filter(array_intersect_key($q,array_flip(['from','to','account','asset','after'])));
+        [$where,$p] = $this->filter(array_intersect_key($q,array_flip(['from','to','account','asset','after','since'])));
         [$dir,$limit] = self::page($q,$size??self::PAGE);
         if ($size===null) $limit='';
         $asset = isset($p['asset']) ? 'AND asset=:asset' : '';
@@ -619,7 +622,7 @@ final readonly class Reports
         $db=$this->db;
         $mode=$q['mode']??'historical';
         Rates::target($db,$q['target']);
-        $start=isset($q['after']) ? Clock::cutoff($q['after'])->setTimezone(Clock::zone($this->zone))->format('Y-m-d')
+        $start=isset($q['after']) || isset($q['since']) ? Clock::cutoff($q['after']??$q['since'])->setTimezone(Clock::zone($this->zone))->format('Y-m-d')
             : Clock::day($q['from'])->modify('-1 day')->format('Y-m-d');
         $bounds=[];
         foreach ($totals as $t) {
@@ -725,10 +728,17 @@ final readonly class Reports
 
     public function history(array $q): array
     {
-        [, $limit] = self::page($q);
         $op = $q['op']??null;
         $timeEdit="action='bulk' AND op LIKE 'time-%' AND fingerprint<>''";
         $where=$op!==null?'WHERE op=?':(!empty($q['timeOnly'])?"WHERE $timeEdit":'');
+        if (isset($q['change']) && $op===null) {
+            Problem::check(is_int($q['change']) && $q['change']>0);
+            $position=$this->db->fetchOne("SELECT count(*) FILTER (WHERE version>?) FROM history $where
+                HAVING bool_or(version=?)",[$q['change'],$q['change']]);
+            Problem::check($position!==false,'Правка недоступна.',404);
+            $q['offset']=intdiv((int)$position,self::PAGE)*self::PAGE;
+        }
+        [, $limit] = self::page($q);
         $rows = $this->db->fetchAllAssociative("SELECT op,version,action,actor,changed,reason,
             $timeEdit AS \"timeEdit\",
             CASE WHEN action='asset' THEN prior-'prices' ELSE prior END prior,
@@ -738,6 +748,6 @@ final readonly class Reports
             $r['prior'] = json_decode($r['prior']??'null');
             $r['result'] = json_decode($r['result']??'null');
         }
-        return ['changes'=>$rows,'changeCount'=>(int)($rows[0]['total']??0)];
+        return ['changes'=>$rows,'changeCount'=>(int)($rows[0]['total']??0)]+(isset($position)?['offset'=>$q['offset']]:[]);
     }
 }

@@ -13,7 +13,7 @@ const local=pathToFileURL(process.env.DRENGI_HOME+'/Drengi.html').href
 const headers={Origin:base.slice(0,-1),'X-Drengi':'1'}
 const file={name:'fixture.zip',mimeType:'application/zip',buffer:readFileSync(process.env.DRENGI_TEST_ZIP)}
 const button=(pg,name)=>pg.getByRole('button',{name,exact:typeof name==='string'})
-const click=(pg,name)=>button(pg,name).last().click()
+const click=(pg,name)=>button(pg,name).or(pg.getByRole('link',{name,exact:typeof name==='string'})).last().click()
 const field=(pg,label)=>pg.getByLabel(label,{exact:true}).last()
 const fill=(pg,label,value)=>field(pg,label).fill(value)
 const wait=(pg,text)=>pg.getByText(text,{exact:true}).first().waitFor()
@@ -570,7 +570,7 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   assert.equal(pg.url(),source.links.web)
   assert.equal(await link.getAttribute('href'),target)
   assert.deepEqual(await last(),previous)
-  await pg.goto(target)
+  await link.click()
   await dialog.locator('.line').getByText('Исходная покупка',{exact:true}).waitFor()
   await pg.goBack()
   await dialog.locator('.line').getByText('Возврат уточнён',{exact:true}).waitFor()
@@ -587,10 +587,10 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   const row=journal.locator('.entry').filter({hasText:'Возврат'})
   await journal.locator('.entry.highlight').waitFor()
   const before=pg.url()
-  assert.ok(before.endsWith('#journal'))
+  assert.match(before,/#journal\?period=\d{4}-\d\d-\d\d&/)
   await row.click()
   await link.waitFor()
-  assert.equal(pg.url(),before)
+  assert.equal(new URLSearchParams(new URL(pg.url()).hash.split('?')[1]).get('op'),second.op)
   await pg.setViewportSize({width:320,height:740})
   await layout(pg)
   await click(pg,'Изменить')
@@ -705,7 +705,7 @@ async function bookAddresses(owner,identity){
     assert.ok(!('login' in data)&&!JSON.stringify(data).includes(ctx.book))
     await owner.goto(base+'?book='+address+'#journal')
     await bookPage(owner,name)
-    assert.equal(owner.url(),base+'?book='+last+'#journal')
+    assert.ok(owner.url().startsWith(base+'?book='+last+'#journal?'))
   }
   const request=randomUUID()
   const results=await Promise.all([first,ctx.book,last].map(async address=>{
@@ -2028,8 +2028,10 @@ async function test(browser){
   assert.match(lines,/Папа/)
   assert.doesNotMatch(lines,/Из импорта|Исходный профиль/)
   await close(owner)
+  await owner.locator('dialog[open]').waitFor({state:'hidden'})
   await owner.reload()
   await bookPage(owner,'Из файла')
+  assert.equal(await owner.locator('dialog[open]').count(),0)
   assert.equal(await owner.getByText('Импорт завершён').count(),0)
   console.log('OK mobile import, self selection, one-time people prompt, profile reassignment and archive round trip')
   // The rights scenario turned off its temporary 2FA, which rotated this session.

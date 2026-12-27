@@ -1,10 +1,11 @@
 import {computed,watch,type Ref} from 'vue'
-import {afterCut,cutLabel,exceptionTags,iso,items,kinds,label,path,state,today,units,zone,type Asset,type Filters,type Kind} from './model'
+import {cutLabel,exceptionTags,iso,kinds,label,path,state,viewToday as today,viewZone,units,type Asset,type Filters,type Kind} from './model'
+import {followPeriod} from './periods'
 import {amount} from './money'
 import {precisePeriod} from './dateTime'
 
 export function hasFilters(f:Filters){
-  return !!(f.text?.trim()||f.kind||f.asset||f.account||f.ref||f.tag||f.author||f.exceptions||f.interval||f.recordedZone||f.recordedOffset)
+  return !!(f.text?.trim()||f.kind||f.type||f.asset||f.account||f.ref||f.tag||f.author||f.exceptions||f.interval||f.recordedZone||f.recordedOffset)
 }
 
 export const exceptionLabels={exclude:'Без исключительных операций',only:'Только исключительные операции'}
@@ -13,22 +14,17 @@ export function filterScope(f:Filters,includePeriod=true) {
   const at=(s:string)=>iso(s)+' '+s.slice(11,19)+(s.endsWith('Z')?' UTC':'')
   const period=f.timeBasis?(f.timeBasis==='wall'?'По часам записи':'По моменту')+' · с '+at(f.fromAt!)+' до '+at(f.beforeAt!)+' (не включая)':
     f.from==='1900-01-01'&&f.to===today.value?'Всё время':iso(f.from)+' — '+iso(f.to)
-  return [includePeriod&&period,kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
+  return [includePeriod&&period,f.type?'Тип операции целиком · '+kinds[f.type]:kinds[f.kind as Kind]||'Все виды',f.asset&&units.value[f.asset]&&currency(units.value[f.asset]),
     path(f.account),path(f.ref)+(f.exactRef?' (без вложенных)':''),f.tag&&'#'+path(f.tag),label(f.author),
     f.recordedZone?.replace('unnamed','Без названия пояса').replace('archive','Время из архива'),f.recordedOffset?.split(',').map(o=>'UTC'+o).join(', '),
-    f.exceptions&&exceptionLabels[f.exceptions],f.text?.trim()&&'«'+f.text.trim()+'»',includePeriod&&f.after?'после '+cutLabel(f.after):''].filter(Boolean).join(' · ')
+    f.exceptions&&exceptionLabels[f.exceptions],f.text?.trim()&&'«'+f.text.trim()+'»',includePeriod&&(f.after||f.since)?'после '+cutLabel((f.after||f.since)!,viewZone.value):''].filter(Boolean).join(' · ')
 }
 
 export function useFilters(filters:Ref<Filters>){
   watch([exceptionTags,()=>filters.value.tag],([tags,tag])=>{
-    if(!tags.length||tag&&tags.includes(tag))delete filters.value.exceptions
+    if(tag&&tags.includes(tag))delete filters.value.exceptions
   },{immediate:true})
-  watch([()=>filters.value.account,()=>items.value[filters.value.account!]?.through,zone],([account,cut],[previous])=>{
-    const f=filters.value
-    if(!f.after)return
-    if(account!==previous||f.after!==cut)delete f.after
-    else f.from=afterCut(f.after).slice(0,10)
-  })
+  followPeriod(filters)
   watch(()=>state.value?.merged,rows=>{
     const f=filters.value
     for(const o of rows||[]){
@@ -42,7 +38,8 @@ export function useFilters(filters:Ref<Filters>){
     }
   },{immediate:true,flush:'sync'})
   return computed(()=>{
-    const f={...filters.value}
+    const {preset,...f}=filters.value
+    if(preset==='after'&&!f.after)return {error:'У этого счёта нет сверки. Выбери другой период.'}
     if(f.interval){
       try{
         Object.assign(f,precisePeriod(f.interval))

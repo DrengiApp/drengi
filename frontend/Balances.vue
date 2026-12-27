@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue'
-import {archivedBy,asof,day,today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
+import {destination,initial,preference,relativeDay,useDay,useView} from './navigation'
+import {computed,reactive,ref} from 'vue'
+import {archivedBy,asof,day,viewToday as today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {discrepancy,linked} from './debts'
@@ -12,12 +13,32 @@ import DateNav from './DateNav.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import TableExport from './TableExport.vue'
-const p=defineProps<{go:Go;wide:boolean}>()
+defineProps<{go:Go;wide?:boolean}>()
+const seed=initial.value
+const options=reactive({
+  debts:preference('debts',seed.debts),archive:preference('archive',seed.archive),zeros:preference('zeros',seed.zeros),
+  balanceConvert:preference('balanceConvert',seed.balanceTarget===undefined?undefined:!!seed.balanceTarget),
+  balanceUnit:preference('balanceUnit',seed.balanceTarget||undefined)
+})
+asof.value=relativeDay(seed.asof)
+const balanceDay=useDay(asof,seed.asof)
+const excluded=ref(seed.excluded)
+const include=computed(()=>excluded.value??!prefs.folded.includes('excluded'))
+function fold(id:string){
+  if(id==='excluded'){
+    const next=!include.value
+    if(next===prefs.folded.includes(id))toggleFold(prefs.folded,id)
+    excluded.value=undefined
+  }else toggleFold(prefs.folded,id)
+}
 const {data,error,loading}=useData('balances',()=>({day:asof.value}))
-const search=ref('')
+const account=ref(seed.balanceAccount)
+const search=ref(seed.search||'')
 const q=computed(()=>clean(search.value))
-const balanceUnit=computed(()=>displayAsset(prefs.balanceUnit))
-const target=computed(()=>prefs.balanceConvert?units.value[balanceUnit.value]:undefined)
+const balanceUnit=computed(()=>displayAsset(options.balanceUnit))
+const target=computed(()=>options.balanceConvert?units.value[balanceUnit.value]:undefined)
+useView(()=>({balanceAccount:account.value,asof:balanceDay.value,search:search.value,
+  debts:options.debts,archive:options.archive,zeros:options.zeros,excluded:include.value,balanceTarget:target.value?.id||''}),true)
 const sum=(rows:MoneyRow[])=>{
   const totals=sums(rows)
   return state.value!.assets.filter(c=>Object.hasOwn(totals,c.id)).map(c=>({asset:c.id,minor:String(totals[c.id])}))
@@ -25,7 +46,7 @@ const sum=(rows:MoneyRow[])=>{
 type Node={key:string;label:string;level:number;icon?:string;account?:Item;balances:MoneyRow[];folded?:boolean;incomplete?:boolean}
 const view=computed(()=>{
   const tree:Node[]=[],included:MoneyRow[]=[]
-  const objects=state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (prefs.archive||!archivedBy.value.has(o.id)))
+  const objects=state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (options.archive||!archivedBy.value.has(o.id)))
   if(prefs.favoriteAccounts.length)objects.sort(favoriteOrder(prefs.favoriteAccounts,new Set(objects.map(o=>o.id))))
   const children=Map.groupBy(objects,o=>o.parent)
   const rank=new Map(state.value!.assets.map((c,i)=>[c.id,i]))
@@ -33,10 +54,10 @@ const view=computed(()=>{
   const to=target.value, quotes=data.value?.quotes||{}
   const missing=new Set<string>(),ids=new Set<string>()
   const accounts=new Map<string,MoneyRow[]|null>()
-  const showZero=prefs.zeros||!!q.value
+  const showZero=options.zeros||!!q.value||!!account.value
   for(const o of objects){
-    if(o.kind!=='account'||(o.debt&&!prefs.debts)||q.value&&!clean(path(o.id)).includes(q.value))continue
-    const list=(rows.get(o.id)||[]).filter(r=>BigInt(r.minor)!==0n||prefs.zeros&&(prefs.archive||!units.value[r.asset]?.hidden))
+    if(o.kind!=='account'||account.value&&o.id!==account.value||(o.debt&&!options.debts)||q.value&&!clean(path(o.id)).includes(q.value))continue
+    const list=(rows.get(o.id)||[]).filter(r=>BigInt(r.minor)!==0n||options.zeros&&(options.archive||!units.value[r.asset]?.hidden))
     if(!list.length&&!showZero&&!discrepancy(o.id))continue
     const section=o.excluded?'excluded':'money'
     if(!to){
@@ -50,7 +71,7 @@ const view=computed(()=>{
       continue
     }
     // Сначала сводим валюты одного счёта. Только полное сальдо определяет сторону долга.
-    const counted=!o.excluded||!prefs.folded.includes('excluded')
+    const counted=!o.excluded||include.value
     let net=0n, complete=true
     for(const row of list){
       const from=units.value[row.asset]
@@ -66,7 +87,7 @@ const view=computed(()=>{
   }
   for(const [section,title] of [['money',''],['excluded','Скрытые суммы'],['owed','Мне должны'],['debt','Я должен'],['zero','Долги с нулевым остатком'],['unknown','Долги без курса']]){
     const excluded=section==='excluded'
-    const folded=(excluded||!q.value)&&prefs.folded.includes(section)
+    const folded=excluded?!include.value:!account.value&&!q.value&&prefs.folded.includes(section)
     const counted=!excluded||!folded
     function branch(parent:string|null, level:number){
       const nodes:Node[]=[],values:MoneyRow[]=[]
@@ -76,7 +97,7 @@ const view=computed(()=>{
         if(o.kind==='folder'){
           const below=branch(o.id,level+1)
           if(!below.nodes.length)continue
-          const folded=!q.value && prefs.folded.includes(key)
+          const folded=!account.value&&!q.value&&prefs.folded.includes(key)
           nodes.push({key,level,label:o.name,icon:o.icon,folded,balances:folded?sum(below.values):[],incomplete:folded&&below.incomplete})
           if(!folded)nodes.push(...below.nodes)
           values.push(...below.values)
@@ -102,7 +123,7 @@ const view=computed(()=>{
   return {tree,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
     asset:missing.size===1?[...missing][0]:undefined}
 })
-function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
+function open(id:string){return destination('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
 </script>
 <template>
   <aside id="balances" class="panel balances" :aria-busy="loading">
@@ -112,9 +133,9 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
         <DateNav small v-model="asof"/>
         <div class="flex">
           <TableExport view="balances" :data="data" :loading="loading" :error="error"
-            :query="{from:asof,to:asof,accounts:view.accounts,zeros:prefs.zeros,archive:prefs.archive,target:target?.id}">
+            :query="{from:asof,to:asof,accounts:view.accounts,zeros:options.zeros,archive:options.archive,target:target?.id}">
             <strong>На {{iso(asof)}} · счетов в выборке — {{view.accounts.length}}</strong>
-            <p>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}} · {{prefs.zeros||q?'с нулевыми остатками':'без нулевых остатков'}}</p>
+            <p>{{options.debts?'С долгами':'Без долгов'}} · {{options.archive?'с архивом':'без архива'}} · {{options.zeros||q?'с нулевыми остатками':'без нулевых остатков'}}</p>
             <p v-if="q">Поиск по счетам · «{{search.trim()}}»</p>
             <p v-if="view.tree.some(o=>o.key==='excluded'&&o.folded)">Счета из свёрнутого раздела «Скрытые суммы» не войдут в файл.</p>
             <p>{{target?'Пересчёт в '+target.name+' на выбранную дату':'В исходных валютах'}}</p>
@@ -128,18 +149,19 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
       </div>
       <div v-if="prefs.balanceFilters" class="balance-options stack">
         <div class="searchbox"><Icon name="search"/><input v-model="search" type="search" aria-label="Найти счёт" placeholder="Найти счёт"></div>
-        <label class="inline"><input type="checkbox" v-model="prefs.debts">С долгами</label>
-        <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>
-        <label class="inline"><input type="checkbox" v-model="prefs.zeros">Показывать нулевые</label>
+        <label class="inline"><input type="checkbox" v-model="options.debts">С долгами</label>
+        <label class="inline"><input type="checkbox" v-model="options.archive">С архивными счетами и валютами</label>
+        <label class="inline"><input type="checkbox" v-model="options.zeros">Показывать нулевые</label>
         <div class="valuation between wrap">
-          <label class="inline"><input type="checkbox" v-model="prefs.balanceConvert">Пересчитать в валюту</label>
-          <Picker :model-value="balanceUnit" @pick="prefs.balanceUnit=$event" :options="unitOptions" label="Валюта остатков" :disabled="!prefs.balanceConvert" small/>
+          <label class="inline"><input type="checkbox" v-model="options.balanceConvert">Пересчитать в валюту</label>
+          <Picker :model-value="balanceUnit" @pick="options.balanceUnit=$event" :options="unitOptions" label="Валюта остатков" :disabled="!options.balanceConvert" small/>
         </div>
       </div>
       <div class="flex wrap" v-if="asof!==today || day!==asof">
         <button class="link" v-if="asof!==today" @click="asof=today">На сегодня</button>
         <button class="link" v-if="day!==asof" @click="asof=day">На {{formatDay(day)}}</button>
       </div>
+      <button class="chip" v-if="account" @click="account=undefined">{{path(account)}}<Icon name="close"/></button>
       <button class="chip" v-if="!prefs.balanceFilters&&q" @click="search=''">{{search}}<Icon name="close"/></button>
       <button v-if="view.missing" class="link incomplete" @click="go('catalog',{tab:'asset',from:asof,asset:view.asset})">Нет курса · {{view.missing}}</button>
     </div>
@@ -151,10 +173,10 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
           :aria-label="(linked[o.account.id].asOf?'Остатки расходились при сверке':'Остатки расходятся сейчас')+' · '+o.label"
           :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
           @click="go('settlements',{account:o.account.id})">≠</button>
-        <button :class="o.account?'balance-row':['group-row',{root:!o.level}]" :aria-expanded="o.account?undefined:!o.folded"
+        <component :is="o.account?'a':'button'" :class="o.account?'balance-row':['group-row',{root:!o.level}]" :aria-expanded="o.account?undefined:!o.folded"
           :title="o.account?'Открыть выписку · '+path(o.account.id):undefined"
-          :disabled="!!q&&!o.account&&o.key!=='excluded'"
-          @click="o.account?open(o.account.id):toggleFold(prefs.folded,o.key)">
+          :disabled="!!(q||account)&&!o.account&&o.key!=='excluded'"
+          v-bind="o.account?open(o.account.id):{onClick:()=>fold(o.key)}">
           <span v-if="o.account" class="account-label">
             <img v-if="icon(o.account.icon)" :src="icon(o.account.icon)" alt=""><Icon v-else name="wallet" :size="16"/>
             <span>{{o.label}} <small v-if="archivedBy.has(o.account.id)">архив</small></span>
@@ -170,7 +192,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
             <small v-if="o.incomplete" class="incomplete">{{o.balances.length?'Частично':'Нет курса'}}</small>
             <small v-else-if="!o.balances.length">{{o.account&&discrepancy(o.account.id)?'0':'—'}}</small>
           </span>
-        </button>
+        </component>
       </div>
       <div v-if="target&&(view.total.length||view.missing)" class="grand converted">
         <div class="between">
@@ -179,7 +201,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
           <span v-else class="incomplete">Нет курса</span>
         </div>
         <small v-if="q" class="mint">Только найденные счета</small>
-        <small>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}}</small>
+        <small>{{options.debts?'С долгами':'Без долгов'}} · {{options.archive?'с архивом':'без архива'}}</small>
       </div>
       <details v-else-if="view.total.length" :open="prefs.totalOpen" @toggle="prefs.totalOpen=($event.target as HTMLDetailsElement).open" class="grand">
         <summary>Итого по валютам</summary>
@@ -188,7 +210,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
           <span class="muted">{{units[v.asset].code}}<small v-if="units[v.asset].hidden"> · {{units[v.asset].name}}</small></span>
           <Money :n="v.minor" :asset="v.asset" :class="{negative:BigInt(v.minor)<0n}"/>
         </div>
-        <small>{{prefs.debts?'С долгами':'Без долгов'}} · {{prefs.archive?'с архивом':'без архива'}}</small>
+        <small>{{options.debts?'С долгами':'Без долгов'}} · {{options.archive?'с архивом':'без архива'}}</small>
       </details>
     </div>
   </aside>

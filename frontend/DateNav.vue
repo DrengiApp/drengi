@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import Icon from './Icon.vue'
-import {today,addDays,formatDay,iso} from './model'
+import {viewToday, today as ownToday,addDays,formatDay,iso} from './model'
 const date=defineModel<string>({required:true})
 const props=defineProps<{small?:boolean;offTime?:boolean}>()
+const today=computed(()=>props.small?viewToday.value:ownToday.value)
 const emit=defineEmits<{now:[]}>()
 const resetLabel=computed(()=>date.value===today.value?'К сейчас':'К сегодня')
 const title=computed(()=>date.value===today.value?'Сегодня':date.value===addDays(today.value,-1)?'Вчера':

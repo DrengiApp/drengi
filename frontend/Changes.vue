@@ -2,7 +2,8 @@
 import {cutLabel,zone,historyTime,icon,iso,knownUnit,path,prefs,ruleText,type AssetChange,type Change,type Item} from './model'
 import TimeEdit from './TimeEdit.vue'
 import LineList from './LineList.vue'
-defineProps<{rows:Change[]}>()
+defineProps<{rows:Change[];selected?:number}>()
+const emit=defineEmits<{open:[id:number]}>()
 const names={create:'Добавлена операция',edit:'Операция изменена',void:'Операция удалена',settings:'Настройки счёта',
   move:'Положение в справочнике',timezone:'Прежний часовой пояс',icon:'Галерея иконок',asset:'Настройки валюты',
   add:'Дополнен справочник',remove:'Удалено из справочника',merge:'Объединение в справочнике',bulk:'Массовая правка',
@@ -39,8 +40,8 @@ function summary(v:Item|AssetChange){
 }
 </script>
 <template>
-  <details class="change" v-for="row of rows" :key="row.version">
-    <summary>
+  <details class="change" v-for="row of rows" :key="row.version" :open="selected===row.version">
+    <summary @click="if(selected!==undefined){$event.preventDefault();emit('open',row.version)}">
       <strong>{{action(row)}}</strong> <small>{{stamp(row.changed)}} · {{row.actor}}</small>
     </summary>
     <p v-if="row.reason" class="note">{{row.reason}}</p>

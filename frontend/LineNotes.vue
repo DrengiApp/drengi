@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,inject,type ComputedRef} from 'vue'
+import {destination} from './navigation'
 import {closePeriod,items,label,monthStart,tagKey,tagPattern,type Go,type Line} from './model'
 
 const p=defineProps<{rows:Line[];historical?:boolean;fallback?:string;separator?:string}>()
@@ -54,8 +55,8 @@ const display=computed(()=>{
   }
   return {note,metatags}
 })
-function open(part:Part){
-  if(part.tag&&part.when)go?.value?.('report',{tag:part.tag,from:monthStart(part.when),to:closePeriod(part.when.slice(0,7))})
+function open(tag:string,when:string){
+  return destination('report',{tag,from:monthStart(when),to:closePeriod(when.slice(0,7))})
 }
 </script>
 
@@ -63,7 +64,7 @@ function open(part:Part){
   <template v-for="(parts,kind) of display" :key="kind">
     <span v-if="parts.length" :class="kind">
       <template v-for="(part,i) of parts" :key="i">
-        <a v-if="part.tag&&part.when&&go" href="#report" title="Отчёт по тегу за месяц операции" @click.stop.prevent="open(part)">{{part.text}}</a>
+        <a v-if="part.tag&&part.when&&go" v-bind="open(part.tag,part.when)" title="Отчёт по тегу за месяц операции" @click.stop>{{part.text}}</a>
         <template v-else>{{part.text}}</template>
       </template>
     </span>

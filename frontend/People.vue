@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {computed,nextTick,ref} from 'vue'
+import {card,closeCard,protect,showCard} from './navigation'
+import {computed,nextTick,ref,watch} from 'vue'
 import {api,bootstrap,changes,defaultZoneLabel,icon,notice,state,timezones,toast,type Go,type Invitation as Pending,type Person} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
@@ -49,7 +50,15 @@ function chooseAuthor(id:string|null){
 const until=(date:number)=>new Date(date*1000).toLocaleString('ru')
 const action=computed(()=>confirm.value==='admin'?'Сделать администратором':confirm.value==='member'?'Снять права администратора':
   mine.value?'Покинуть бюджет':'Закрыть доступ к бюджету')
+protect(()=>busy.value,()=>!!dirty.value||!!serviceName.value)
+watch(()=>card.value.member,id=>{
+  if(p.self)return
+  const person=people.value.find(o=>o.id===id)
+  if(person)edit(person)
+  else selected.value=undefined
+})
 function edit(person:Person){
+  if(!p.self&&card.value.member!==person.id)showCard({settings:'people',member:person.id},!!card.value.member)
   selected.value=person;name.value=person.name;avatar.value=person.icon||''
   serviceZone.value=person.timezone||''
   confirm.value=undefined;assignment.value=undefined;error.value='';resetting.value=false
@@ -57,12 +66,18 @@ function edit(person:Person){
 function close(){
   selected.value=undefined
   if(p.self)emit('close')
+  else closeCard({settings:'people'})
 }
 async function refresh(){
   listError.value=''
   try{
     const result=await api('people')
     people.value=result.people;pending.value=result.invitations;canInviteUser.value=result.canInviteUser
+    if(!p.self&&card.value.member&&!selected.value){
+      const person=people.value.find(o=>o.id===card.value.member)
+      if(person)edit(person)
+      else listError.value='Участник из ссылки недоступен.'
+    }
     if(p.self && !selected.value){
       const me=people.value.find(o=>o.id===viewer.value.member)
       if(me)edit(me)
@@ -123,7 +138,6 @@ async function apply(){
   finally{busy.value=false}
 }
 function entries(person:Person){
-  emit('close')
   p.go('journal',{author:person.id,from:'1900-01-01',to:'2100-12-31'})
 }
 </script>

@@ -188,7 +188,11 @@ final class TelegramDialog
             $result = $inbox->add(['request'=>$request,'source'=>$e['text']??'']+($link??[]),
                 $inference['files']??[],$book['default_account']??'');
             $lead = $result['duplicate'] ? 'Чек уже есть' : ($link ? 'Чек прикреплён к расходу' : 'Чек принят');
-            return [$this->reply(['text'=>$lead.' · '.$book['name'].'. Открой «Чеки» в Дреньгах для проверки.'])];
+            $url=Selection::telegram($this->db,'receipts',['receipt'=>$result['receipt']['id'],'completed'=>(int)$result['receipt']['completed']]);
+            $fields=['text'=>$lead.' · '.$book['name']];
+            if ($url) $fields['reply_markup']=['inline_keyboard'=>[[['text'=>'Открыть чек','url'=>$url]]]];
+            else $fields['text'].='. Открой «Чеки» в Дреньгах для проверки.';
+            return [$this->reply($fields)];
         },true,$book['member']);
     }
 
@@ -232,7 +236,8 @@ final class TelegramDialog
     {
         $this->resetForm();
         $available = (bool)$this->db->fetchOne('SELECT 1 FROM telegram_ai');
-        return $this->show(TelegramScreen::home($this->form,$available),$new);
+        $url=Selection::telegram($this->db,'journal',['period'=>'today','timezone'=>$this->form->budget['zone']]);
+        return $this->show(TelegramScreen::home($this->form,$available,$url),$new);
     }
 
     private function editor(array $draft, bool $new=false, string $lead=''): array

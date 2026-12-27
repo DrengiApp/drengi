@@ -5,6 +5,7 @@ import {instants,localDate} from './dateTime'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import CatalogActions from './CatalogActions.vue'
+import {protect} from './navigation'
 import IconGallery from './IconGallery.vue'
 import Picker from './Picker.vue'
 import Icon from './Icon.vue'
@@ -66,6 +67,7 @@ const changed=computed(()=>name.value!==a.name || parent.value!==initialParent |
   description.value!==(a.description||'') || through.value!==(a.through||'') ||
   preferred.value!==(a.preferred||'') || String(allowed.value)!==String(a.allowed))
 const read=useData('reconcile',()=>issue.value?null:{account:p.account,through:through.value||undefined},100)
+protect(()=>busy.value,()=>changed.value)
 const receipts=computed(()=>read.data.value?.receipts||[])
 const receiptTime=(moment:string)=>new Date(moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
   .toLocaleString('ru',{timeZone:cutZone,dateStyle:'short',timeStyle:'short'})
@@ -98,7 +100,7 @@ async function submit(){
     </template>
     <form class="stack account-settings" @submit.prevent="submit">
       <div v-if="a.debt&&!archivedBy.has(a.id)&&(state?.viewer.admin||linked[a.id])" class="between wrap">
-        <button type="button" class="link" :disabled="busy||changed" @click="emit('close');emit('settlements',a.id)">
+        <button type="button" class="link" :disabled="busy||changed" @click="emit('settlements',a.id)">
           <Icon name="settlements" :size="18"/>Взаиморасчёты<Icon name="next" :size="14"/>
         </button>
         <small v-if="hidden&&linked[a.id]" class="warn">Если скрыть счёт, связь разорвётся.</small>

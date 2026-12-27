@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {details,rowLinks} from './navigation'
 import {computed,useId} from 'vue'
 import {formatDay,label,pairedLines,prefs,recordedTime,same,sharedValue,singular, type Line} from './model'
 import {sums} from './money'
@@ -8,7 +9,6 @@ import Money from './Money.vue'
 import LineNotes from './LineNotes.vue'
 const p=defineProps<{rows:Line[][];highlight?:string;dated?:boolean;target?:string;tag?:string}>()
 const prefix=useId()
-const emit=defineEmits<{open:[id:string]}>()
 function accounts(rows:Line[],fee?:Line){
   return Array.from(Map.groupBy(rows,r=>r.account),([id,lines])=>({
     id,feeOnly:lines[0]===fee,
@@ -45,10 +45,10 @@ const display=computed(()=>p.rows.map((rows,i)=>{
   <div class="journal-rows">
     <template v-for="o in display" :key="o.a.op">
       <h3 v-if="o.newDate" class="divider-title">{{formatDay(o.when,true)}}</h3>
-      <div class="entry" :class="{highlight:highlight===o.a.op}" :id="prefix+'-'+o.a.id" @click="emit('open',o.a.op)">
+      <div class="entry" :class="{highlight:highlight===o.a.op}" :id="prefix+'-'+o.a.id" v-bind="rowLinks">
         <span class="type-marker" :class="o.k"><Icon :name="o.split?'split':o.k"/></span>
         <span class="row-info">
-          <button type="button" class="op-title" :aria-labelledby="prefix+'-'+o.a.id">
+          <a v-bind="details({op:o.a.op})" @click.stop class="op-title" :aria-labelledby="prefix+'-'+o.a.id">
             <span v-if="o.main">{{o.main}}</span>
             <AccountName v-for="({id,balances,feeOnly},i) in o.accounts" :key="id" :account="id"
               :arrow="o.k==='transfer'&&i===1?'→':undefined" :class="{subtle:!o.paired||feeOnly}">
@@ -57,7 +57,7 @@ const display=computed(()=>p.rows.map((rows,i)=>{
               </small>
             </AccountName>
             <small v-if="o.a.relatedCount" class="inline linked-count" :aria-label="'Связанных операций — '+o.a.relatedCount"><Icon name="link" :size="14"/>{{o.a.relatedCount}}</small>
-          </button>
+          </a>
           <LineNotes :rows="o.notes" separator=", " :fallback="o.group"/>
           <small v-if="prefs.fineTime && dated" class="recorded-time">{{recordedTime(o.notes.find(line=>line.when===o.when)!)}}</small>
         </span>

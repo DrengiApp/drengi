@@ -18,6 +18,9 @@ final class McpBudget
         $profile = $this->api->read('budget',null,[]);
         $budget = ['id'=>$profile['id'],'name'=>$profile['name']];
         $this->zone = $args['timezone']??$profile['timezone']??'UTC';
+        if (in_array($tool,['summary','breakdown','statement','peer_statement'],true)) {
+            Problem::check(isset($args['period']) || isset($args['from'],$args['to']),'Укажи период или обе даты.');
+        }
         if ($tool==='get_budget') {
             return compact('budget')+array_intersect_key($profile,array_flip([
                 'member','role','permissions','timezone','mainAsset','revision','catalogVersion',
@@ -234,7 +237,7 @@ final class McpBudget
         $account=$q['account'];
         unset($q['account']);
         $data=$this->api->read('settlement',$account,$q);
-        unset($data['links']);
+        $data=self::webLinkOnly($data);
         $data['account']=$this->label('accounts',$account);
         foreach ($data['balances'] as &$row) {
             foreach (['own','peer'] as $side) {
@@ -279,14 +282,13 @@ final class McpBudget
         $next = $data['links']['next'];
         if ($next) parse_str(parse_url($next,PHP_URL_QUERY),$query);
         $data['nextCursor'] = $query['cursor']??null;
-        unset($data['links']);
-        return $data;
+        return self::webLinkOnly($data);
     }
 
     private function totals(string $tool, array $q): array
     {
         $data = $this->api->read($tool,null,$q);
-        unset($data['links']);
+        $data=self::webLinkOnly($data);
         $data['items'] = array_map($this->describe(...),$data['items']);
         if (isset($data['valuation'])) $data['valuation'] = $this->describe($data['valuation']);
         return $data;
@@ -295,6 +297,7 @@ final class McpBudget
     private function breakdown(array $q, array $profile): array
     {
         Problem::check(in_array('transactions:read',$profile['permissions'],true),'Нужен доступ к журналу.',403);
+        $q=Selection::resolve($this->db,$this->zone,$q);
         $group = $q['groupBy']??'category';
         $kind = $q['kind']==='expense' ? 'categories' : 'sources';
         $target = $q['target'] ??= $q['asset']??$profile['mainAsset']['id']??'';
@@ -326,6 +329,7 @@ final class McpBudget
         }
         return ['kind'=>$q['kind'],'from'=>$q['from'],'to'=>$q['to'],'timezone'=>$this->zone,'mode'=>$q['mode']??'historical',
             'assetId'=>$target,'assetCode'=>$this->label('assets',$target),'total'=>$missing?null:$this->api->amount($target,$sum),
+            'links'=>$this->api->viewLink('report',$q+['section'=>$q['kind'],'mode'=>'historical','include'=>1]),
             'missingAssetIds'=>array_map('strval',array_keys($missing))]+self::slice(array_values($groups),$q);
     }
 }

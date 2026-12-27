@@ -36,7 +36,7 @@ export type TimePreview={previewToken:string;total:number;counts:Record<TimeStat
       note:string;before:RecordedClock;after:RecordedClock|null}[]}[]}
 export type BulkPlan = {matched:number;operations:number;lines:number;openings:number;links:Record<string,number>;rows:[Line,Line][];token:string}
 type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:string|null;code?:string;scale?:number}
-export type History = {changes:Change[];changeCount:number}
+export type History = {changes:Change[];changeCount:number;offset?:number}
 export type RelatedOperation = {budgetId:string;transactionId:string;incoming:boolean;links:{web:string};budgetName:string;
   kind:Kind;account:string|null;article:string|null;note:string|null;when:string;minor:string|null;asset:{code:string;name:string;scale:number}}
 export type JournalLocation = {day:string;offset:number}
@@ -62,7 +62,8 @@ export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;in
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string
   excluded?:Partial<Record<'expense'|'income',string|null>>}
-export type Filters = {from:string;to:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'
+export type Preset='today'|'yesterday'|'30d'|'month'|'last-month'|'year'|'all'|'after'
+export type Filters = {from:string;to:string;preset?:Preset;since?:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;type?:Kind;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset'|'account'|'category'|'source'|'tag';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'
   interval?:TimeRange;timeBasis?:TimeRange['basis'];fromAt?:string;beforeAt?:string;recordedZone?:string;recordedOffset?:string}
 type TelegramProfile = {name:string;username:string;id:number|null}
 export function telegramLabel({name,username,id}:TelegramProfile){
@@ -99,7 +100,7 @@ export type InviteInfo = {book:string;name:string;profile:string|null;assigned:b
 export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
     bookId:string;idLocked:boolean};
-  book:{book:string;name:string;generation:string;can_undo:boolean;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
+  book:{book:string;name:string;generation:string;viewStamp:string;can_undo:boolean;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;iconTokens:Record<string,string>}
 
 export const state = shallowRef<Catalog>()
@@ -231,10 +232,15 @@ export function operationLink(hash=location.hash){
   const match=/^#t\/([\w-]{1,128})\/([\w-]{12})\/([\w-]{1,160})$/.exec(hash)
   return match&&{book:match[1],stamp:match[2],op:match[3]}
 }
+export const viewLink=(hash=location.hash)=>Object.hasOwn(pages,hash.slice(1).split('?')[0])||/^#settings(\/[a-zA-Z]+)?$/.test(hash)
 const requested=operationLink()?.book??new URLSearchParams(location.search).get('book')
 let book=requested||'personal'
 export const findBook=(address:string,list=books.value)=>list.find(b=>b.ids.includes(address.toLowerCase()))
 export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:findBook(id)?.ids[0]??id.toLowerCase()})
+export function reloadBook(){
+  history.replaceState(null,'',bookUrl(book))
+  location.reload()
+}
 export function openNewAccount(book?:string){
   // Only the transition from successful registration carries the offer. No account data in the URL.
   history.replaceState({offerOtp:true},'',book?bookUrl(book):'/')
@@ -421,6 +427,9 @@ export const deviceZone=computed(()=>{
 })
 export const myZone=computed(()=>state.value?.viewer.timezone??state.value?.book.default_timezone??'device')
 export const zone=computed(()=>myZone.value==='device'?deviceZone.value||'UTC':myZone.value)
+// A shared selection can have different calendar boundaries. Never change the entry clock.
+export const selectionZone=ref('')
+export const viewZone=computed(()=>selectionZone.value||zone.value)
 export const timezones=computed(()=>[
   ...favoriteZones,...(state.value?.zones||setupZones.value||[...supportedZones]).filter(id=>!favoriteZones.some(x=>x.id===id)&&supported(id))
     .map(id=>({id,name:id.replaceAll('_',' '),hint:id.includes('_')?id:undefined}))
@@ -453,10 +462,11 @@ export function originalTime(row:Line){
   return operationTime(row.wall)+' · '+(row.zone==='archive'?'Архив':zoneName(row.zone))
 }
 export const today = ref(now().slice(0,10))
-export const afterCut=(through:string)=>localDate(new Date(Date.parse(through)+1000),zone.value)
-export function cutLabel(through:string){
+export const viewToday=ref(today.value)
+export const afterCut=(through:string)=>localDate(new Date(Date.parse(through)+1000),viewZone.value)
+export function cutLabel(through:string,tz=zone.value){
   if(through.length===10)return iso(through) // Historical settings records.
-  const local=localDate(new Date(through),zone.value)
+  const local=localDate(new Date(through),tz)
   return iso(local)+' '+local.slice(11)
 }
 export const day = ref(today.value)
@@ -464,8 +474,8 @@ export const entryKind = ref<Kind>('expense')
 export const asof = ref(today.value)
 export const addDays = (d:string,n:number) => new Date(Date.parse(d+'T00:00:00Z') + n*86400000).toISOString().slice(0,10)
 export const iso = (s:string) => s.slice(0,10).split('-').reverse().join('.')
-export function cutSummary(through:string){
-  const local=localDate(new Date(through),zone.value)
+export function cutSummary(through:string,tz=zone.value){
+  const local=localDate(new Date(through),tz)
   return formatDay(local,true,true)+' в '+local.slice(11,16)
 }
 export function formatDay(s:string, full=false, alwaysYear=false) {
@@ -475,7 +485,7 @@ export function formatDay(s:string, full=false, alwaysYear=false) {
   return new Date(s.slice(0,10)+'T12:00:00Z').toLocaleDateString('ru',opts).replace(/\sг\.$|[.]$/,'')
 }
 export const monthStart=(d:string)=>d.slice(0,7)+'-01'
-export const period=()=>({from:monthStart(today.value),to:today.value})
+export const period=()=>({from:monthStart(viewToday.value),to:viewToday.value})
 export const closePeriod=(d:string)=>d.length===10?d:d.length===4?d+'-12-31':
   new Date(Date.UTC(Number(d.slice(0,4)), Number(d.slice(-2)),0)).toISOString().slice(0,10)
 
@@ -610,7 +620,8 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     body.set('generation',context.generation)
   }else{
     headers.set('Content-Type','application/json')
-    body=JSON.stringify(global?{...data,identity}:{zone:zone.value,...data,book,identity,...context})
+    const selection=['journal','report','statement','balances','debtView','exportTable','bulkPreview','bulk'].includes(action)
+    body=JSON.stringify(global?{...data,identity}:{zone:selection?viewZone.value:zone.value,...data,book,identity,...context})
   }
   let res:Response
   for(let attempt=0;;attempt++){
@@ -649,7 +660,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     if(answer.createdBook)location.assign(bookUrl(data instanceof FormData && data.get('bookId') || answer.createdBook))
     else{
       sync.postMessage({replaced:book,generation:context?.generation})
-      location.reload()
+      reloadBook()
     }
   }
   if(action==='logout'){sync.postMessage('logout');lock()}
@@ -679,7 +690,7 @@ export function requestKey() {
 export async function startTelegram(intent:'login'|'link'|'recover',back?:'preferences'){
   const {url}=await api('telegramStart',{intent,token:intent==='login'?inviteToken:undefined})
   try{
-    const section=operationLink() || Object.hasOwn(pages,location.hash.slice(1)) || (intent==='login' && location.hash==='#change-password')?location.hash:''
+    const section=operationLink() || viewLink() || (intent==='login' && location.hash==='#change-password')?location.hash:''
     sessionStorage.setItem('drengi:telegramReturn',(state.value?.viewer.bookId||requested||'')+(back?'#'+back:section))
   }catch{ /* Storage is optional. */ }
   location.assign(url)
@@ -756,6 +767,10 @@ export async function bootstrap() {
       unavailable.value={error:'Операция недоступна. Проверь ссылку и доступ к бюджету.'}
       return
     }
+    if(!state.value && requested && viewLink() && !findBook(requested)){
+      unavailable.value={error:'Выборка недоступна. Проверь ссылку и доступ к бюджету.'}
+      return
+    }
     if(!books.value.length)return
     if(!state.value)book=startBook()
     await savePreferences()
@@ -769,7 +784,7 @@ export async function bootstrap() {
     book=next.book.book
     if(!state.value)await legacySettings(next)
     if(id!==reloadId || !account.value || unavailable.value)return
-    if(!state.value && !link){
+    if(!state.value && !link && !location.hash.includes('?')){
       try { localStorage.setItem('drengi:lastBook:'+account.value.id,next.book.book) } catch { /* Optional. */ }
     }
     const url=new URL(location.href)

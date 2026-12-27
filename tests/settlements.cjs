@@ -31,7 +31,7 @@ module.exports=async function settlements(ctx,base){
   const button=name=>pg.getByRole('button',{name,exact:typeof name==='string'})
   const sharing=pg.getByRole('group',{name:'Что показывать друг другу'})
   const mode=name=>sharing.getByRole('radio',{name,exact:true})
-  const click=name=>button(name).click()
+  const click=name=>button(name).or(pg.getByRole('link',{name,exact:typeof name==='string'})).click()
   const text=t=>pg.getByText(t,{exact:true}).first().waitFor()
   const layout=async(width)=>{
     await pg.setViewportSize({width,height:920})
@@ -166,7 +166,7 @@ module.exports=async function settlements(ctx,base){
   await text('Ремонт велосипеда')
   await click(/^Подтверждения/)
   await pg.getByText(/Другая сторона подтвердила.*прежняя связь/).waitFor()
-  await pg.locator('.settlements .section-title').getByRole('button',{name:'Выписка'}).click()
+  await pg.locator('.settlements .section-title').getByRole('link',{name:'Выписка'}).click()
   await pg.locator('.statement .debt-strip').waitFor()
   await click('Всё время')
   await click('В журнал')

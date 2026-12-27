@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,shallowRef,watch} from 'vue'
-import {addDays,afterCut,api,changes,Failure,iso,label,path,requestKey,singular,timezones,toast,zone,zoneName,
+import {addDays,afterCut,api,changes,Failure,iso,label,path,requestKey,singular,timezones,toast,zone,viewZone,zoneName,
   type Filters,type Operation,type RecordedClock,type TimePreview,type TimeStatus} from './model'
 import {offsetText,precisePeriod,seconds,type TimeRange} from './dateTime'
 import {filterScope} from './useFilters'
@@ -56,7 +56,7 @@ function reset(){
 }
 function addRange(){
   const last=rules.value.at(-1)!,f=p.filter!
-  last.range??={basis:'instant',zone:zone.value,start:f.after?afterCut(f.after).replace(' ','T'):f.from+'T00:00:00',end:addDays(f.to,1)+'T00:00:00'}
+  last.range??={basis:'instant',zone:viewZone.value,start:f.after||f.since?afterCut((f.after||f.since)!).replace(' ','T'):f.from+'T00:00:00',end:addDays(f.to,1)+'T00:00:00'}
   const {basis,zone:tz,offset,end,endChoice}=last.range
   rules.value.push({...last,targetZone:'',targetOffset:'',range:{basis,zone:tz,offset,start:end,startChoice:endChoice,end:''}})
 }
@@ -71,10 +71,11 @@ function change(r:Rule){
     if(!action.shiftSeconds||Math.abs(action.shiftSeconds)>6400000000)throw Error('Укажи ненулевую поправку в пределах 6 400 000 000 секунд.')
   }
   if(original.value)return {...action,id:original.value.op,expectedVersion:String(original.value.version)}
-  const {asc,mode,target,tab,from,to,after,timeBasis,fromAt,beforeAt,...selection}=p.filter!
-  const period=r.range?precisePeriod(r.range):{from,to,after}
+  const {asc,mode,target,tab,from,to,after,since,timeBasis,fromAt,beforeAt,...selection}=p.filter!
+  const period=r.range?precisePeriod(r.range):{from,to,after,since}
   return {...action,filter:{...selection,...period}}
 }
+const context=()=>({zone:p.filter?viewZone.value:zone.value})
 function plan(){
   return {previewToken:preview.value?.previewToken,...(p.undoVersion?{undoVersion:String(p.undoVersion)}:{rules:rules.value.map(change)})}
 }
@@ -93,12 +94,12 @@ const mismatch=computed(()=>{
   return server&&server.status!=='conflict'&&single.value?.lines.some((line,i)=>
     !sameClock(line.before,server.lines[i].before)||!sameClock(line.after,server.lines[i].after))
 })
-watch([rules,zone,single],()=>{error.value='';checked.value=undefined},{deep:true})
+watch([rules,zone,viewZone,single],()=>{error.value='';checked.value=undefined},{deep:true})
 async function review(page=0,show?:TimeStatus){
   if(busy.value)return
   busy.value=true;error.value=''
   try{
-    preview.value=await api('timePreview',{plan:{...plan(),offset:page,status:show}})
+    preview.value=await api('timePreview',{...context(),plan:{...plan(),offset:page,status:show}})
     offset.value=page;status.value=show
     await nextTick()
     list.value?.scrollTo(0,0)
@@ -116,7 +117,7 @@ async function apply(){
     if(original.value){
       if(!checked.value){
         const shown=single.value!
-        const result=await api('timePreview',{plan:confirmed})
+        const result=await api('timePreview',{...context(),plan:confirmed})
         if(shown!==single.value)throw Error('Расчёт изменился. Проверь время ещё раз.')
         const tx=result.items[0]
         if(!tx||tx.id!==original.value.op||tx.version!==String(original.value.version)||result.timezone!==zone.value
@@ -133,7 +134,7 @@ async function apply(){
       confirmed.previewToken=checked.value.previewToken
     }
     const body={plan:original.value?confirmed:{...confirmed,excludeIds:[...excluded.value.keys()],excludeBlocked:skip.value},reason:reason.value}
-    await api('timeChange',request(body))
+    await api('timeChange',request({...context(),...body}))
     toast(original.value?'Время операции сохранено.':'Изменено операций — '+selected.value.toLocaleString('ru')+'. Отмена доступна в истории правок.')
     open.value=false;changes.value++;emit('done')
   }catch(e){

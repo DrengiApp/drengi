@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onDeactivated,ref,useId,watch} from 'vue'
-import {api,locked,mainAsset,replaced,saveDownload,units,zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
+import {computed,onBeforeUnmount,ref,useId,watch} from 'vue'
+import {api,locked,mainAsset,replaced,saveDownload,units,viewZone as zone,type BalanceData,type Filters,type Journal,type Reply,type ReportData,type Statement} from './model'
 import {filterScope} from './useFilters'
 import Modal from './Modal.vue'
 import Money from './Money.vue'
@@ -51,7 +51,6 @@ function close(){
   controller?.abort()
   open.value=false
 }
-onDeactivated(close)
 onBeforeUnmount(close)
 watch([locked,replaced,zone,()=>p.data?.revision,snapshot,()=>JSON.stringify(p.query)],()=>{
   controller?.abort()

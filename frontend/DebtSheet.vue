@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,ref,watch} from 'vue'
-import {api,cutLabel,iso,period,requestKey,saveDownload,toast,today,zone,type Filters} from './model'
+import {initial,useView} from './navigation'
+import {initialPeriod,followPeriod} from './periods'
+import {api,cutLabel as cut,iso,requestKey,saveDownload,toast,viewToday as today,viewZone as zone,type Filters} from './model'
 import {instants,localDate,offsetText,utc} from './dateTime'
 import {amountUnit,refreshLinks,requestSync,type DebtLink,type Unit} from './debts'
 import {useData} from './useData'
@@ -12,9 +14,13 @@ import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 
 const p=defineProps<{link:DebtLink;initial?:Partial<Filters>}>()
-const emit=defineEmits<{open:[id:string];disconnect:[]}>()
-const f=ref<Filters>({from:p.initial?.from||period().from,to:p.initial?.to||today.value})
-const offset=ref(0),stamps=ref(false),busy=ref(false),updating=ref(false),failure=ref('')
+const emit=defineEmits<{disconnect:[]}>()
+const cutLabel=(instant:string)=>cut(instant,zone.value)
+const seed=p.initial?initial.value:{}
+const f=ref<Filters>(initialPeriod(p.initial))
+delete f.value.account
+followPeriod(f)
+const offset=ref(seed.offset||0),stamps=ref(!!seed.stamps),busy=ref(false),updating=ref(false),failure=ref('')
 const modal=ref<''|'time'|'more'|'currencies'|'export'>('')
 const day=ref(''),clock=ref(''),choice=ref<number>()
 const through=ref(''),sheet=ref<HTMLElement>(),history=ref<HTMLElement>()
@@ -28,10 +34,14 @@ const end=(d:string)=>{
   const last=instants(d+' 23:59:59',zone.value).at(-1)
   return last?zulu(last):''
 }
-watch([()=>f.value.to,zone],([to])=>{through.value=to&&to<today.value?end(to):''},{immediate:true,flush:'sync'})
+const periodEnd=computed(()=>f.value.to&&f.value.to<today.value?end(f.value.to):'')
+watch([()=>f.value.to,zone],()=>{through.value=periodEnd.value},{immediate:true,flush:'sync'})
+if(seed.through)through.value=seed.through==='now'?'':seed.through
+useView(()=>({filters:{...f.value,account:p.link.account},through:through.value===periodEnd.value?undefined:through.value||'now',
+  stamps:stamps.value,offset:offset.value}))
 watch([f,zone],()=>offset.value=0,{deep:true})
 const balancesOnly=computed(()=>p.link.scope==='balances')
-const query=()=>balancesOnly.value?{account:p.link.account,link:p.link.id}:datesError.value?null:{account:p.link.account,link:p.link.id,...f.value,through:through.value||undefined,offset:offset.value}
+const query=()=>balancesOnly.value?{account:p.link.account,link:p.link.id}:datesError.value?null:{account:p.link.account,link:p.link.id,from:f.value.from,to:f.value.to,asc:f.value.asc,through:through.value||undefined,offset:offset.value}
 const {data,loading,error,refresh}=useData('debtView',query,65)
 const view=computed(()=>data.value?.equal==null?undefined:data.value)
 const statement=computed(()=>view.value&&'rows' in view.value?view.value:undefined)
@@ -183,7 +193,7 @@ async function download(){
       <button :aria-pressed="stamps" @click="stamps=true">Подтверждения{{view?.marks.length?' · '+view.marks.length:''}}</button>
     </div>
     <DebtTimeline v-if="!balancesOnly&&!stamps" v-model="f" v-model:offset="offset" :view="statement" :selected="through"
-      @at="select" @open="emit('open',$event)" @download="failure='';modal='export'"/>
+      @at="select" @download="failure='';modal='export'"/>
     <div v-else-if="view&&!balancesOnly" class="debt-marks">
       <p v-if="!view.marks.length&&!link.pendingMark" class="empty">Подтверждений пока нет</p>
       <article v-for="(m,i) in view.marks" :key="i">

@@ -5,6 +5,7 @@ import {hasFilters} from './useFilters'
 import Period from './Period.vue'
 import Icon from './Icon.vue'
 import Picker from './Picker.vue'
+const follow=defineModel<boolean>('follow')
 const model=defineModel<Filters>({required:true})
 const p=defineProps<{report?:boolean;daily?:boolean;precise?:boolean}>()
 const open=toRef(prefs,p.daily?'dailyFilter':p.report?'reportFilters':'journalFilters')
@@ -12,9 +13,10 @@ const active=computed(()=>hasFilters(model.value))
 const types=Object.entries(kinds).map(([id,name])=>({id,name}))
 if(p.daily)types.unshift({id:'form',name:'Как в форме ввода'})
 const kind=computed({
-  get:()=>model.value.kind||(p.daily&&prefs.dailyFollowForm?'form':''),
+  get:()=>model.value.kind||model.value.type||(p.daily&&follow.value?'form':''),
   set:(id:string)=>{
-    if(p.daily)prefs.dailyFollowForm=id==='form'
+    if(p.daily)follow.value=id==='form'
+    delete model.value.type
     model.value.kind=id==='form'?'':id
   }
 })

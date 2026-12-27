@@ -56,6 +56,10 @@ final class TelegramScreen
             $buttons = [];
             foreach ($row as $action) {
                 $label = array_shift($action);
+                if (isset($action['url'])) {
+                    $buttons[]=['text'=>$label,'url'=>$action['url']];
+                    continue;
+                }
                 $key = bin2hex(random_bytes(10));
                 $button = ['text'=>self::clean($label,60) ?: '…','callback_data'=>$key];
                 if (isset($action['style'])) {
@@ -80,7 +84,7 @@ final class TelegramScreen
         return self::ICONS[$kind].' '.TelegramForm::KINDS[$kind];
     }
 
-    public static function home(TelegramForm $form, bool $ai): array
+    public static function home(TelegramForm $form, bool $ai, ?string $url=null): array
     {
         $b = $form->budget;
         $defaults = $form->defaults();
@@ -94,6 +98,7 @@ final class TelegramScreen
             [[self::kind('expense'),'create','expense','style'=>'success'],[self::kind('income'),'create','income']],
             [[self::kind('transfer'),'create','transfer'],[self::kind('exchange'),'create','exchange']],
             [['💼 Сменить бюджет','books','switch'],['⚙️ Настройки','settings']],
+            ...($url ? [[['Журнал за сегодня','url'=>$url]]] : []),
         ],[self::entity('bold','',$title)]];
     }
 

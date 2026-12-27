@@ -5,7 +5,7 @@ import Icon from './Icon.vue'
 
 const emit=defineEmits<{setup:[]}>()
 const show=ref(history.state?.offerOtp===true)
-if(show.value)history.replaceState(null,'')
+if(show.value)history.replaceState({...history.state,offerOtp:false},'')
 </script>
 
 <template>

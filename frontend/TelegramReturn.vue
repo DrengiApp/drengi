@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {api,bookUrl,Failure,findBook,openNewAccount,operationLink,pages,passwordRules} from './model'
+import {api,bookUrl,Failure,findBook,openNewAccount,operationLink,viewLink,passwordRules} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -38,8 +38,8 @@ async function leave(){
     if(done.value && !done.value.book && choice.value!=='register'){
       const current=book && findBook(book,(await api('session')).books)
       if(section && operationLink('#'+section))target='/#'+section
-      else if(current)target=bookUrl(current.ids[0])
-      if(section && (Object.hasOwn(pages,section)||section==='change-password'||(current && section==='preferences')))target+='#'+section
+      else if(book)target=bookUrl(current?current.ids[0]:book)
+      if(section && (viewLink('#'+section)||section==='change-password'||(current && section==='preferences')))target+='#'+section
     }
   }catch{ /* The default page also works without storage or a saved budget. */ }
   if(done.value && choice.value==='register')return openNewAccount(done.value.book)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {guard,details as operation,card} from './navigation'
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch} from 'vue'
 import {accounts,api,changes,Failure,iso,label,path,receiptCount,saveDownload,toast,unitOptions,units,zone,
   type ReceiptData,type ReceiptItem,type ReceiptReview} from './model'
@@ -106,6 +107,12 @@ function leave(){
   if(dirty.value)ask.value='leave'
   else emit('close')
 }
+guard(()=>{
+  if(busy.value)return false
+  if(!dirty.value||card.value.op)return true
+  leave()
+  return false
+})
 function unload(e:BeforeUnloadEvent){
   if(dirty.value){e.preventDefault();e.returnValue=true}
 }
@@ -208,10 +215,10 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
         <strong v-if="data.total">{{price(data.total,data.currency)}}</strong>
       </div>
       <div class="between wrap">
-        <button v-if="row.op" class="link" type="button" @click="emit('open',row.op)">
+        <a v-if="row.op" class="link" v-bind="operation({...card,op:row.op})">
           <Icon name="list" :size="16"/>Расход в журнале
           <Money v-if="original" :asset="original.asset" :n="original.minor"/>
-        </button>
+        </a>
         <small v-else>{{row.completed?'Без списания':'Деньги пока не списаны'}}</small>
         <small v-if="data.account||singlePayment">{{[singlePayment,data.account&&path(data.account)].filter(Boolean).join(' · ')}}</small>
       </div>

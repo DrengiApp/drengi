@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,reactive,ref,shallowRef,watch} from 'vue'
 import {api,archivedBy,assetKind,bootstrap,changes,clean,cutLabel,excludedFolder,icon,instruments,items,list,parentsFor,path,placement,prefs,requestKey,state,toast,today,toggleFold,unitOptions,units,type Choice,type Filters,type Go,type Item} from './model'
+import {initial,card,closeCard,details,destination,protect,showCard,useView} from './navigation'
 import Account from './Account.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import MyChoices from './MyChoices.vue'
@@ -17,7 +18,7 @@ const props=defineProps<{go:Go;initial?:Partial<Filters>}>()
 const emit=defineEmits<{receipt:[id:string]}>()
 const labels={account:'Счета',category:'Категории',source:'Источники',tag:'Теги',asset:'Валюты'}
 const names={account:'Новый счёт',folder:'Новая папка',category:'Новая категория',source:'Новый источник',tag:'Новый тег',asset:'Новая валюта'}
-const tab=ref<keyof typeof labels>(props.initial?.tab||'account'),search=ref(''),settings=ref(''),archive=ref(false)
+const tab=ref<keyof typeof labels>(props.initial?.tab||'account'),search=ref(initial.value.search||''),settings=ref(''),archive=ref(!!initial.value.archive)
 const editing=shallowRef<Item>()
 const add=ref(false),folder=ref(false),debt=ref(false),busy=ref(false)
 const name=ref(''),code=ref(''),precision=ref(2),crypto=ref(false),parent=ref(''),error=ref('')
@@ -49,7 +50,9 @@ const rows=computed<TreeRow[]>(()=>{
   return tab.value==='asset'?results:treeRows(candidates.value,results,q.value?[]:prefs.catalogFolded)
 })
 const hasBranches=computed(()=>rows.value.some(r=>r.branch))
-const asset=ref(props.initial?.asset||'')
+const asset=ref(''),priceDay=ref(props.initial?.from)
+useView(()=>({filters:{tab:tab.value,from:asset.value?priceDay.value:undefined},search:search.value,archive:archive.value}))
+protect(()=>busy.value,()=>add.value&&(editing.value?!unchanged.value:!!name.value))
 let request=requestKey(), revision=0
 watch(tab,()=>{search.value='';archive.value=false})
 watch(search,()=>{archive.value=false})
@@ -63,10 +66,17 @@ function reveal(id:string){
   }
   nextTick(()=>document.getElementById('catalog-'+id)?.scrollIntoView({block:'nearest'}))
 }
-function configure(id:string){
+watch(()=>card.value.item,id=>{
+  asset.value=settings.value=''
+  if(editing.value)add.value=false
+  if(!id)return
   if(tab.value==='asset')asset.value=id
-  else if(items.value[id].kind==='account')settings.value=id
-  else start(items.value[id])
+  else if(items.value[id]?.kind==='account')settings.value=id
+  else if(items.value[id])start(items.value[id])
+},{immediate:true})
+function close(){
+  add.value=false
+  if(card.value.item)closeCard()
 }
 function start(item?:Item){
   request=requestKey()
@@ -93,12 +103,12 @@ async function save(){
     const res=item?await api('settings',request({object:item.id,revision,hidden:hidden.value,...fields}))
       :await api('add',request({kind:kind.value,...fields,debt:debt.value,code:code.value,scale:precision.value,crypto:crypto.value,instrument:instrument.value||null}))
     await bootstrap();changes.value++
-    add.value=false
+    close()
     if(tab.value==='asset')search.value=name.value
     else reveal(item?.id||res.op)
     toast('Справочник обновлён')
-    if(kind.value==='account'&&items.value[res.op])settings.value=res.op
-    if(kind.value==='asset'&&units.value[res.op]&&!units.value[res.op].auto_rate)asset.value=res.op
+    if(kind.value==='account'&&items.value[res.op])showCard({item:res.op})
+    if(kind.value==='asset'&&units.value[res.op]&&!units.value[res.op].auto_rate)showCard({item:res.op})
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
@@ -144,19 +154,19 @@ async function save(){
           <small v-if="r.hint">{{r.hint}}</small>
           <small v-if="tab==='account'&&items[r.id]?.through" class="mint">Сверено по {{cutLabel(items[r.id].through!)}}</small>
         </div>
-        <button v-if="tab==='account'&&items[r.id]?.kind==='account'" class="link" title="Выписка"
-          :aria-label="'Выписка · '+rowName(r)" @click="go('statement',{account:r.id})">
+        <a v-if="tab==='account'&&items[r.id]?.kind==='account'" class="link" title="Выписка"
+          :aria-label="'Выписка · '+rowName(r)" v-bind="destination('statement',{account:r.id})">
           <Icon name="sheet" :size="16"/><span>Выписка</span>
-        </button>
-        <button v-else-if="!r.folder" class="link" title="В журнал" :aria-label="'В журнал · '+rowName(r)"
-          @click="go('journal',{[tab==='asset'?'asset':tab==='tag'?'tag':'ref']:r.id})">
+        </a>
+        <a v-else-if="!r.folder" class="link" title="В журнал" :aria-label="'В журнал · '+rowName(r)"
+          v-bind="destination('journal',{[tab==='asset'?'asset':tab==='tag'?'tag':'ref']:r.id})">
           <Icon name="list" class="journal-icon"/><span class="inline">В журнал<Icon name="next" :size="14"/></span>
-        </button>
+        </a>
       </div>
       <FavoriteButton v-if="!r.group" :kind="tab" :id="r.id"/>
       <span v-if="!r.group&&!movable(r)" class="iconbtn favorite" inert></span>
-      <button v-if="!r.group" class="iconbtn" title="Настроить" @click="configure(r.id)"
-        :aria-label="'Настроить '+rowName(r)"><Icon name="settings"/></button>
+      <a v-if="!r.group" class="iconbtn" title="Настроить" draggable="false" v-bind="details({item:r.id})"
+        :aria-label="'Настроить '+rowName(r)"><Icon name="settings"/></a>
       <button v-if="movable(r)" class="iconbtn grip" :disabled="order.busy"
         :aria-label="'Переместить '+rowName(r)" title="Переместить" @click="order.start(r.id)"><Icon name="grip"/></button>
       <span v-else-if="!r.group" class="iconbtn grip" inert></span>
@@ -174,10 +184,10 @@ async function save(){
       <Notice :error="order.error"/>
       <button class="primary" :disabled="order.busy" @click="order.move(order.parent||null,order.before||null)">Переместить</button>
     </Modal>
-    <Currency v-if="asset&&units[asset]" :asset="asset" :day="initial?.from||today" @close="asset=''"/>
-    <Account v-if="settings&&items[settings]" :account="settings" @saved="reveal" @close="settings=''" @receipt="emit('receipt',$event)"
+    <Currency v-if="asset&&units[asset]" :asset="asset" :day="priceDay||today" @date="priceDay=$event" @close="close"/>
+    <Account v-if="settings&&items[settings]" :account="settings" @saved="reveal" @close="close" @receipt="emit('receipt',$event)"
       @settlements="go('settlements',{account:$event})"/>
-    <Modal v-if="add" :title="editing?.name||names[kind]" :busy="busy" @close="add=false">
+    <Modal v-if="add" :title="editing?.name||names[kind]" :busy="busy" @close="close">
       <template #leading v-if="tab==='account'"><IconGallery v-model="picture" :folder="folder" :disabled="busy"/></template>
       <form autocomplete="off" class="stack" @submit.prevent="save">
         <div v-if="kind==='asset'" class="field">Валюта из каталога
@@ -208,7 +218,7 @@ async function save(){
           <small v-if="editing?.debt&&!editing.hidden&&hidden" class="warn">Связи долговых счетов в этой папке разорвутся.</small>
         </template>
         <Notice :error="error"/>
-        <CatalogActions :item="editing?.is_default?undefined:editing" v-model:busy="busy" @removed="add=false">
+        <CatalogActions :item="editing?.is_default?undefined:editing" v-model:busy="busy" @removed="close">
           <button class="primary" :disabled="busy||unchanged||!name">{{editing?'Сохранить':'Добавить'}}</button>
         </CatalogActions>
       </form>

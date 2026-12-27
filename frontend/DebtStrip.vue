@@ -1,25 +1,23 @@
 <script setup lang="ts">
-import {computed,onActivated,onDeactivated,ref,watch} from 'vue'
-import {cutLabel,type Filters,type Go} from './model'
+import {computed,watch} from 'vue'
+import {cutLabel,type Filters} from './model'
 import {activeLink,amountUnit,linked,requestSync} from './debts'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
 
-const p=defineProps<{filters:Filters;go:Go;sync?:boolean}>()
-const active=ref(true)
-onActivated(()=>active.value=true)
-onDeactivated(()=>active.value=false)
+import {destination} from './navigation'
+const p=defineProps<{filters:Filters;sync?:boolean}>()
 const link=computed(()=>linked.value[p.filters.account||''])
-watch(()=>active.value&&p.sync&&link.value?.origin&&link.value.id,id=>{
+watch(()=>p.sync&&link.value?.origin&&link.value.id,id=>{
   if(id&&activeLink(link.value))void requestSync(link.value).catch(()=>{})
 },{immediate:true})
 function open(){
-  const {account,from,to}=p.filters
-  p.go('settlements',{account,from,to})
+  const {account,from,to,preset}=p.filters
+  return destination('settlements',{account,from,to,preset:preset==='after'?undefined:preset})
 }
 </script>
 <template>
-  <button v-if="activeLink(link)" class="debt-strip between wrap" @click="open">
+  <a v-if="activeLink(link)" class="debt-strip between wrap" v-bind="open()">
     <span class="inline wrap" :class="{incomplete:link.equal===false}">
       <span v-if="link.equal===false">{{link.asOf?'На '+cutLabel(link.asOf):link.stale?'При последнем обновлении':'Сейчас'}} разница</span>
       <Money v-for="(d,i) in link.differences" :key="i" :n="d.minor" :asset="amountUnit(d)" signed/>
@@ -28,5 +26,5 @@ function open(){
       <small v-if="link.stale">Данные старше часа</small>
     </span>
     <span class="inline mint">Взаиморасчёты<Icon name="next" :size="14"/></span>
-  </button>
+  </a>
 </template>

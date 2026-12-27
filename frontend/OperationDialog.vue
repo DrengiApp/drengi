@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
+import {protect,details,card,closeCard,cardUrl,follow} from './navigation'
 import {api,changes,formatDay,kindOf,prefs,requestKey,singular,toast,type JournalLocation,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
@@ -13,7 +14,7 @@ import ReceiptUpload from './ReceiptUpload.vue'
 import TimeEdit from './TimeEdit.vue'
 
 const p=defineProps<{op:string;stamp?:string}>()
-const emit=defineEmits<{located:[place:JournalLocation];close:[];saved:[d:string];receipt:[id:string];reconcile:[account:string]}>()
+const emit=defineEmits<{located:[place:JournalLocation];close:[];saved:[d:string];reconcile:[account:string]}>()
 const attach=shallowRef<Operation>()
 const stamp=p.stamp||undefined
 const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false,stamp,locate:!!stamp}))
@@ -37,10 +38,16 @@ async function copyLink(){
     linkField.value?.select()
   }
 }
+function receiptLink(receipt:string){
+  if(card.value.receipt!==receipt)return details({receipt})
+  const parent={...card.value,op:undefined}
+  return {href:cardUrl(parent),onClick:(event:MouseEvent)=>follow(event,()=>closeCard(parent))}
+}
 const showHistory=ref(false)
 const working=shallowRef<Operation>()
 const action=ref<'edit'|'copy'|'void'>()
 const busy=ref(false), problem=ref(''),reason=ref('')
+protect(()=>busy.value,()=>!!action.value)
 const request=requestKey()
 const kind=computed(()=>data.value?kindOf(data.value.lines):null)
 const title=computed(()=>action.value==='edit'?'Редактирование':action.value==='copy'?'Повторить операцию':
@@ -83,7 +90,7 @@ async function remove(){
       <LineList :lines="data.lines" detail/>
       <section v-if="data.related?.length" class="related">
         <h3>Связанные операции</h3>
-        <a v-for="r in data.related" :key="r.links.web" :href="r.links.web" target="_blank" rel="noopener noreferrer">
+        <a v-for="r in data.related" :key="r.links.web" :href="r.links.web" rel="noopener noreferrer">
           <Icon name="link" :size="16"/>
           <span>{{r.article||singular[r.kind]}} · {{r.account||'Несколько счетов'}}
             <small v-if="r.note" class="related-note">{{r.note}}</small>
@@ -96,7 +103,7 @@ async function remove(){
         <button class="primary" @click="start('edit')"><Icon name="edit" :size="16"/>Изменить</button>
         <TimeEdit v-if="prefs.fineTime" :operation="data" @done="emit('close')"/>
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
-        <button v-if="data.receipt" class="soft" @click="emit('receipt',data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</button>
+        <a v-if="data.receipt" class="soft" v-bind="receiptLink(data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</a>
         <button v-else-if="kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
         <button class="link negative" @click="start('void')">Удалить</button>
       </div>

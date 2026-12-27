@@ -2,6 +2,8 @@
 import {computed,ref,watch} from 'vue'
 import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,tagOptions,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
+import {settingsTitles as titles,type Screen} from './views'
+import {closeCard,protect,showCard} from './navigation'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
 import BookId from './BookId.vue'
@@ -20,13 +22,8 @@ import TelegramAccount from './TelegramAccount.vue'
 import TelegramAccess from './TelegramAccess.vue'
 import TwoFactor from './TwoFactor.vue'
 
-const props=defineProps<{go:Go;initial:'menu'|'account'|'otp'|'preferences'}>()
+const props=defineProps<{go:Go;initial:Screen}>()
 const emit=defineEmits<{close:[]}>()
-const titles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
-  sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
-  installationAi:'Нейросеть установки',users:'Пользователи',
-  linking:'Вход через Telegram',installation:'Сведения об установке',telegram:'Telegram-бот'}
-type Screen=keyof typeof titles
 const screen=ref<Screen>(props.initial), last=ref<Screen>()
 const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
@@ -37,7 +34,8 @@ let previousExceptionTags:string[]=[]
 let previous='',previousId='',previousFee:string|null=null,request=requestKey()
 function back(){
   last.value=screen.value
-  screen.value='menu'
+  if(state.value)closeCard({settings:'menu'})
+  else screen.value='menu'
   error.value=''
 }
 const editingAi=ref(false)
@@ -63,6 +61,16 @@ function properties(){
   request=requestKey()
   screen.value='properties'
 }
+watch(()=>props.initial,s=>{
+  if(s==='properties'&&admin.value)properties()
+  else screen.value=s
+},{immediate:true})
+watch(screen,s=>{
+  if(s!==props.initial&&state.value)showCard({settings:s},props.initial!=='menu')
+})
+protect(()=>busy.value,()=>screen.value==='properties'&&!(name.value===previous&&bookId.value===previousId&&
+  bookZone.value===(previousTimezone||'')&&category.value===(previousFee||'')&&
+  JSON.stringify(exceptionTags.value)===JSON.stringify(previousExceptionTags)))
 async function save(){
   if(busy.value)return
   error.value='';busy.value=true
@@ -132,7 +140,7 @@ async function save(){
         <button :autofocus="last==='archive'" @click="screen='archive'">
           <Icon name="transfer"/><span>{{admin?'Импорт и экспорт':'Добавить операции'}}</span><Icon name="next" :size="16"/>
         </button>
-        <button @click="emit('close');go('history')">
+        <button @click="go('history')">
           <Icon name="history"/><span>История правок</span><Icon name="next" :size="16"/>
         </button>
       </section>

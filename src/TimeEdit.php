@@ -83,7 +83,7 @@ final readonly class TimeEdit
                 self::version($rule['expectedVersion']??null);
             } else {
                 $f=$rule['filter']??null;
-                Problem::check(is_array($f) && !array_diff(array_keys($f),['from','to','after','account','asset','type','category',
+                Problem::check(is_array($f) && !array_diff(array_keys($f),['from','to','after','since','account','asset','type','category',
                     'source','ref','exactRef','kind','tag','exceptions','author','min','max','text',...TimeFilter::FIELDS]),
                     'Укажи операцию с версией или фильтр журнала.');
                 foreach ($f as $key=>$v) {

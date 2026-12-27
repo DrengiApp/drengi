@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
-import {iso,path,singular,zone,type Filters} from './model'
+import {details} from './navigation'
+import {iso,path,singular,viewZone as zone,type Filters} from './model'
 import {localDate} from './dateTime'
 import {amountUnit,type DebtStatement,type Movement,type Side,type Unit} from './debts'
 import AccountName from './AccountName.vue'
@@ -11,7 +12,7 @@ import Pager from './Pager.vue'
 import Period from './Period.vue'
 
 const p=defineProps<{view?:DebtStatement;selected:string}>()
-const emit=defineEmits<{open:[op:string];at:[moment:string];download:[]}>()
+const emit=defineEmits<{at:[moment:string];download:[]}>()
 const filters=defineModel<Filters>({required:true})
 const offset=defineModel<number>('offset',{required:true})
 const top=ref<HTMLElement>()
@@ -52,7 +53,7 @@ function flip(n:number){offset.value=n;nextTick(()=>top.value?.scrollIntoView({b
           </button>
           <div class="movement-body">
             <span class="row-info" v-if="r.line">
-              <button class="op-title" @click="emit('open',r.line.op)">{{path(r.line.ref)||singular[r.line.kind]}}<AccountName v-if="r.line.peer" :account="r.line.peer" :arrow="BigInt(r.minor)<0n?'→':'←'"/></button>
+              <a class="op-title" v-bind="details({op:r.line.op})">{{path(r.line.ref)||singular[r.line.kind]}}<AccountName v-if="r.line.peer" :account="r.line.peer" :arrow="BigInt(r.minor)<0n?'→':'←'"/></a>
               <LineNotes :rows="[r.line]"/>
             </span>
             <span v-else-if="r.note" class="peer-note" dir="auto">{{r.note}}</span>

@@ -2,6 +2,7 @@
 import {computed,onUnmounted,ref,watch} from 'vue'
 import {accounts,api,books,bookUrl,bootstrap,changes,items,requestKey,savePreferences,state,toast,type Filters,type Go} from './model'
 import {activeLink,debtInvite,linked,linkError,linksReady,refreshLinks,requestSync,type DebtScope} from './debts'
+import {destination,initial,useView} from './navigation'
 import DebtSheet from './DebtSheet.vue'
 import Icon from './Icon.vue'
 import InvitationLink from './InvitationLink.vue'
@@ -10,7 +11,6 @@ import Notice from './Notice.vue'
 import Picker from './Picker.vue'
 
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
-const emit=defineEmits<{open:[id:string]}>()
 const account=ref(p.initial?.account||'')
 const code=ref(debtInvite.value),join=ref(!!code.value||p.initial?.account==='')
 const scopes:Record<DebtScope,string>={
@@ -23,6 +23,8 @@ const invitation=ref<{code:string;expires:number;id:string}>()
 const debts=computed(()=>accounts.value.filter(a=>items.value[a.id]?.debt&&!a.hidden))
 const eligible=computed(()=>debts.value.filter(a=>!linked.value[a.id]))
 const selected=computed(()=>linked.value[account.value])
+const seed=initial.value
+useView(()=>account.value===p.initial?.account?seed:{filters:{account:account.value}})
 const minutes=ref(0)
 watch(()=>selected.value?.state==='invite'&&selected.value.expires,(expires,_,cleanup)=>{
   if(!expires)return
@@ -115,9 +117,9 @@ async function retry(){
         <h2>Взаиморасчёты</h2>
         <Picker v-if="selected" v-model="account" label="Долговой счёт" :options="debts" glyph="wallet" small/>
       </div>
-      <button v-if="account&&items[account]" class="link muted" aria-label="Выписка" title="Выписка" @click="go('statement',{account})">
+      <a v-if="account&&items[account]" class="link muted" aria-label="Выписка" title="Выписка" v-bind="destination('statement',{account})">
         <Icon name="statement" :size="16"/><span>Выписка</span>
-      </button>
+      </a>
     </div>
     <Notice :error="linkError"/>
     <button v-if="linkError" class="link" @click="refreshLinks">Обновить</button>
@@ -125,7 +127,7 @@ async function retry(){
     <template v-if="linksReady">
       <Notice :error="error"/>
       <DebtSheet v-if="selected&&activeLink(selected)" :key="selected.id" :link="selected"
-        :initial="account===initial?.account?initial:undefined" @open="emit('open',$event)" @disconnect="disconnect=true"/>
+        :initial="account===p.initial?.account?p.initial:undefined" @disconnect="disconnect=true"/>
       <div v-else-if="selected" class="stack debt-setup">
         <template v-if="selected.state==='invite'">
           <p v-if="!minutes">Срок действия ссылки истёк.</p>
