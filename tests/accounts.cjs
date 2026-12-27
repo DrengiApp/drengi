@@ -1642,6 +1642,7 @@ async function test(browser){
   gate.resolve()
   await wait(owner,'Операций · 2')
   await click(owner,'Привязать профиль')
+  await button(owner,'Привязать профиль').waitFor({state:'detached'})
   await button(owner,/Управляющий · Я.*Операций 2/).waitFor()
   assert.equal(await button(owner,/Из импорта 1/).count(),0)
   await button(owner,/Из импорта 2.*Без доступа/).waitFor()
