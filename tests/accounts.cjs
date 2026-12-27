@@ -481,11 +481,10 @@ async function bookOrder(pg,identity,family){
   await api(pg,'moveBook',{...data,identity,to:-1},422)
   await api(pg,'moveBook',{...data,identity,previous:['personal','other']},409)
   await click(pg,/^Мои бюджеты/)
-  await rows.nth(1).waitFor()
-  const start=await rows.nth(1).boundingBox(),dest=await rows.first().boundingBox()
-  const x=start.x+start.width/2,y=start.y+start.height/2
   const drag=async()=>{
-    await pg.mouse.move(x,y)
+    await rows.nth(1).hover() // Wait for the row to settle after Escape.
+    const start=await rows.nth(1).boundingBox(),dest=await rows.first().boundingBox()
+    const x=start.x+start.width/2,y=start.y+start.height/2
     await pg.mouse.down()
     await pg.mouse.move(x,y-4)
     assert.equal(await menu.locator('.dragging').count(),0)
