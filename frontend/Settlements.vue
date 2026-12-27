@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,watch} from 'vue'
-import {accounts,api,books,bookUrl,bootstrap,changes,cutLabel,items,requestKey,savePreferences,state,toast,type Filters,type Go} from './model'
+import {accounts,api,books,bookUrl,bootstrap,changes,items,requestKey,savePreferences,state,toast,type Filters,type Go} from './model'
 import {activeLink,debtInvite,linked,linkError,linksReady,refreshLinks,requestSync} from './debts'
 import DebtSheet from './DebtSheet.vue'
 import Icon from './Icon.vue'
@@ -19,6 +19,20 @@ const invitation=ref<{code:string;expires:number;id:string}>()
 const debts=computed(()=>accounts.value.filter(a=>items.value[a.id]?.debt&&!a.hidden))
 const eligible=computed(()=>debts.value.filter(a=>!linked.value[a.id]))
 const selected=computed(()=>linked.value[account.value])
+const minutes=ref(0)
+watch(()=>selected.value?.state==='invite'&&selected.value.expires,(expires,_,cleanup)=>{
+  if(!expires)return
+  const end=Date.parse(expires)
+  let timer:number
+  function tick(){
+    const left=end-Date.now()
+    minutes.value=Math.max(0,Math.ceil(left/60000))
+    if(left>0)timer=window.setTimeout(tick,left%60000||60000)
+  }
+  tick()
+  cleanup(()=>clearTimeout(timer))
+},{immediate:true})
+const lifetime=computed(()=>minutes.value===1?'меньше минуты':'ещё '+minutes.value+' мин')
 const parsed=computed(()=>code.value.trim().match(/^(https?:\/\/[^/?#\s]+)\/#debt=(\d+)-([01])-[0-9a-f]{64}$/))
 const withNotes=computed(()=>join.value?parsed.value?.[3]==='1':notes.value)
 const making=computed(()=>join.value&&(create.value||!eligible.value.length))
@@ -108,8 +122,11 @@ async function retry(){
         :initial="account===initial?.account?initial:undefined" @open="emit('open',$event)" @disconnect="disconnect=true"/>
       <div v-else-if="selected" class="stack debt-setup">
         <template v-if="selected.state==='invite'">
-          <InvitationLink v-if="invitation&&invitation.id===selected.id" :invitation="invitation" @done="invitation=undefined"/>
-          <p v-else>Ссылка действует до {{cutLabel(selected.expires!)}}. Если потерялась, отзови её и создай новую.</p>
+          <p v-if="!minutes">Срок действия ссылки истёк.</p>
+          <InvitationLink v-else-if="invitation&&invitation.id===selected.id" :invitation="invitation" @done="invitation=undefined">
+            Одноразовая ссылка · {{lifetime}}
+          </InvitationLink>
+          <p v-else>Ссылка действует {{lifetime}}. Если потерялась, отзови её и создай новую.</p>
         </template>
         <template v-else>
           <p>{{selected.state==='join'?'Подключаем счёт':'Проверяем обратную связь'}} · {{selected.origin}}</p>
@@ -144,10 +161,10 @@ async function retry(){
           {{create?'Выбрать существующий счёт':'Создать новый счёт'}}
         </button>
         <p>Участники обоих бюджетов увидят начальные остатки, все движения с точным временем, валютой и суммой, а также старые и новые подтверждения.</p>
-        <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете. Встречная выписка доступна через API и MCP с правом чтения операций.</small>
+        <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете.</small>
         <label v-if="!join" class="inline"><input type="checkbox" v-model="notes" :disabled="busy">Показывать друг другу примечания</label>
         <div v-if="withNotes" class="stack debt-consent">
-          <strong>Откроется полный текст примечаний, включая упоминания.</strong>
+          <strong>Откроется полный текст примечаний.</strong>
           <label v-if="join" class="inline"><input type="checkbox" v-model="consent" required :disabled="busy">Согласен на обмен примечаниями</label>
         </div>
         <small v-else-if="join&&parsed">Без примечаний</small>

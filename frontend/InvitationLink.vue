@@ -25,7 +25,7 @@ async function copy(){
 </script>
 <template>
   <div class="field">
-    <label for="invitation-link">Одноразовая ссылка до {{expires}}</label>
+    <label for="invitation-link"><slot>Одноразовая ссылка до {{expires}}</slot></label>
     <input id="invitation-link" ref="input" :value="link" readonly autocomplete="off" spellcheck="false"
       @focus="input?.select()" @command="copy">
   </div>
