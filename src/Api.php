@@ -19,14 +19,14 @@ final class Api
         return $port==='43187' ? 'drengi_session' : 'drengi_session_'.$port;
     }
 
-    private function host(): string
+    private static function host(): string
     {
         return '127.0.0.1:'.(getenv('DRENGI_PORT') ?: '43187');
     }
 
-    private function origin(): string
+    public static function origin(): string
     {
-        return getenv('DRENGI_ORIGIN') ?: 'http://'.$this->host();
+        return getenv('DRENGI_ORIGIN') ?: 'http://'.self::host();
     }
 
     private function validHost(Request $request): bool
@@ -373,6 +373,10 @@ final class Api
             && ($p['generation']??null)!==$viewer['generation']) {
             throw new Problem('Данные бюджета заменены. Перезагрузи страницу.',409,['replaced'=>true]);
         }
+        if ($action==='operation' && isset($p['stamp'])) {
+            Problem::check(is_string($p['op']??null) && OperationLinks::stamp($viewer['generation'],$p['op'])===$p['stamp'],
+                'Старая ссылка больше не действует. Проверь адрес операции.',409);
+        }
         unset($viewer['generation']);
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
@@ -520,7 +524,8 @@ final class Api
             'report' => $r->report($p)+['snapshot'=>$r->priceSnapshot()],
             'history' => $r->history($p),
             'removalCheck' => CatalogTree::removal($db,$p),
-            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false)+[
+            'linkTarget' => (new OperationLinks($db,$zone))->preview($p['note']??null,$p['op']??''),
+            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false,($p['locate']??false)===true)+[
                 'receipt'=>$db->fetchOne('SELECT id FROM receipts WHERE op=?',[$p['op']])?:null],
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
             'timePreview' => (new TimeEdit($db,$zone,$session,$viewer['member']))->preview($p['plan']??null),

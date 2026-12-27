@@ -166,7 +166,7 @@ final readonly class Receipts
         $version = null;
         if ($purchase) {
             $saved = (new Editor($this->db,$this->zone,$this->member,$this->actor))->run('save',[
-                'request'=>$id,'lines'=>[$purchase['line']],'once'=>($purchase['once']??false)===true,
+                'request'=>$id,'lines'=>[$purchase['line']],'related'=>$purchase['related']??[],'once'=>($purchase['once']??false)===true,
             ]);
             $op = $saved['op'];
             $p['version'] = $saved['version'];

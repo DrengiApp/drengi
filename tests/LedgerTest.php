@@ -50,6 +50,53 @@ final class LedgerTest extends TestCase
         }
     }
 
+    public function testTransactionLinksAreScopedToAWholeOperationAndFollowChanges(): void
+    {
+        $a=$this->write(['lines'=>[$this->line(),$this->line()]]);
+        $url=$this->read->operation($a['op'],false)['links']['web'];
+        self::assertMatchesRegularExpression('~^#t/[\w-]+/[\w-]{12}/'.$a['op'].'$~',substr($url,strpos($url,'#')));
+        self::assertNull(parse_url($url,PHP_URL_QUERY));
+        $foreign=str_replace('127.0.0.1','other.invalid',$url);
+        $b=$this->write(['lines'=>[$this->line()+['note'=>"До  еды $url после"],$this->line()+['note'=>"$foreign $url"]]]);
+        $tx=$this->read->operation($b['op'],false);
+        self::assertSame(['До  еды после',$foreign],array_column($tx['lines'],'note'));
+        self::assertSame([$a['op']],array_column($tx['related'],'transactionId'));
+        self::assertSame('-15000',$tx['related'][0]['minor']);
+        self::assertFalse($tx['related'][0]['incoming']);
+        self::assertTrue($this->read->operation($a['op'])['related'][0]['incoming']);
+        $this->reject(['related'=>[$url],'lines'=>[$this->line()]]+$a);
+        $this->reject(['related'=>[$url.'x'],'lines'=>[$this->line()]]);
+        $this->reject(['related'=>[$foreign],'lines'=>[$this->line()]]);
+        $this->write(['lines'=>[['when'=>'2025-04-01 00:30:00']+$this->line()]]+$a);
+        $utc=(new Reports($this->db,'UTC'))->operation($a['op'],false,true);
+        self::assertSame($url,$utc['links']['web']);
+        self::assertSame('2025-03-31',$utc['journal']['day']);
+        self::assertSame('2025-04-01 00:30:00',$this->read->operation($b['op'])['related'][0]['when']);
+        $b=$this->write(['lines'=>[$this->line()]]+$b);
+        self::assertCount(1,$this->read->operation($b['op'])['related']);
+        $b=$this->write(['lines'=>[$this->line()],'related'=>[]]+$b);
+        self::assertCount(1,$this->read->operation($b['op'])['related']);
+        $c=$this->write(['lines'=>[$this->line()]]);
+        $second=$this->read->operation($c['op'])['links']['web'];
+        $b=$this->write(['lines'=>[$this->line()],'related'=>[$second]]+$b);
+        $b=$this->write(['lines'=>[$this->line()],'removeRelated'=>[$url]]+$b);
+        self::assertSame([],$this->read->operation($a['op'])['related']);
+        self::assertSame([$c['op']],array_column($this->read->operation($b['op'])['related'],'transactionId'));
+        $b=$this->write(['lines'=>[$this->line()],'related'=>[$url]]+$b);
+        $this->write($b+['reason'=>'Duplicate'],'void');
+        self::assertSame([],$this->read->operation($a['op'])['related']);
+    }
+
+    public function testTransactionLinkSeeksTheCorrectJournalPage(): void
+    {
+        $a=$this->write(['lines'=>[$this->line(),$this->line()]]);
+        for ($i=0;$i<61;$i++) $this->write(['lines'=>[$this->line()]]);
+        $page=$this->read->operation($a['op'],false,true)['journal'];
+        self::assertSame(60,$page['offset']);
+        $journal=$this->read->journal(['from'=>$page['day'],'to'=>$page['day'],'offset'=>$page['offset']]);
+        self::assertSame($a['op'],$journal['ops'][1][0]['op']);
+    }
+
     public function testDraftChecksPostingRulesWithoutWritingOrBypassingAccountLimits(): void
     {
         $editor = new Editor($this->db,'Europe/Berlin');

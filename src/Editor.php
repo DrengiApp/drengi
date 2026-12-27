@@ -13,7 +13,7 @@ final class Editor
 
     public function __construct(private Connection $db, private string $zone, private string $member='me',
                                 private string $actor='Вы · Дреньги', private string $session='',
-                                private ?string $purchaseAuthor=null, private bool $createTags=false)
+                                private ?string $purchaseAuthor=null, private bool $createTags=false, private bool $linkAccess=true)
     {
         $this->read = new Reports($db, $zone);
     }
@@ -118,7 +118,10 @@ final class Editor
                 Problem::check($before && preg_match('/\S/u',$reason), 'Напиши причину удаления.');
                 $after = [];
             } else {
-                $after = $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId),$prepareLines);
+                $links=new OperationLinks($this->db,$this->zone);
+                $targets=$links->extract($data,$before,$op,$this->linkAccess);
+                $linksOnly=$before && $data['lines']===[] && ($targets[0] || $targets[1]);
+                $after = $linksOnly ? $before : $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId),$prepareLines);
                 $action = $before ? 'edit' : 'create';
             }
             (new PostingRules($this->db,$this->zone))->check($before, $after, ($data['once']??false) === true);
@@ -129,7 +132,8 @@ final class Editor
                 $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')
                     AND public.book_admin() AND fee_category IS NOT DISTINCT FROM CAST(? AS text)",[$after[2]['ref'],$data['previousFee']]);
             }
-            $result = $this->replace($op,$before,$after);
+            $result = $after===$before ? $before : $this->replace($op,$before,$after);
+            if ($after) $links->save($op,...$targets);
         }
         return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId);
     }
@@ -152,6 +156,7 @@ final class Editor
     public function preview(array $data): void
     {
         $before = $this->original($data);
+        (new OperationLinks($this->db,$this->zone))->extract($data,$before,$data['op']??'',$this->linkAccess);
         (new PostingRules($this->db,$this->zone))->check($before,$this->validate($data,$before,static fn($name)=>'@'.$name));
     }
 

@@ -242,6 +242,22 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await button('Мои бюджеты · Семья').waitFor()
   await api(guest,'inviteInfo',{token:invitation.token},410)
   assert.equal((await api(guest,'session')).user.recoveryLeft,8)
+  // Login walks through Telegram and a second factor before the budget can be resolved.
+  const current={book:book.book,member:viewer.member,access:viewer.access_id,generation:book.generation}
+  const {op}=await api(page,'save',{...current,request:randomUUID(),zone:'UTC',
+    lines:[{kind:'expense',account:'cash',asset:'eur',minor:'-100',when:'2026-04-10 17:20:01',note:'Проверка ссылки'}]})
+  const {links}=await api(page,'operation',{...current,op})
+  assert.ok(links.web.startsWith(origin+'/#t/family-home/'))
+  await api(guest,'logout',{identity})
+  await guest.goto('about:blank')
+  await guest.goto(links.web)
+  await press('Продолжить через Telegram')
+  await press('Использовать резервный код')
+  await input('recovery-code',recoveryCodes[2])
+  await press('Войти')
+  await guest.locator('dialog[open]').getByText('Проверка ссылки',{exact:true}).waitFor()
+  await press('Закрыть')
+  await guest.locator('.entry.highlight').getByText('Проверка ссылки',{exact:true}).waitFor()
   // An existing signed account from before Bot API identity capture.
   sql("DELETE FROM telegram_links WHERE user_id='"+identity+"'")
   await press('Настройки')

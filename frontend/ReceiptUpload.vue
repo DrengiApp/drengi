@@ -6,7 +6,7 @@ import Picker from './Picker.vue'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
 
-const p=defineProps<{operation?:{op:string;version:number};line?:{minor:string;asset:string;account:string};fromAccount?:string}>()
+const p=defineProps<{operation?:{op:string;version:number};line?:{minor:string;asset:string;account:string};related?:string[];fromAccount?:string}>()
 const emit=defineEmits<{close:[];added:[id:string]}>()
 const id=useId(),source=ref(''), account=ref(p.fromAccount||'')
 const busy=ref(false), error=ref(''), warning=ref<HTMLElement>(), exception=ref(false), offsets=ref<string[]>([])
@@ -53,7 +53,7 @@ async function submit(once=false,fold?:number){
   busy.value=true
   error.value='';exception.value=false;offsets.value=[]
   try{
-    const purchase=p.line?{line:{...p.line,fold},once}:undefined
+    const purchase=p.line?{line:{...p.line,fold},once,related:p.related}:undefined
     const params={request,source:source.value.trim(),account:account.value,...p.operation}
     const body=new FormData()
     for(const [key,value] of Object.entries(params))body.set(key,String(value))

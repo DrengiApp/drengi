@@ -15,7 +15,7 @@ const outside=ref(false)
     <div class="modal-inner">
       <header class="between">
         <button v-if="back" class="iconbtn" type="button" :aria-label="backLabel||'Назад к настройкам'" :disabled="busy" @click="back"><Icon name="prev"/></button>
-        <slot name="leading"/><h2>{{title}}</h2>
+        <slot name="leading"/><h2>{{title}}</h2><slot name="actions"/>
         <button class="iconbtn" type="button" aria-label="Закрыть" :disabled="busy" @click="emit('close')"><Icon name="close"/></button>
       </header>
       <slot/>

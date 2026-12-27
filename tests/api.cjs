@@ -116,6 +116,10 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   const day=await get(links.transactions+'?from=2024-02-02&to=2024-02-02&timezone=Europe%2FBerlin')
   assert.equal(day.items[0].lines[0].amount,'-0.02')
   assert.equal(day.items[0].version,String(edited.version))
+  const web=day.items[0].links.web
+  assert.ok(web.startsWith(base+'#t/'+budget.id+'/') && web.endsWith('/'+created.op))
+  assert.equal((await get(day.items[0].links.self)).links.web,web)
+  assert.equal((await get(cash.links.statement+'?from=2024-02-01&to=2024-02-02')).items.find(r=>r.transactionId===created.op).links.web,web)
   assert.ok(!('timeCounts' in day)&&!('wall' in day.items[0].lines[0]))
   const detail=(await get(day.items[0].links.self+'?timeDetails=true')).lines[0]
   assert.equal(detail.wall,'2024-02-01T23:40:00')
@@ -186,6 +190,7 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   assert.deepEqual(records.map(r=>r.lines[0].minor).sort(),['-1','10000'])
   for(const r of records){
     assert.equal(r.type,'opening')
+    assert.ok(!r.links.web)
     assert.equal(r.lines[0].occurredAt,null)
     assert.equal((await get(r.links.self)).lines[0].occurredAt,null)
   }
@@ -318,6 +323,8 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   await send(editor,create,payload,409,request)
   const tx=await read(editor,links.transactions+'/'+a.transactionId)
   assert.equal(tx.lines[0].authorId,bot.owner)
+  assert.equal(a.links.web,tx.links.web)
+  await send(bot,create,{lines:[{...line,note:tx.links.web}]},403)
   assert.equal(tx.lines[0].occurredAt,'2025-02-01T16:00:00Z')
   assert.equal((await read(editor,tx.links.self+'?timeDetails=true')).lines[0].recordedZone,'UTC')
   assert.equal(tx.lines[0].minor,'-1250')
@@ -381,6 +388,20 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   await send(editor,create,{lines:pair.slice(0,1)},422)
   const sent=await send(editor,create,payment,201)
   const move=await read(revise,sent.links.transaction)
+  assert.equal(move.links.web,sent.links.web)
+  const linked=await send(editor,create,{lines:[{...unclassified,note:'Компенсация '+move.links.web}]},201)
+  const related=await read(editor,linked.links.transaction)
+  assert.equal(related.lines[0].note,'Компенсация')
+  assert.equal(related.related[0].links.web,move.links.web)
+  assert.equal((await read(editor,sent.links.transaction)).related[0].incoming,true)
+  await send(editor,move.actions.update,{removeRelated:[related.links.web],expectedVersion:move.version},409)
+  const unlink={removeRelated:[move.links.web],expectedVersion:related.version}
+  const removedLink=await send(editor,related.actions.update,unlink)
+  await send(editor,related.actions.update,unlink,409)
+  const afterUnlink=await read(editor,linked.links.transaction)
+  assert.deepEqual(afterUnlink.related,[])
+  assert.deepEqual(afterUnlink.lines,related.lines)
+  await send(editor,related.actions.void,{expectedVersion:removedLink.version,reason:'Проверка связи'})
   const reverse=await read(undo,sent.links.transaction)
   assert.deepEqual(move.lines.map(l=>l.role),['from','to','fee'])
   assert.equal(move.lines[2].categoryId,'fee')

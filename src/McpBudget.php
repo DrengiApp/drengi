@@ -35,7 +35,7 @@ final class McpBudget
             'settlement'=>$this->settlement($args),
             'preview_time_change'=>$this->timePreview($args),
             'balances','summary'=>$this->totals($tool,$args),
-            'request_status'=>self::receipt($this->api->read('request',$args['requestId'],[])),
+            'request_status'=>self::webLinkOnly($this->api->read('request',$args['requestId'],[])),
             default=>$this->write($tool,$args),
         };
         return compact('budget')+$result;
@@ -56,9 +56,10 @@ final class McpBudget
         return self::icon($data)+['mimeType'=>'image/png','png'=>$this->db->fetchOne('SELECT png FROM icons WHERE id=?',[$id])];
     }
 
-    private static function receipt(array $data): array
+    private static function webLinkOnly(array $data): array
     {
-        unset($data['links']);
+        if (isset($data['links']['web'])) $data['links']=['web'=>$data['links']['web']];
+        else unset($data['links']);
         return $data;
     }
 
@@ -74,12 +75,12 @@ final class McpBudget
     {
         $request = $args['requestId'];
         unset($args['requestId']);
-        if ($tool==='apply_time_change') return self::receipt($this->api->mcpWrite('timeChange',null,$request,$args));
+        if ($tool==='apply_time_change') return self::webLinkOnly($this->api->mcpWrite('timeChange',null,$request,$args));
         if ($tool==='create_catalog_item') {
             $catalog = $args['catalog'];
             Problem::check(isset(ApiCatalog::ITEMS[$catalog]),'Выбери справочник.');
             unset($args['catalog']);
-            $saved = self::receipt($this->api->mcpWrite($catalog,null,$request,$args));
+            $saved = self::webLinkOnly($this->api->mcpWrite($catalog,null,$request,$args));
             if (!$saved['replayed']) $saved['item'] = $this->catalog($catalog)[$saved['resourceId']];
             return $saved;
         }
@@ -87,7 +88,7 @@ final class McpBudget
             $method = match ($tool) {'create_icon'=>'POST','edit_icon'=>'PATCH','delete_icon'=>'DELETE'};
             $id = $args['id']??null;
             unset($args['id']);
-            $saved = self::receipt($this->api->mcpWrite($id===null?'icons':'icon',$id,$request,$args,$method));
+            $saved = self::webLinkOnly($this->api->mcpWrite($id===null?'icons':'icon',$id,$request,$args,$method));
             if (!$saved['replayed'] && $method!=='DELETE') {
                 $saved['item'] = self::icon($this->api->read('icon',$saved['resourceId'],[]));
             }
@@ -96,7 +97,7 @@ final class McpBudget
         if (in_array($tool,['rename_account','edit_account_description','set_account_icon'],true)) {
             $id = $args['id'];
             unset($args['id']);
-            return self::receipt($this->api->mcpWrite('account',$id,$request,$args,'PATCH'));
+            return self::webLinkOnly($this->api->mcpWrite('account',$id,$request,$args,'PATCH'));
         }
         if ($tool==='edit_transaction' || $tool==='void_transaction') {
             $resource = $tool==='edit_transaction' ? 'transaction' : 'void';
@@ -104,14 +105,14 @@ final class McpBudget
             unset($args['id']);
             $saved = $this->api->mcpWrite($resource,$id,$request,$args,$resource==='transaction'?'PATCH':'POST');
         } else {
-            $fields = ['lines'=>self::createLines($tool,$args)]+array_intersect_key($args,array_flip(['reason','timezone']));
+            $fields = ['lines'=>self::createLines($tool,$args)]+array_intersect_key($args,array_flip(['reason','timezone','related']));
             $saved = $this->api->mcpWrite('transactions',null,$request,$fields);
         }
         // A replay can refer to an operation edited or cancelled later. Keep the historical receipt intact.
         if (!$saved['replayed'] && isset($saved['links']['transaction'])) {
             $saved['transaction'] = $this->transaction($this->api->read('transaction',$saved['transactionId'],[]));
         }
-        return self::receipt($saved);
+        return self::webLinkOnly($saved);
     }
 
     private static function createLines(string $tool, array $args): array
@@ -199,7 +200,7 @@ final class McpBudget
 
     private function describe(array $row): array
     {
-        unset($row['links']);
+        $row=self::webLinkOnly($row);
         $row['assetCode'] = $this->label('assets',$row['assetId']);
         foreach (['account'=>'accounts','category'=>'categories','source'=>'sources','author'=>'authors'] as $name=>$kind) {
             if (isset($row[$name.'Id'])) $row[$name] = $this->label($kind,$row[$name.'Id']);
@@ -217,7 +218,8 @@ final class McpBudget
 
     private function transaction(array $tx): array
     {
-        unset($tx['links'],$tx['actions']);
+        unset($tx['actions']);
+        $tx=self::webLinkOnly($tx);
         $tx['lines'] = array_map($this->describe(...),$tx['lines']);
         return $tx;
     }

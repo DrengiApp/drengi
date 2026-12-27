@@ -53,6 +53,8 @@ services:
     stop_grace_period: 1m
     environment:
       DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
+      DRENGI_ORIGIN: ${DRENGI_ORIGIN:-}
+      DRENGI_PORT: ${DRENGI_PORT:-43187}
     depends_on:
       db:
         condition: service_healthy

@@ -28,11 +28,13 @@ def check(path, number):
             section = 'manifest'
             require(archive.getinfo('manifest.json').file_size <= 524288)
             meta = json.loads(archive.read('manifest.json'))
-            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4', 'drengi-book/5') and isinstance(meta['settings'], dict))
+            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4', 'drengi-book/5', 'drengi-book/6') and isinstance(meta['settings'], dict))
             utc = meta['format'] != 'drengi-book/2'
-            tables = TABLES + RECEIPTS if meta['format'] in ('drengi-book/4', 'drengi-book/5') else TABLES
-            if meta['format'] == 'drengi-book/5':
+            tables = TABLES + RECEIPTS if meta['format'] in ('drengi-book/4', 'drengi-book/5', 'drengi-book/6') else TABLES
+            if meta['format'] in ('drengi-book/5', 'drengi-book/6'):
                 tables += ('debt_marks',)
+            if meta['format'] == 'drengi-book/6':
+                tables += ('operation_links',)
             require(('timezone' in meta['settings']) != utc)
             require(set(meta['files']) == set(tables))
             expected = {'manifest.json', *(table + '.jsonl' for table in tables)}
@@ -44,6 +46,7 @@ def check(path, number):
             authors, users, source, tag_names = {}, set(), set(), {}
             assignments, descriptions = {}, {}
             receipts, attachments, rules = {}, set(), set()
+            operations, relations = set(), set()
             has_member = False
             for section in tables:
                 raw, content = hashlib.sha256(), hashlib.sha256()
@@ -108,7 +111,14 @@ def check(path, number):
                                 require(isinstance(amount['code'], str) and len(amount['code']) <= 64)
                                 require(isinstance(amount['name'], str) and len(amount['name']) <= 160)
                                 require(re.fullmatch(r'-?[1-9][0-9]{0,39}', amount['minor']))
+                        elif section == 'operation_links':
+                            pair = (row['op'], row['target_op'])
+                            require(set(row) == {'op', 'target_op'} and pair not in relations)
+                            require(pair[0] != pair[1] and set(pair) <= operations)
+                            relations.add(pair)
                         elif section == 'entries':
+                            if row['kind'] != 'opening':
+                                operations.add(row['op'])
                             require(objects.get(row['account']) == 'account' and row['asset'] in assets)
                             require(row['author'] is None or row['author'] in authors)
                             require(all(tag in tag_names for tag in row['tags']))

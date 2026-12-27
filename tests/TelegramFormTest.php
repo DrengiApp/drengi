@@ -45,6 +45,31 @@ final class TelegramFormTest extends TestCase
         self::assertSame('cafe',$this->form->revise($manual,['fee'=>'2'])['feeRef']);
     }
 
+    public function testLinkedNoteSurvivesChatEditsUntilExplicitRemoval(): void
+    {
+        $form=$this->form;
+        $first=$form->save(['amount'=>'10']+$form->fresh('expense'));
+        $url=$form->open($first['op'])['web'];
+        $draft=TelegramInput::field($form,['amount'=>'1']+$form->fresh('income'),'note','Возврат '.$url);
+        self::assertSame('Возврат',$draft['note']);
+        $state=[];
+        TelegramScreen::render($state,...TelegramScreen::editor($form,$draft));
+        self::assertContains(['unlink',$url],$state['keys']);
+        $saved=$form->save($form->revise($draft,['note'=>'']));
+        $current=$form->open($saved['op']);
+        self::assertStringContainsString('Связанных операций: 1',TelegramScreen::posted($form,$current)['text']);
+        $form->save($form->revise($current,['note'=>'Исправление']));
+        $updated=$form->open($saved['op']);
+        self::assertArrayHasKey($url,$updated['linked']);
+        $many=['linked'=>array_fill_keys(range(1,8),'Другая операция')+$updated['linked']]+$updated;
+        TelegramScreen::render($state,...TelegramScreen::editor($form,$many));
+        self::assertContains(['linkPage',1],$state['keys']);
+        TelegramScreen::render($state,...TelegramScreen::editor($form,$many,linkPage:1));
+        self::assertContains(['unlink',$url],$state['keys']);
+        $form->save(TelegramForm::unlink($updated,$url));
+        self::assertSame([],$this->read->operation($first['op'])['related']);
+    }
+
     public function testEditableOperationsUseSameLedgerAndVersionChecks(): void
     {
         $form = $this->form;
@@ -176,6 +201,11 @@ final class TelegramFormTest extends TestCase
         $screen = TelegramScreen::render($state,...TelegramScreen::editor($form,$draft,"Проверь\n🎙 Распознано: «🍰»"));
         self::assertSame(['✅ Применить'=>'success','✖️ Отменить'=>'danger'],$styles($screen));
         $saved = $form->open($form->save($draft)['op']);
+        $web='https://drengi.example.com/'.strstr($saved['web'],'#t/');
+        $online=['web'=>$web]+$saved;
+        self::assertSame([$web],array_column($buttons(TelegramScreen::posted($form,$online)),'url'));
+        self::assertSame([],$buttons(TelegramScreen::posted($form,$online,true)));
+        self::assertSame([],array_column($buttons(TelegramScreen::posted($form,$saved)),'url'));
         foreach ([$screen,TelegramScreen::posted($form,$saved)] as $message) {
             self::assertStringContainsString("📂 Категория: Продукты / Молоко\n🏷️ Теги: Поездка\n🕒 Время:",$message['text']);
             self::assertStringContainsString("\n📝 Примечание: ".$note,$message['text']);

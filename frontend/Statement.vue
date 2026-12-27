@@ -102,7 +102,9 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       <div class="stmt-row" v-for="r of data.rows" :key="r.id" :id="prefix+'-'+r.id" @click="emit('open',r.op)">
         <time>{{iso(r.when)}} <small>{{r.when.slice(11,16)}}</small></time>
         <span class="row-info">
-          <button type="button" class="op-title" :aria-labelledby="prefix+'-'+r.id">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/></button>
+          <button type="button" class="op-title" :aria-labelledby="prefix+'-'+r.id">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/>
+            <small v-if="r.relatedCount" class="inline linked-count" :aria-label="'Связанных операций — '+r.relatedCount"><Icon name="link" :size="14"/>{{r.relatedCount}}</small>
+          </button>
           <LineNotes :rows="[r]"/>
         </span>
         <span class="statement-amount">

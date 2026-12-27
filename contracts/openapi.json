@@ -1737,6 +1737,7 @@
           "summary": {"type":"string","format":"uri"},
           "transactions": {"type":"string","format":"uri"},
           "transaction": {"type":"string","format":"uri"},
+          "web": {"type":"string","format":"uri","description":"Открывает операцию в журнале. Требует входа в бюджет."},
           "statement": {"type":"string","format":"uri"},
           "settlement": {"type":"string","format":"uri"},
           "peerStatement": {"type":"string","format":"uri"},
@@ -2212,6 +2213,22 @@
           }
         }
       },
+      "RelatedTransaction": {
+        "type": "object",
+        "required": ["budgetId","transactionId","incoming","links"],
+        "properties": {
+          "budgetId": {"type":"string"},
+          "transactionId": {"type":"string"},
+          "incoming": {"type":"boolean","description":"Обратная ссылка. Меняется в ссылающейся операции."},
+          "links": {"$ref":"#/components/schemas/Links"}
+        }
+      },
+      "OutgoingLinks": {
+        "type": "array",
+        "description": "Добавить до 32 адресов links.web операций текущего бюджета. Адреса в новых комментариях добавляются к списку. Пустой массив оставляет связи как есть. Требуется transactions:read.",
+        "maxItems": 32,
+        "items": {"type":"string","format":"uri"}
+      },
       "Transaction": {
         "type": "object",
         "required": ["id","type","version","lines","links"],
@@ -2220,6 +2237,7 @@
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
           "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/TransactionLine"}},
+          "related": {"type":"array","items":{"$ref":"#/components/schemas/RelatedTransaction"}},
           "links": {"$ref":"#/components/schemas/Links"},
           "actions": {
             "type": "object",
@@ -2544,7 +2562,7 @@
       },
       "TransactionClock": {
         "if": {"required":["timezone"]},
-        "then": {"properties":{"lines":{"contains":{"required":["occurredAt"]}}}}
+        "then": {"required":["lines"],"properties":{"lines":{"contains":{"required":["occurredAt"]}}}}
       },
       "NewLine": {
         "type": "object",
@@ -2627,6 +2645,7 @@
         "allOf": [{"$ref":"#/components/schemas/TransactionClock"}],
         "properties": {
           "timezone": {"$ref":"#/components/schemas/RecordingZone"},
+          "related": {"$ref":"#/components/schemas/OutgoingLinks"},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/NewLine"},"minItems":1,"maxItems":150},
           "reason": {"type":"string","maxLength":500}
         },
@@ -2639,10 +2658,13 @@
         "properties": {
           "timezone": {"$ref":"#/components/schemas/RecordingZone"},
           "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
+          "related": {"$ref":"#/components/schemas/OutgoingLinks"},
+          "removeRelated": {"type":"array","maxItems":32,"items":{"type":"string","format":"uri"},"description":"Снять только перечисленные исходящие связи по links.web."},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/LineChange"},"minItems":1,"maxItems":150},
           "reason": {"type":"string","maxLength":500}
         },
-        "required": ["expectedVersion","lines"],
+        "required": ["expectedVersion"],
+        "anyOf": [{"required":["lines"]},{"required":["related"],"properties":{"related":{"minItems":1}}},{"required":["removeRelated"],"properties":{"removeRelated":{"minItems":1}}}],
         "additionalProperties": false
       },
       "VoidTransaction": {

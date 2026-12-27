@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
-import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
+import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,defaultAccount,entryKind,Failure,formatDay,instant,iso,items,kindOf,kinds,label,list,mainAsset,
   manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,tagKey,tagPattern,tagsByName,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,offsetText,parseDateTime,seconds,utc} from './dateTime'
@@ -70,11 +70,12 @@ function draft(k:Kind,lines:Line[]=[]){
   if(!fee)commission.account=commission.asset=commission.ref=''
   return {parts: !paired && lines.length?lines.map(x=>part(k,x)):[base],dest,second,
     incoming:b,received:b?decimal(b.minor,units.value[b.asset].scale):'',convert:k==='exchange'||!!(b&&a?.asset!==b.asset),
+    related:editing&&lines.length?origin?.related?.filter(r=>!r.incoming)??[]:[],
     hasFee:!!fee,commission,previousFee:undefined as string|null|undefined}
 }
 const drafts=reactive<Record<Kind,ReturnType<typeof draft>>>(Object.fromEntries(
   (Object.keys(kinds) as Kind[]).map(k=>[k,draft(k,k===mode.value?origin?.lines:[])])) as Record<Kind,ReturnType<typeof draft>>)
-const started=(row:ReturnType<typeof draft>)=>row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
+const started=(row:ReturnType<typeof draft>)=>row.related.length>0||row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
 const hasDraft=computed(()=>Object.values(drafts).some(started))
 const upload=ref(false)
 const purchase=ref<ReturnType<typeof prepare>[number]>()
@@ -99,6 +100,29 @@ watch(archivedBy,(now,old)=>{
   }
 })
 const d=computed(()=>drafts[mode.value])
+const existingLinks=new Set(editing?origin?.related?.filter(r=>!r.incoming).map(r=>r.links.web):[])
+const related=computed(()=>d.value.related.map(r=>r.links.web).filter(url=>!existingLinks.has(url)))
+const removed=ref<string[]>([])
+function unlink(index:number){
+  const url=d.value.related.splice(index,1)[0].links.web
+  if(existingLinks.has(url))removed.value.push(url)
+}
+async function changeNote(part:Part,note:string){
+  part.note=note
+  if(!note.includes(location.origin+'/#t/'))return
+  const draft=d.value
+  try{
+    const result=await api('linkTarget',{note,op:editing?origin!.op:undefined})
+    if(part.note!==note || d.value!==draft || saving.value)return
+    for(const item of result.related){
+      removed.value=removed.value.filter(url=>url!==item.links.web)
+      if(!draft.related.some(r=>r.links.web===item.links.web))draft.related.push(item)
+    }
+    part.note=result.note
+  }catch(e){
+    if(part.note===note && d.value===draft)error.value=(e as Error).message
+  }
+}
 const first=computed(()=>d.value.parts[0])
 const paired=computed(()=>mode.value==='transfer'||mode.value==='exchange')
 const fee=computed(()=>{
@@ -447,7 +471,7 @@ async function submit(once=false){
     const {hasFee,previousFee}=d.value
     const remember=state.value!.viewer.admin && hasFee && previousFee!==undefined
     const payload={op:editing?origin!.op:undefined,version:editing?origin!.version:undefined,lines,once,
-      ...(remember?{previousFee}:{})}
+      related:related.value,removeRelated:removed.value,...(remember?{previousFee}:{})}
     saving.value=true;emit('busy',true)
     await api('save',request(payload))
     if(updatesCatalog(payload))await bootstrap()
@@ -530,7 +554,7 @@ async function submit(once=false){
             <button type="button" class="soft" @click="p.n='';focus()">Сбросить</button>
             <button type="button" class="soft" @click="calcNow">=</button>
           </div>
-          <TagInput v-model="p.note" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
+          <TagInput :model-value="p.note" @update:model-value="changeNote(p,$event)" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
           <template v-if="split">
             <LineTags icon v-model:note="p.note" v-model:manual="p.tags" :caption="'Теги позиции '+(i+1)"/>
             <div class="part-actions flex">
@@ -569,6 +593,14 @@ async function submit(once=false){
             </template>
           </div>
         </div>
+        <div v-if="d.related.length" class="flex wrap related-chips">
+          <button v-for="(r,i) in d.related" :key="r.links.web" type="button" class="chip"
+            :aria-label="'Убрать связь с операцией «'+(r.article||singular[r.kind])+'» · '+r.budgetName" @click="unlink(i)">
+            <Icon name="link" :size="14"/>
+            <span>{{r.budgetName}} · {{r.article||singular[r.kind]}} · {{formatDay(r.when)}} в {{r.when.slice(11,16)}}</span>
+            <Money v-if="r.minor!==null" :n="r.minor" :asset="r.asset" signed/><Icon name="close" :size="14"/>
+          </button>
+        </div>
         <div class="flex wrap extras">
           <LineTags v-if="!split" v-model:note="first.note" v-model:manual="first.tags" caption="Теги операции"/>
           <button v-if="mode==='expense' || split" type="button" class="link muted" :disabled="d.parts.length>=partLimit" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
@@ -600,7 +632,7 @@ async function submit(once=false){
             <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')"/></div>
           </div>
           <div class="fee-note">
-            <TagInput v-model="d.commission.note" label="Комментарий к комиссии" quick @confirm="submit()"/>
+            <TagInput :model-value="d.commission.note" @update:model-value="changeNote(d.commission,$event)" label="Комментарий к комиссии" quick @confirm="submit()"/>
             <LineTags icon v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
           </div>
         </div>
@@ -615,6 +647,6 @@ async function submit(once=false){
         <button class="primary create" type="submit" :disabled="!prepared?.lines"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
       </fieldset>
     </form>
-    <ReceiptUpload v-if="upload" :line="purchase" :from-account="first.account" @close="upload=false" @added="attached"/>
+    <ReceiptUpload v-if="upload" :line="purchase" :related="related" :from-account="first.account" @close="upload=false" @added="attached"/>
   </section>
 </template>

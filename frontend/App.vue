@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,provide,ref,watch} from 'vue'
 import {account,api,asof,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,items,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
-  local,oauthTicket,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
+  local,oauthTicket,bookUrl,operationLink,type JournalLocation,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
 import Setup from './Setup.vue'
@@ -29,7 +29,7 @@ import History from './History.vue'
 import OperationDialog from './OperationDialog.vue'
 import Month from './Month.vue'
 
-const path=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
+const path=()=>operationLink()?'journal':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1) as Page:'home'
 const installation=local?'Локально':location.host
 const page=ref<Page>(path())
 const settings=ref<false|'menu'|'account'|'otp'|'preferences'>(false)
@@ -38,6 +38,24 @@ const menu=ref(false), logout=ref(false), problem=ref(''), saving=ref(false)
 let visits=0
 const op=ref(''), reconcile=ref(''), reset=ref(0), revision=ref(0)
 const initial=ref<Partial<Filters>>({})
+const pendingLink=ref(''), located=ref<{op:string;offset:number}>()
+function followOperation(){
+  const link=operationLink()
+  if(!link||!state.value)return
+  pendingLink.value=link.stamp
+  op.value=link.op
+}
+function position(place:JournalLocation){
+  if(!pendingLink.value)return
+  initial.value={from:place.day,to:place.day}
+  located.value={op:op.value,offset:place.offset}
+  pendingLink.value=''
+}
+watch(op,value=>{
+  if(value)return
+  pendingLink.value=''
+  if(operationLink()&&state.value)history.replaceState(history.state,'',bookUrl(state.value.viewer.bookId)+'#journal')
+})
 const directory=ref(false), people=ref(false), entry=ref<InstanceType<typeof Entry>>()
 const importedPeople=ref(false)
 const review=ref(''), following=ref('')
@@ -55,6 +73,7 @@ const desktopPages=computed(()=>menuPages.value.filter(([k])=>k!=='balances'))
 followLinks()
 watch(state,(v,previous)=>{
   if(v){
+    if(!previous)followOperation()
     if(!previous && v.viewer.admin){
       try {
         importedPeople.value=sessionStorage.getItem('drengi:imported')===v.book.book
@@ -121,6 +140,7 @@ const go:Go=(to,preset)=>{
     // Only the page name enters browser history. No search terms or account names in URLs.
     revision.value=++visits
     history.pushState({visit:visits},'','#'+to)
+    located.value=undefined
     initial.value=preset||{}
     page.value=to
   }
@@ -131,8 +151,10 @@ const go:Go=(to,preset)=>{
 // Keep an open receipt review (and its unsaved choices) on screen.
 provide('tagReport',computed(()=>saving.value||review.value?undefined:go))
 window.addEventListener('popstate',e=>{
+  if(operationLink())return reload()
   revision.value=e.state?.visit||0
   op.value='';menu.value=false
+  located.value=undefined;pendingLink.value=''
   initial.value={};page.value=path()
 })
 function saved(d:string){
@@ -191,7 +213,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
           <Journal daily :go="go" :saving="saving" :reset="reset" @open="op=$event"/>
         </div>
         <KeepAlive :max="5" exclude="Settlements">
-          <Journal v-if="page==='journal'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
+          <Journal v-if="page==='journal'&&!pendingLink" :initial="initial" :located="located" :reveal="!op" :go="go" @open="op=$event" :key="page+revision+(located?.op||'')"/>
           <Statement v-else-if="page==='statement'" :initial="initial" :go="go" @open="op=$event" @receipt="openReceipt" :key="page+revision"/>
           <Settlements v-else-if="page==='settlements'" :initial="initial" :go="go" @open="op=$event" :key="page+revision"/>
           <Receipts ref="queue" v-else-if="page==='receipts'" :key="page+revision" @review="openReceipt"/>
@@ -215,7 +237,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
     </Modal>
     <ReceiptReview v-if="review" :key="review" :id="review" :next="!!following" @close="review=''" @receipt="openReceipt"
       @open="op=$event" @next="openReceipt(following,queue?.next(following))"/>
-    <OperationDialog v-if="op" :op="op" @close="op=''" @saved="saved" @receipt="openReceipt" @reconcile="reconcile=$event"/>
+    <OperationDialog v-if="op" :key="op" :op="op" :stamp="pendingLink" @located="position" @close="op=''" @saved="saved" @receipt="openReceipt" @reconcile="reconcile=$event"/>
     <Account v-if="reconcile&&items[reconcile]" :account="reconcile" focus-cut @close="reconcile=''" @receipt="openReceipt"
       @settlements="go('settlements',{account:$event})"/>
     <Modal v-if="directory" title="Мои бюджеты" @close="directory=false">

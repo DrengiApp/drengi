@@ -184,12 +184,26 @@ final readonly class Reports
         return $rows;
     }
 
-    public function operation(string $op, bool $includeHistory=true): array
+    public function operation(string $op, bool $includeHistory=true, bool $locate=false): array
     {
         $rows = $this->lines($op);
         Problem::check((bool)$rows, 'Запись удалена или отсутствует.', 404);
-        return ['op'=>$op,'version'=>$this->version($op),'lines'=>$rows]
-            + ($includeHistory ? $this->history(['op'=>$op]) : []);
+        $data=['op'=>$op,'version'=>$this->version($op),'lines'=>$rows];
+        if ($rows[0]['kind']!=='opening') {
+            $links=new OperationLinks($this->db,$this->zone);
+            $data['links']=['web'=>$links->web($op)];
+            $data['related']=$links->related([$op],true)[$op]??[];
+            if ($locate) {
+                $day=substr(max(array_column($rows,'when')),0,10);
+                [$where,$p]=$this->filter(['from'=>$day,'to'=>$day]);
+                // Use exactly the journal order, including ties and groups crossing midnight.
+                $position=$this->db->fetchOne("SELECT n FROM (
+                    SELECT op,row_number() OVER (ORDER BY max(moment) DESC,max(id) DESC)-1 AS n
+                    FROM entries WHERE $where GROUP BY op) ranked WHERE op=:op",$p+['op'=>$op]);
+                $data['journal']=['day'=>$day,'offset'=>intdiv((int)$position,self::PAGE)*self::PAGE];
+            }
+        }
+        return $data+($includeHistory ? $this->history(['op'=>$op]) : []);
     }
 
     private function filter(array $q, bool $openingsOnly=false): array
@@ -469,6 +483,8 @@ final readonly class Reports
         } else {
             $totals=$this->db->fetchAllAssociative("$sums FROM entries WHERE $where GROUP BY kind,asset",$p);
         }
+        $counts=(new OperationLinks($this->db,$this->zone))->counts(array_keys($ops));
+        foreach ($counts as $op=>$count) foreach ($ops[$op] as &$item) $item['relatedCount']=(int)$count;
         $data = ['ops'=>array_values($ops), 'total'=>$total,'totals'=>$totals];
         if (!empty($q['timeDetails'])) $data['timeCounts']=$this->timeCounts($q);
         if (($q['target']??'')!=='') $data['snapshot']=$this->priceSnapshot();
@@ -512,6 +528,8 @@ final readonly class Reports
             self::decode($row);
             $ops[$op]['lines'][] = $row;
         }
+        $related=(new OperationLinks($this->db,$this->zone))->related(array_keys($ops));
+        foreach ($ops as $key=>&$operation) $operation['related']=$related[$key]??[];
         return array_values($ops);
     }
 
@@ -520,7 +538,11 @@ final readonly class Reports
         [$lines,$totals,$where,$p]=$this->statementQuery($q,$size);
         $rows=iterator_to_array($lines,false);
         $total=(int)($rows[0]['total']??0);
-        foreach ($rows as &$r) unset($r['total']);
+        $counts=(new OperationLinks($this->db,$this->zone))->counts(array_unique(array_column($rows,'op')));
+        foreach ($rows as &$r) {
+            unset($r['total']);
+            if (isset($counts[$r['op']])) $r['relatedCount']=(int)$counts[$r['op']];
+        }
         $result=['total'=>$total,'totals'=>$totals];
         if (($q['target']??'')!=='') {
             $result['valuation']=$this->statementValue($q,$totals,$rows,$where,$p);

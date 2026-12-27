@@ -21,6 +21,7 @@ class BookData
         'receipt_rules'=>'id,shop,name,unit,ref,template',
         'receipt_files'=>'id,receipt,page,mime,bytes,checksum',
         'debt_marks'=>'account,created,through,amounts',
+        'operation_links'=>'op,target_op',
     ];
     private array $batch = [];
     private int $bytes = 0;
@@ -169,7 +170,7 @@ class BookData
                 Problem::check($row['prior']->kind===$row['result']->kind,'Не совпадают типы объединённых элементов.');
             }
         }
-        foreach (['id','op'] as $field) {
+        foreach (['id','op','target_op'] as $field) {
             if ($field==='op' && $table==='receipts' && $row[$field]===null) continue;
             if (array_key_exists($field,$row)) {
                 Problem::check(is_string($row[$field]) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$row[$field])
@@ -228,6 +229,10 @@ class BookData
         $this->flush();
         $db = $this->db;
         $names=TagNotes::names($db);
+        Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.operation_links l WHERE NOT EXISTS
+            (SELECT 1 FROM pg_temp.entries e WHERE e.op=l.op AND e.kind<>'opening') OR NOT EXISTS
+            (SELECT 1 FROM pg_temp.entries e WHERE e.op=l.target_op AND e.kind<>'opening')"),
+            'В архиве есть связь с отсутствующей операцией.');
         Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.debt_marks m WHERE NOT EXISTS
             (SELECT 1 FROM pg_temp.objects o WHERE o.id=m.account AND o.kind='account' AND o.debt)"),
             'Для подтверждения взаиморасчётов нужен долговой счёт.');

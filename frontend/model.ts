@@ -23,7 +23,7 @@ export type Asset = Choice & {instrument:string|null;code:string;scale:number;cr
 export type Quote = {n:string;d:string;source:string;asof:string;observed:string|null}
 export type Quotes = Record<string,Quote|undefined>
 export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;rule?:Rule|null;import?:RatePreview}
-export type Line = {op:string;id:string;when:string;wall:string;moment:string;zone:string;minor:string;
+export type Line = {op:string;id:string;relatedCount?:number;when:string;wall:string;moment:string;zone:string;minor:string;
   mentions?:{parts:string[];manual:string[]}|null;tagNames?:Record<string,string>;
   asset:string;kind:Kind|'opening';note:string;account:string;ref:string|null;author:string;tags:string[];matched?:boolean;running?:string;converted?:string|null;peer?:string}
 export type Change = {version:number;op:string;timeEdit?:boolean;action:'create'|'edit'|'void'|'merge'|'assign'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
@@ -37,7 +37,10 @@ export type TimePreview={previewToken:string;total:number;counts:Record<TimeStat
 export type BulkPlan = {matched:number;operations:number;lines:number;openings:number;links:Record<string,number>;rows:[Line,Line][];token:string}
 type Merged = {id:string;name:string;kind:ObjKind|'asset';into:string;parent?:string|null;code?:string;scale?:number}
 export type History = {changes:Change[];changeCount:number}
-export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null}
+export type RelatedOperation = {budgetId:string;transactionId:string;incoming:boolean;links:{web:string};budgetName:string;
+  kind:Kind;account:string|null;article:string|null;note:string|null;when:string;minor:string|null;asset:{code:string;name:string;scale:number}}
+export type JournalLocation = {day:string;offset:number}
+export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null;links?:{web:string};related?:RelatedOperation[];journal?:JournalLocation}
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
   exclude?:boolean;ai?:boolean;page?:number;pages?:number[];sourceLines?:number[];origin?:number;overlap?:boolean;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
@@ -224,7 +227,11 @@ watch(exportJob,(job,previous,cancel)=>{
 })
 export const ratesVersion = ref('')
 export const notice = ref('')
-const requested=new URLSearchParams(location.search).get('book')
+export function operationLink(hash=location.hash){
+  const match=/^#t\/([\w-]{1,128})\/([\w-]{12})\/([\w-]{1,160})$/.exec(hash)
+  return match&&{book:match[1],stamp:match[2],op:match[3]}
+}
+const requested=operationLink()?.book??new URLSearchParams(location.search).get('book')
 let book=requested||'personal'
 export const findBook=(address:string,list=books.value)=>list.find(b=>b.ids.includes(address.toLowerCase()))
 export const bookUrl=(id:string)=>'/?'+new URLSearchParams({book:findBook(id)?.ids[0]??id.toLowerCase()})
@@ -541,7 +548,7 @@ type Answers = {
   statement:Statement; journal:Journal; report:ReportData
   reconcile:{receipts:{id:string;seller:string|null;moment:string;total:number}[]}
   openings:{through:string|null;rows:Line[]}
-  operation:Operation; history:History; logout:{ok:boolean}
+  operation:Operation; linkTarget:{note:string;related:RelatedOperation[]}; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
   bulkPreview:BulkPlan; timePreview:TimePreview
 } & Record<'save'|'void'|'timeChange'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
@@ -672,7 +679,7 @@ export function requestKey() {
 export async function startTelegram(intent:'login'|'link'|'recover',back?:'preferences'){
   const {url}=await api('telegramStart',{intent,token:intent==='login'?inviteToken:undefined})
   try{
-    const section=Object.hasOwn(pages,location.hash.slice(1)) || (intent==='login' && location.hash==='#change-password')?location.hash:''
+    const section=operationLink() || Object.hasOwn(pages,location.hash.slice(1)) || (intent==='login' && location.hash==='#change-password')?location.hash:''
     sessionStorage.setItem('drengi:telegramReturn',(state.value?.viewer.bookId||requested||'')+(back?'#'+back:section))
   }catch{ /* Storage is optional. */ }
   location.assign(url)
@@ -743,7 +750,13 @@ export async function bootstrap() {
       useSession(await api('session'))
       if(!account.value || inviteToken!==null)return
     }
-    if(inviteToken!==null || !books.value.length || unavailable.value)return
+    if(inviteToken!==null || unavailable.value)return
+    const link=operationLink()
+    if(!state.value && link && !findBook(link.book)){
+      unavailable.value={error:'Операция недоступна. Проверь ссылку и доступ к бюджету.'}
+      return
+    }
+    if(!books.value.length)return
     if(!state.value)book=startBook()
     await savePreferences()
     const sent=snapshot
@@ -756,11 +769,11 @@ export async function bootstrap() {
     book=next.book.book
     if(!state.value)await legacySettings(next)
     if(id!==reloadId || !account.value || unavailable.value)return
-    if(!state.value){
+    if(!state.value && !link){
       try { localStorage.setItem('drengi:lastBook:'+account.value.id,next.book.book) } catch { /* Optional. */ }
     }
     const url=new URL(location.href)
-    if(url.searchParams.get('book')!==next.viewer.bookId){
+    if(!link && url.searchParams.get('book')!==next.viewer.bookId){
       url.searchParams.set('book',next.viewer.bookId)
       history.replaceState(history.state,'',url)
     }

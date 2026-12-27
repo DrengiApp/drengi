@@ -12,6 +12,7 @@ final readonly class BookArchive
     private const FORMAT = 'drengi-book/3';
     private const RECEIPTS = 'drengi-book/4';
     private const MARKS = 'drengi-book/5';
+    private const LINKS = 'drengi-book/6';
     private const TRANSACTIONS = 'drengi-transactions/1';
     private const TRANSACTION_SECTIONS = [
         'assets'=>'id,name,code,scale,crypto',
@@ -37,8 +38,9 @@ final readonly class BookArchive
     private static function sections(string $format=self::FORMAT): array
     {
         $tables = BookData::COLUMNS;
-        if ($format!==self::MARKS) unset($tables['debt_marks']);
-        if (!in_array($format,[self::RECEIPTS,self::MARKS],true)) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
+        if ($format!==self::LINKS) unset($tables['operation_links']);
+        if (!in_array($format,[self::MARKS,self::LINKS],true)) unset($tables['debt_marks']);
+        if (!in_array($format,[self::RECEIPTS,self::MARKS,self::LINKS],true)) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
         if ($format==='drengi-book/1') {
             unset($tables['book_sources']);
             $tables['history'] = str_replace('actor_id,','',$tables['history']);
@@ -65,7 +67,8 @@ final readonly class BookArchive
         try {
             $format = self::FORMAT;
             if (!$operations && !$converted) {
-                if ($this->db->fetchOne('SELECT 1 FROM public.debt_marks LIMIT 1')) $format=self::MARKS;
+                if ($this->db->fetchOne('SELECT 1 FROM public.operation_links WHERE book=target_book LIMIT 1')) $format=self::LINKS;
+                elseif ($this->db->fetchOne('SELECT 1 FROM public.debt_marks LIMIT 1')) $format=self::MARKS;
                 elseif ($this->db->fetchOne('SELECT EXISTS(SELECT FROM public.receipts) OR EXISTS(SELECT FROM public.receipt_rules)')) $format=self::RECEIPTS;
             }
             $meta = ['format'=>$format,'settings'=>$settings];
@@ -90,7 +93,8 @@ final readonly class BookArchive
                 }
                 $sort = match ($table) {
                     'manual_rates','rate_rules'=>'asset,day', 'history'=>'version', 'book_sources'=>'section,key',
-                    'entries'=>$converted?'wall,id':'id','debt_marks'=>'account,created,through,amounts', default=>'id',
+                    'entries'=>$converted?'wall,id':'id','debt_marks'=>'account,created,through,amounts',
+                    'operation_links'=>'op,target_op', default=>'id',
                 };
                 $fp = $files[] = tmpfile();
                 if (!$fp) throw new Problem('Не удалось создать временный файл.',500);
@@ -107,6 +111,7 @@ final readonly class BookArchive
                             ) SELECT id FROM used)
                         SQL,
                 };
+                if ($table==='operation_links') $where=' WHERE book=target_book';
                 if ($table==='receipt_files') $where=' WHERE NOT previous';
                 $sql = "SELECT row_to_json(r) FROM (SELECT $fields FROM $schema.$table$where ORDER BY $sort) r";
                 foreach ($this->db->iterateColumn($sql) as $row) {
@@ -171,7 +176,7 @@ final readonly class BookArchive
             && ($settings['fee_category']===null || is_string($settings['fee_category']))
             && is_int($settings['movements']) && $settings['movements']>=0 && is_int($settings['controls']) && $settings['controls']>=0,
             'Неполное описание бюджета Drengi.');
-        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS,self::MARKS],true)
+        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS,self::MARKS,self::LINKS],true)
             ? null : Clock::zone($settings['timezone']??'')->getName();
         unset($settings['timezone']);
         if (isset($settings['default_timezone'])) Clock::preference($settings['default_timezone']);
@@ -314,7 +319,7 @@ final readonly class BookArchive
             if ($partial && !$operations) {
                 throw new Problem('Этот файл содержит только операции. Выбери «Добавить операции».',422,['transactionsOnly'=>true]);
             }
-            if ($partial || in_array($meta['format']??null,[self::MARKS,self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
+            if ($partial || in_array($meta['format']??null,[self::LINKS,self::MARKS,self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
                 Problem::check(!$convert,'Этот файл уже в формате Drengi.');
                 Problem::check($tagMode==='link','В архиве Drengi связи тегов уже сохранены.');
                 $legacy = $meta['format']==='drengi-book/1';

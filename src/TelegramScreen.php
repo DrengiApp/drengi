@@ -221,12 +221,17 @@ final class TelegramScreen
     public static function posted(TelegramForm $form, array $d, bool $deleted=false): array
     {
         [$text,$entities] = self::summary($form,$d,$deleted ? '🗑️ Удалено' : '✅ Записано');
-        return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>$deleted ? [] : [
-            [['text'=>'✏️ Редактировать','callback_data'=>'edit']],
-        ]]];
+        $buttons=[];
+        if (!$deleted) {
+            $buttons[]=[['text'=>'✏️ Редактировать','callback_data'=>'edit']];
+            $count=count($d['linked']??[])+($d['incomingCount']??0);
+            if ($count) $text.="\n🔗 Связанных операций: ".$count;
+            if (str_starts_with($d['web']??'','https://')) $buttons[]=[['text'=>'Открыть в Дреньгах','url'=>$d['web']]];
+        }
+        return ['text'=>$text,'entities'=>$entities,'reply_markup'=>['inline_keyboard'=>$buttons]];
     }
 
-    public static function editor(TelegramForm $form, array $d, string $lead=''): array
+    public static function editor(TelegramForm $form, array $d, string $lead='', int $linkPage=0): array
     {
         $f = $form->describe($d);
         $kind = $d['kind'];
@@ -253,6 +258,11 @@ final class TelegramScreen
         }
         $rows[] = [['🕒 Дата: '.self::time($form,$d),'input','when']];
         $rows[] = [['📝 Примечание'.($d['note']!==''?' ✅':''),'input','note'],['🏷️ Теги: '.count($d['tags']),'choose','tags']];
+        $links=[];
+        foreach ($d['linked']??[] as $url=>$label) {
+            $links[] = [['✕ Снять связь · '.self::clean($label,40),'unlink',$url]];
+        }
+        array_push($rows,...self::page($links,$linkPage,['linkPage']));
         $code = null;
         try {
             $form->validate($d);

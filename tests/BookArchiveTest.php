@@ -52,7 +52,7 @@ final class BookArchiveTest extends TestCase
         foreach (BookData::COLUMNS as $table=>$cols) {
             $order = match ($table) {
                 'history'=>'version', 'manual_rates','rate_rules'=>'asset,day', 'book_sources'=>'section,key',
-                'debt_marks'=>'account,created,through,amounts',default=>'id',
+                'debt_marks'=>'account,created,through,amounts','operation_links'=>'op,target_op',default=>'id',
             };
             $where = $table==='receipt_files' ? ' WHERE NOT previous' : '';
             $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table$where ORDER BY $order");
@@ -84,6 +84,24 @@ final class BookArchiveTest extends TestCase
         self::assertFalse($db->fetchOne('SELECT 1 FROM debt_links'));
         self::assertNotSame($old,$db->fetchOne('SELECT request FROM debt_marks'));
         self::assertSame('4550',$db->fetchOne("SELECT amounts->0->>'minor' FROM debt_marks WHERE account='friend'"));
+    }
+
+    public function testLocalLinksSurviveRestoreButOldUrlsDoNot(): void
+    {
+        $editor=new Editor($this->db,'UTC');
+        $read=new Reports($this->db,'UTC');
+        $add=fn($note)=>$editor->run('save',['request'=>$this->db->fetchOne('SELECT gen_random_uuid()'),
+            'lines'=>[['when'=>'2024-12-20 11:00:00','account'=>'cash','ref'=>'food','kind'=>'expense',
+                'asset'=>'rub','minor'=>'-20','note'=>$note]]])['op'];
+        $first=$add('');
+        $url=$read->operation($first)['links']['web'];
+        $second=$add($url);
+        $files=$this->contents($this->archive->export());
+        self::assertSame(['op'=>$second,'target_op'=>$first],json_decode($files['operation_links.jsonl'],true));
+        $this->load($this->load()['confirm']);
+        $link=$read->operation($second)['related'][0];
+        self::assertSame($first,$link['transactionId']);
+        self::assertNotSame($url,$link['links']['web']);
     }
 
     public function testArchivePreservesMentionIdsAndManualTagsAfterRenaming(): void

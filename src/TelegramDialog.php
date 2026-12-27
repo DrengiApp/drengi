@@ -289,6 +289,10 @@ final class TelegramDialog
                 $this->chat->posted($message,$this->access,$result);
                 $fields = ['message_id'=>$message]+TelegramScreen::posted($form,$saved,true);
                 return [['method'=>'editMessageText','fields'=>$fields],...$this->afterPost('Операция удалена.')];
+            case 'linkPage':
+                return $this->show(TelegramScreen::editor($form,$d,linkPage:$arg));
+            case 'unlink':
+                return $this->editor(TelegramForm::unlink($d,$arg));
             case 'choose':
                 if (!isset($action[2])) unset($this->state['filter']);
                 $this->state['picker'] = $arg;

@@ -85,6 +85,11 @@ final class ApiV1
         return $this->origin.$path.($query ? '?'.http_build_query($query,'','&',PHP_QUERY_RFC3986) : '');
     }
 
+    private function web(string $op): string
+    {
+        return OperationLinks::url($this->identity['bookId'],$this->identity['generation'],$op);
+    }
+
     private function discovery(string $resource): array
     {
         $i = $this->identity;
@@ -362,6 +367,7 @@ final class ApiV1
             $action = match ($row['action']) {'add'=>'create','remove'=>'delete','merge'=>'merge',default=>'edit'};
             return $receipt + compact('action') + $target;
         }
+        if ($row['action']!=='void') $links['web']=$this->web($row['op']);
         if ($row['action']!=='void' && in_array('transaction',$this->allowed,true)) {
             $links['transaction'] = $this->url('transaction',$row['op']);
         }
@@ -454,7 +460,7 @@ final class ApiV1
             }
         }
         $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$key,
-            createTags:in_array('create',$actor['catalogWrites'],true));
+            createTags:in_array('create',$actor['catalogWrites'],true),linkAccess:$actor['scope']==='ledger');
         if ($time) {
             $saved=$editor->run('timeChange',$data,$actor['id']);
         } elseif ($catalog) {
@@ -465,9 +471,16 @@ final class ApiV1
             Problem::check(!(array)$body,'Проверь поля запроса.');
             $saved = $editor->run('void',$data,$actor['id']);
         } else {
-            Problem::check(!array_diff(array_keys((array)$body),['lines','timezone']),'Проверь поля запроса.');
-            $lines = $body->lines??null;
-            Problem::check(is_array($lines) && count($lines)>=1 && count($lines)<=150,'Передай от 1 до 150 позиций.');
+            Problem::check(!array_diff(array_keys((array)$body),['lines','timezone','related','removeRelated']),'Проверь поля запроса.');
+            if (property_exists($body,'related')) $data['related']=$body->related;
+            if (property_exists($body,'removeRelated')) {
+                Problem::check($resource==='transaction','Связь можно снять при редактировании.');
+                $data['removeRelated']=$body->removeRelated;
+            }
+            $linksOnly=$resource==='transaction' && (!empty($data['related']) || !empty($data['removeRelated'])) && !property_exists($body,'lines');
+            $lines = $linksOnly ? [] : ($body->lines??null);
+            $data['lines']=[];
+            Problem::check(is_array($lines) && ($linksOnly || count($lines)>=1) && count($lines)<=150,'Передай от 1 до 150 позиций.');
             foreach ($lines as $line) {
                 Problem::check($line instanceof \stdClass,'Позиция должна быть объектом.');
                 $item = (array)$line;
@@ -578,6 +591,9 @@ final class ApiV1
         $data = ['id'=>$op['op'],'type'=>$type,'version'=>(string)$op['version'],'lines'=>$lines,
             'links'=>['self'=>$this->url('transaction',$op['op'])]];
         if ($type!=='opening') {
+            $data['links']['web']=$this->web($op['op']);
+            $data['related']=array_map(static fn($r)=>array_intersect_key($r,array_flip(['budgetId','transactionId','incoming','links'])),
+                $op['related']??[]);
             if (in_array('update',$this->identity['writes'],true)) {
                 $data['actions']['update'] = ['method'=>'PATCH','href'=>$data['links']['self']];
             }
@@ -673,7 +689,7 @@ final class ApiV1
             $data['totals'] = array_map(static fn($t)=>['assetId'=>$t['asset'],'initialMinor'=>$t['initial'],
                 'incomingMinor'=>$t['incoming'],'outgoingMinor'=>$t['outgoing'],'closingMinor'=>$t['closing']],$report['totals']);
             $data['items'] = array_map(fn($r)=>$this->line($r)+['transactionId'=>$r['op'],'runningMinor'=>$r['running'],
-                'links'=>['transaction'=>$this->url('transaction',$r['op'])]],$report['rows']);
+                'links'=>['transaction'=>$this->url('transaction',$r['op']),'web'=>$this->web($r['op'])]],$report['rows']);
             if ($offset+$limit<$report['total']) $next = $offset+$limit;
         } else {
             Problem::check(!isset($q['category'],$q['source']),'Выбери категорию или источник.');
@@ -713,7 +729,7 @@ final class ApiV1
             $event = ['revision'=>$after,'changedAt'=>Clock::utc($row['changed']),'action'=>$row['action']];
             if (in_array($row['action'],['create','edit','void'],true)) {
                 $event['transactionId'] = $row['op'];
-                if ($row['action']!=='void') $event['links']['transaction'] = $this->url('transaction',$row['op']);
+                if ($row['action']!=='void') $event['links']=['transaction'=>$this->url('transaction',$row['op']),'web'=>$this->web($row['op'])];
             }
             $items[] = $event + $this->catalogTarget($row);
         }

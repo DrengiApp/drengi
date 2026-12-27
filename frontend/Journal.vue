@@ -15,10 +15,10 @@ import BulkActions from './BulkActions.vue'
 import TableExport from './TableExport.vue'
 import DebtStrip from './DebtStrip.vue'
 
-const p=defineProps<{daily?:boolean;initial?:Partial<Query>;go:Go;reset?:number;saving?:boolean}>()
+const p=defineProps<{daily?:boolean;initial?:Partial<Query>;located?:{op:string;offset:number};reveal?:boolean;go:Go;reset?:number;saving?:boolean}>()
 const emit=defineEmits<{open:[id:string]}>()
 const filter=ref<Query>({...period(),...p.initial})
-const offset=ref(0), top=ref<HTMLElement>()
+const offset=ref(p.located?.offset??0), top=ref<HTMLElement>()
 const filtered=computed(()=>hasFilters(filter.value))
 const follow=computed(()=>p.daily&&prefs.dailyFollowForm&&!filter.value.kind?entryKind.value:undefined)
 const kind=computed(()=>filter.value.kind||follow.value)
@@ -59,6 +59,21 @@ watch([day,filter,kind,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('journal',()=>clean.value.value?{
   ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),
   running:!p.daily&&prefs.journalBalances,timeDetails:precise.value,offset:offset.value}:null,90)
+const highlight=ref('')
+if(p.located){
+  const wanted=p.located.op
+  const stop=watch([data,()=>p.reveal],async ([rows,reveal])=>{
+    if(!rows || !reveal)return
+    stop()
+    if(!rows.ops.some(lines=>lines[0].op===wanted))return
+    highlight.value=wanted
+    await nextTick()
+    const row=top.value?.querySelector<HTMLElement>('.entry.highlight')
+    row?.scrollIntoView({block:'center'})
+    row?.querySelector<HTMLButtonElement>('.op-title')?.focus({preventScroll:true})
+    window.setTimeout(()=>highlight.value='',3200)
+  })
+}
 const timeFilters=computed(()=>timeFields.map(field=>{
   const selected=filter.value[field]?.split(',')||[]
   const label=field==='recordedOffset'?'Смещение от UTC':'Пояс записи'
@@ -148,7 +163,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
           </span>
           <button v-if="totals.length>4" class="link" @click="prefs.journalTotals=!prefs.journalTotals">{{prefs.journalTotals?'Свернуть':'Ещё '+(totals.length-4)}}</button>
         </div>
-        <JournalRows :rows="data.ops" :target="filter.target" :tag="filter.tag" :dated="!daily" @open="emit('open',$event)"/>
+        <JournalRows :rows="data.ops" :highlight="highlight" :target="filter.target" :tag="filter.tag" :dated="!daily" @open="emit('open',$event)"/>
         <div class="between" v-if="daily&&!data.total">
           <button v-if="data.earlier" class="link" @click="day=data.earlier">← {{formatDay(data.earlier)}}</button>
           <button v-if="data.later" class="link" @click="day=data.later">{{formatDay(data.later)}} →</button>

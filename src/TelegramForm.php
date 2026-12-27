@@ -132,7 +132,7 @@ final class TelegramForm
         $kind = $patch['kind']??$draft['kind']??'';
         if (!$draft || $draft['kind']!==$kind) {
             Problem::check(!isset($draft['op']),'У сохранённой операции нельзя менять вид.');
-            $keep = $draft ? array_intersect_key($draft,array_flip(['when','account','asset','amount','note','tags'])) : [];
+            $keep = $draft ? array_intersect_key($draft,array_flip(['when','account','asset','amount','note','tags','linked','addedLinks'])) : [];
             $draft = $keep+$this->fresh($kind,true);
             if (!$keep && isset($patch['account']) && !isset($patch['asset'])) {
                 $draft['asset'] = $this->currency($patch['account'],true);
@@ -142,6 +142,16 @@ final class TelegramForm
         if (isset($patch['asset'])) $draft['recent'] = false;
         if (array_key_exists('when',$patch) && $patch['when']!==$draft['when']) unset($draft['fold']);
         $d = $patch+$draft;
+        if (isset($patch['note']) && str_contains($patch['note'],'/#t/')) {
+            $preview=(new OperationLinks($this->db,$d['zone']))->preview($patch['note'],$d['op']??'');
+            $d['note']=$preview['note'];
+            foreach ($preview['related'] as $r) {
+                $url=$r['links']['web'];
+                if (isset($d['unlinked'][$url])) unset($d['unlinked'][$url]);
+                elseif (!isset($d['linked'][$url])) $d['addedLinks'][$url]=true;
+                $d['linked'][$url]=self::linkLabel($r);
+            }
+        }
         if ($kind==='transfer') {
             // An explicit second amount must reach PostingRules, even for the same currency.
             if (isset($patch['received'])) $d['toAsset'] ??= $d['asset'];
@@ -185,6 +195,20 @@ final class TelegramForm
         return $fields;
     }
 
+    private static function linkLabel(array $r): string
+    {
+        $time=(new \DateTimeImmutable($r['when']))->format('d.m.Y H:i');
+        return $time.' · '.($r['article'] ?: self::KINDS[$r['kind']]).' · '.($r['account']??'Несколько счетов');
+    }
+
+    public static function unlink(array $d,string $url): array
+    {
+        Problem::check(isset($d['linked'][$url]),'Связь уже снята.');
+        if (!isset($d['addedLinks'][$url])) $d['unlinked'][$url]=true;
+        unset($d['linked'][$url],$d['addedLinks'][$url]);
+        return $d;
+    }
+
     public function open(string $op): array
     {
         $operation = $this->read->operation($op,false);
@@ -200,8 +224,13 @@ final class TelegramForm
                 'В операции есть данные из архива. Открой её на сайте.');
         }
         $amount = fn($line)=>TelegramAmount::display($line['minor'],$this->assets[$line['asset']]['scale']);
-        $d = ['op'=>$op,'version'=>$operation['version'],'ids'=>array_column($lines,'id'),'amount'=>$amount($first)]
+        $d = ['op'=>$op,'version'=>$operation['version'],'web'=>$operation['links']['web'],
+            'ids'=>array_column($lines,'id'),'amount'=>$amount($first)]
             +array_intersect_key($first,array_flip(['account','asset','when','ref','note','tags']))+$this->fresh($first['kind']);
+        foreach ($operation['related'] as $r) {
+            if ($r['incoming']) $d['incomingCount']=($d['incomingCount']??0)+1;
+            else $d['linked'][$r['links']['web']]=self::linkLabel($r);
+        }
         if ($paired) {
             $in = $lines[1];
             $d['toAccount'] = $in['account'];
@@ -263,7 +292,8 @@ final class TelegramForm
         foreach ($lines as $item) {
             Problem::check($item['tags']===$this->activeTags($item['tags']),'Теги изменились. Проверь операцию на сайте.');
         }
-        return compact('lines')+array_intersect_key($d,['op'=>true,'version'=>true]);
+        return compact('lines')+array_intersect_key($d,['op'=>true,'version'=>true])+[
+            'related'=>array_keys($d['addedLinks']??[]),'removeRelated'=>array_keys($d['unlinked']??[])];
     }
 
     public function validate(array $d): void

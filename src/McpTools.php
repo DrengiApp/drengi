@@ -40,19 +40,24 @@ final class McpTools
         return ['type'=>'object','properties'=>$fields,'required'=>$required,'additionalProperties'=>$extra];
     }
 
+    private static function web(): array
+    {
+        return ['links'=>self::object(['web'=>['type'=>'string','format'=>'uri']],['web'])];
+    }
+
     private static function items(array $fields, array $optional=[]): array
     {
         return ['items'=>['type'=>'array','items'=>self::object($fields+$optional,array_keys($fields),true)]];
     }
 
     private static function tool(string $name, string $title, string $description, array $input, array $required,
-                                 array $output, bool $write=false): Tool
+                                 array $output, bool $write=false, array $optional=[]): Tool
     {
         $fields = ['budget'=>self::object(['id'=>self::TEXT,'name'=>self::TEXT],['id','name'])]+$output;
         return new Tool($name,$title,self::object($input,$required),$description,
             new ToolAnnotations(readOnlyHint:!$write,destructiveHint:$write && !str_starts_with($name,'create_'),
                 idempotentHint:true,openWorldHint:false),
-            outputSchema:self::object($fields,array_keys($fields),true));
+            outputSchema:self::object($fields+$optional,array_keys($fields),true));
     }
 
     public static function definitions(array $permissions): iterable
@@ -130,20 +135,23 @@ final class McpTools
             'wall'=>$text,'recordedZone'=>['type'=>['string','null']],'recordedOffset'=>['type'=>['string','null']],
             'calculatedOffset'=>['type'=>'boolean']]+self::MONEY,
             ['id','type','accountId','assetId','amount','occurredAt','localTime'],true);
+        $link=self::web();
+        $relations=$link+['related'=>['type'=>'array','items'=>self::object(['budgetId'=>$text,'transactionId'=>$id,
+            'incoming'=>['type'=>'boolean']]+$link,['budgetId','transactionId','incoming','links'])]];
         $transaction = ['id'=>$id,'type'=>self::KIND,'version'=>$text,'lines'=>['type'=>'array','items'=>$line]];
         yield self::tool('search_transactions','Поиск операций',
-            'Newest first. Returns complete transactions, including unmatched lines. Opening balances ignore dates. '
+            'Newest first. Complete transactions include links.web and related links. Opening balances have no date or web link. '
             .'Repeat the filters and limit with nextCursor. On snapshot_changed restart at the first page.',
             self::PERIOD+self::EXACT+self::DETAILS+self::FILTERS+['type'=>self::KIND,'category'=>$id,'source'=>$id,'text'=>$text]+$page,[],
-            self::ZONE+self::items($transaction)+$next);
+            self::ZONE+self::items($transaction,$relations)+$next);
         yield self::tool('get_transaction','Одна операция',
-            'Read one transaction by ID. Use its current version and line IDs before editing or voiding.',
-            ['id'=>$id]+self::DETAILS,['id'],$transaction+self::ZONE);
+            'Read one transaction by ID. Share links.web with members. Related links with incoming=true are backlinks. Use the current version and line IDs for edits.',
+            ['id'=>$id]+self::DETAILS,['id'],$transaction+self::ZONE,optional:$relations);
         yield self::tool('statement','Выписка по счёту',
             'Account movements, running balances and full-period totals per asset. Repeat filters and limit with nextCursor.',
             ['account'=>$id,'asset'=>$id]+self::PERIOD+$page,['account','from','to'],
             $range+['accountId'=>$id,'totals'=>['type'=>'array','items'=>['type'=>'object']]]
-                +self::items(['transactionId'=>$id,'running'=>$text]+self::MONEY)+$next);
+                +self::items(['transactionId'=>$id,'running'=>$text]+self::MONEY,$link)+$next);
         yield self::tool('settlement','Взаиморасчёты',
             'For a linked debt account compare every currency now, at the end of date, or at an exact UTC through. '
             .'Both columns use your budget’s sign. Positive means owed to you. Null equal means awaiting data. '
@@ -168,13 +176,17 @@ final class McpTools
         $reason = ['type'=>'string','maxLength'=>500];
         $request = ['requestId'=>$uuid,'reason'=>$reason];
         $receipt = ['requestId'=>$text,'action'=>$text,'version'=>$text];
-        $saved = $receipt+['transactionId'=>$text,'replayed'=>['type'=>'boolean']];
+        $operation = $receipt+['transactionId'=>$text,'replayed'=>['type'=>'boolean']];
+        $saved = $operation+self::web();
         $when = ['type'=>'string','pattern'=>ApiTransaction::TIME,
             'description'=>'YYYY-MM-DDTHH:mm:ss in timezone or the account/budget default. Z means UTC. A numeric offset alone preserves the supplied local time and offset with no named zone.'];
         $recording = ['timezone'=>$text+['description'=>'Optional IANA zone for supplied occurredAt values. '
             .'Any supplied offset must match this zone on the operation date. Include the offset for repeated hours. '.self::TIME_GUIDANCE]];
         $amount = ['type'=>'string','pattern'=>'^(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$',
             'description'=>'Positive decimal string, no rounding.'];
+        $links=in_array('transactions:read',$permissions,true) ? ['related'=>['type'=>'array','maxItems'=>32,
+            'description'=>'Add outgoing links.web in this budget. Links pasted in notes are added too. Omitting a link never removes it.',
+            'items'=>['type'=>'string','format'=>'uri']]] : [];
         $notes = ['note'=>['type'=>'string','maxLength'=>1500],
             'tagIds'=>['type'=>'array','items'=>$id,'uniqueItems'=>true,'maxItems'=>50]];
         $account = ['accountId'=>$id,'assetId'=>$id];
@@ -182,7 +194,7 @@ final class McpTools
         $can = static fn($scope)=>in_array($scope,$permissions,true);
 
         if ($can('transactions:create')) {
-            $create = $request+['occurredAt'=>$when]+$recording;
+            $create = $request+['occurredAt'=>$when]+$recording+$links;
             foreach (['expense'=>'categoryId','income'=>'sourceId'] as $type=>$ref) {
                 $item = self::object([$ref=>$id,'amount'=>$amount]+$notes,['amount']);
                 yield self::tool('create_'.$type,$type==='expense'?'Добавить расход':'Добавить доход',
@@ -211,8 +223,9 @@ final class McpTools
                 'amount'=>['type'=>'string','pattern'=>'^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$']]+$account+$notes);
             yield self::tool('edit_transaction','Исправить операцию',
                 'Read get_transaction first. Pass changed lines by line id, with signed amounts (negative for expense, debit or fee). '
-                .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true to append one with the same defaults as creation.',
-                $edit+$recording+['lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion','lines'],$saved,true);
+                .'Supply lines, related or removeRelated. Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true to append one with the same defaults as creation.',
+                $edit+$recording+$links+['removeRelated'=>['description'=>'Only these outgoing web URLs will be unlinked.']+$links['related'],
+                    'lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion'],$saved,true);
             $filter=self::object(self::FILTERS+self::EXACT+['from'=>self::DATE,'to'=>self::DATE,
                 'type'=>$datedType,'category'=>$id,'source'=>$id,'text'=>$text]);
             $rule=self::object(['id'=>$id,'expectedVersion'=>$edit['expectedVersion'],'filter'=>$filter,
@@ -240,7 +253,7 @@ final class McpTools
         if ($can('transactions:void')) {
             yield self::tool('void_transaction','Отменить операцию',
                 'After get_transaction and explicit approval, cancel the entire transaction including all lines and fees.',
-                $edit,['requestId','id','expectedVersion','reason'],$saved,true);
+                $edit,['requestId','id','expectedVersion','reason'],$operation,true);
         }
         $catalogReceipt = $receipt+['resource'=>$text,'resourceId'=>$id,'replayed'=>['type'=>'boolean']];
         $image = $text+['description'=>'Base64 data URL only (data:image/png;base64,..., JPEG or WebP). Up to 5 MiB and 16 megapixels. No external URLs.'];
@@ -288,7 +301,7 @@ final class McpTools
             yield self::tool('request_status','Проверить результат записи',
                 'Check a write by UUID using the same credential. A receipt is historical. A missing receipt may still be in flight. '
                 .'Retry with exactly the same arguments and UUID, never a new one.',
-                ['requestId'=>$uuid],['requestId'],$receipt);
+                ['requestId'=>$uuid],['requestId'],$receipt,optional:self::web());
         }
     }
 }

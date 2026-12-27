@@ -1,20 +1,42 @@
 <script setup lang="ts">
-import {computed,ref,shallowRef} from 'vue'
-import {api,changes,kindOf,prefs,requestKey,singular,toast,type Operation} from './model'
+import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
+import {api,changes,formatDay,kindOf,prefs,requestKey,singular,toast,type JournalLocation,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
 import History from './History.vue'
 import Icon from './Icon.vue'
 import LineList from './LineList.vue'
 import Modal from './Modal.vue'
+import Money from './Money.vue'
 import Notice from './Notice.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
 import TimeEdit from './TimeEdit.vue'
 
-const p=defineProps<{op:string}>()
-const emit=defineEmits<{close:[];saved:[d:string];receipt:[id:string];reconcile:[account:string]}>()
+const p=defineProps<{op:string;stamp?:string}>()
+const emit=defineEmits<{located:[place:JournalLocation];close:[];saved:[d:string];receipt:[id:string];reconcile:[account:string]}>()
 const attach=shallowRef<Operation>()
-const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false}))
+const stamp=p.stamp||undefined
+const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false,stamp,locate:!!stamp}))
+watch(data,value=>{if(value?.journal)emit('located',value.journal)})
+const copied=ref(false), manual=ref(false), linkField=ref<HTMLInputElement>()
+let feedback=0
+onBeforeUnmount(()=>clearTimeout(feedback))
+async function copyLink(){
+  const url=data.value?.links?.web
+  if(!url)return
+  try{
+    await navigator.clipboard.writeText(url)
+    manual.value=false
+    copied.value=true
+    clearTimeout(feedback)
+    feedback=window.setTimeout(()=>copied.value=false,2000)
+  }catch{
+    manual.value=true
+    await nextTick()
+    linkField.value?.focus()
+    linkField.value?.select()
+  }
+}
 const showHistory=ref(false)
 const working=shallowRef<Operation>()
 const action=ref<'edit'|'copy'|'void'>()
@@ -36,6 +58,12 @@ async function remove(){
 </script>
 <template>
   <Modal :title="title" :busy="busy" wide @close="emit('close')">
+    <template #actions>
+      <button v-if="!action && data?.links?.web" class="iconbtn" :class="{chosen:copied}" type="button"
+        :aria-label="copied?'Ссылка скопирована':'Скопировать ссылку на операцию'" :title="copied?'Ссылка скопирована':'Скопировать ссылку на операцию'" @click="copyLink">
+        <Icon :name="copied?'check':'link'" :size="18"/>
+      </button>
+    </template>
     <template v-if="action && working">
       <form v-if="action==='void'" class="stack" @submit.prevent="remove">
         <LineList :lines="working.lines" detail/>
@@ -49,7 +77,21 @@ async function remove(){
       <button class="link" :disabled="busy" @click="start(undefined)"><Icon name="prev" :size="14"/>Назад к записи</button>
     </template>
     <template v-else-if="data && kind">
+      <label v-if="manual" class="field">Скопируй ссылку вручную
+        <input ref="linkField" readonly :value="data.links?.web" @focus="linkField?.select()">
+      </label>
       <LineList :lines="data.lines" detail/>
+      <section v-if="data.related?.length" class="related">
+        <h3>Связанные операции</h3>
+        <a v-for="r in data.related" :key="r.links.web" :href="r.links.web" target="_blank" rel="noopener noreferrer">
+          <Icon name="link" :size="16"/>
+          <span>{{r.article||singular[r.kind]}} · {{r.account||'Несколько счетов'}}
+            <small v-if="r.note" class="related-note">{{r.note}}</small>
+            <small>{{r.budgetName}} · {{formatDay(r.when,true,true)}} в {{r.when.slice(11,16)}}{{r.incoming?' · ссылается сюда':''}}</small>
+          </span>
+          <Money v-if="r.minor!==null" :n="r.minor" :asset="r.asset" signed/>
+        </a>
+      </section>
       <div v-if="kind!=='opening'" class="flex wrap operation-actions">
         <button class="primary" @click="start('edit')"><Icon name="edit" :size="16"/>Изменить</button>
         <TimeEdit v-if="prefs.fineTime" :operation="data" @done="emit('close')"/>

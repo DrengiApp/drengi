@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,inviteToken,local,registration,startTelegram,telegramLogin,useSession,type InstallationInvite,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,findBook,inviteToken,local,operationLink,registration,startTelegram,telegramLogin,useSession,type InstallationInvite,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
 import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
@@ -40,7 +40,7 @@ async function signedIn(){
     return
   }
   const book=new URLSearchParams(location.search).get('book')
-  if(book&&!findBook(book))location.replace('/')
+  if(book&&!findBook(book)&&!operationLink())location.replace('/')
   else location.reload()
 }
 async function join(){
