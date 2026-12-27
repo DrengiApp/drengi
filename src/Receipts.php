@@ -21,6 +21,7 @@ final readonly class Receipts
 
     public function atCutoff(string $account, string $through): array
     {
+        Clock::cutoff($through);
         return $this->db->fetchAllAssociative("SELECT r.id, r.data->>'seller' AS seller, max(e.moment) AS moment,
             count(*) OVER () AS total FROM receipts r JOIN entries e ON e.op=r.op
             WHERE NOT r.completed AND e.account=? AND e.moment<=?

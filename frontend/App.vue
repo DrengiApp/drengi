@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,provide,ref,watch} from 'vue'
-import {account,api,asof,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
+import {account,api,asof,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,items,locked,navIcons,networkError,notice,now,pages,prefs,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
   local,oauthTicket,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go,type Filters} from './model'
 import version from '../VERSION?raw'
 import Access from './Access.vue'
@@ -14,6 +14,7 @@ import OtpOffer from './OtpOffer.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Entry from './Entry.vue'
+import Account from './Account.vue'
 import Journal from './Journal.vue'
 import Balances from './Balances.vue'
 import Statement from './Statement.vue'
@@ -35,7 +36,7 @@ const settings=ref<false|'menu'|'account'|'otp'|'preferences'>(false)
 const reload=()=>location.reload()
 const menu=ref(false), logout=ref(false), problem=ref(''), saving=ref(false)
 let visits=0
-const op=ref(''), reset=ref(0), revision=ref(0)
+const op=ref(''), reconcile=ref(''), reset=ref(0), revision=ref(0)
 const initial=ref<Partial<Filters>>({})
 const directory=ref(false), people=ref(false), entry=ref<InstanceType<typeof Entry>>()
 const importedPeople=ref(false)
@@ -64,7 +65,7 @@ watch(state,(v,previous)=>{
   }
   importedPeople.value=false
   settings.value=directory.value=menu.value=logout.value=false
-  people.value=false;op.value=review.value=''
+  people.value=false;op.value=review.value=reconcile.value=''
 })
 function refreshDay(){
   refreshDeviceZone()
@@ -186,7 +187,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
       <main ref="content" id="main" tabindex="-1">
         <p v-if="networkError" class="warn" role="alert">{{networkError}} <button class="link" @click="bootstrap();changes++">Повторить</button></p>
         <div v-show="page==='home'" class="workspace">
-          <Entry ref="entry" @saved="saved" @busy="saving=$event"/>
+          <Entry ref="entry" @saved="saved" @busy="saving=$event" @reconcile="reconcile=$event"/>
           <Journal daily :go="go" :saving="saving" :reset="reset" @open="op=$event"/>
         </div>
         <KeepAlive :max="5" exclude="Settlements">
@@ -214,7 +215,9 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(openSettings)
     </Modal>
     <ReceiptReview v-if="review" :key="review" :id="review" :next="!!following" @close="review=''" @receipt="openReceipt"
       @open="op=$event" @next="openReceipt(following,queue?.next(following))"/>
-    <OperationDialog v-if="op" :op="op" @close="op=''" @saved="saved" @receipt="openReceipt"/>
+    <OperationDialog v-if="op" :op="op" @close="op=''" @saved="saved" @receipt="openReceipt" @reconcile="reconcile=$event"/>
+    <Account v-if="reconcile&&items[reconcile]" :account="reconcile" focus-cut @close="reconcile=''" @receipt="openReceipt"
+      @settlements="go('settlements',{account:$event})"/>
     <Modal v-if="directory" title="Мои бюджеты" @close="directory=false">
       <Books :draft="entry?.hasDraft" @close="directory=false"/>
     </Modal>

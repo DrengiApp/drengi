@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {accounts,api,archivedBy,bootstrap,changes,clean,excludedFolder,iso,items,parentsFor,permits,placement,requestKey,state,timezones,toast,unitOptions,zone} from './model'
+import {accounts,api,archivedBy,bootstrap,changes,clean,excludedFolder,iso,items,parentsFor,permits,placement,requestKey,state,toast,unitOptions,zone} from './model'
 import {instants,localDate} from './dateTime'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import CatalogActions from './CatalogActions.vue'
 import IconGallery from './IconGallery.vue'
 import Picker from './Picker.vue'
-import Money from './Money.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import Openings from './Openings.vue'
 import {linked} from './debts'
-const p=defineProps<{account:string;date?:string}>()
+const p=defineProps<{account:string;date?:string;focusCut?:boolean}>()
 const emit=defineEmits<{close:[];saved:[id:string];receipt:[id:string];settlements:[id:string]}>()
 const a=items.value[p.account]
 const name=ref(a.name)
@@ -33,13 +32,13 @@ watch(eligible,options=>{
     preferred.value=options.length===1?options[0].id:''
 },{immediate:true})
 const currencies=computed(()=>unitOptions.value.filter(u=>!u.hidden||showHidden.value||allowed.value.includes(u.id)))
-const cutZone=ref(zone.value)
-const at=(ms=Date.now())=>localDate(new Date(ms),cutZone.value)
+const cutZone=zone.value
+const at=(ms=Date.now())=>localDate(new Date(ms),cutZone)
 const original=a.through?Date.parse(a.through):undefined
 const cutDay=ref(a.through?at(original).slice(0,10):'')
 const cutTime=ref(a.through?at(original).slice(11):'23:59:59')
 const selected=ref<number>()
-const choices=computed(()=>instants(cutDay.value+' '+(cutTime.value.length===5?cutTime.value+':00':cutTime.value),cutZone.value))
+const choices=computed(()=>instants(cutDay.value+' '+(cutTime.value.length===5?cutTime.value+':00':cutTime.value),cutZone))
 const moment=computed(()=>{
   const times=choices.value
   if(times.length===1)return times[0]
@@ -53,7 +52,7 @@ const issue=computed(()=>{
   if(moment.value===undefined)return 'Это время было дважды. Выбери смещение.'
   return moment.value>Date.now()&&moment.value!==original?'Нельзя закрыть будущие операции.':''
 })
-const offset=(ms:number)=>new Intl.DateTimeFormat('en',{timeZone:cutZone.value,timeZoneName:'longOffset'})
+const offset=(ms:number)=>new Intl.DateTimeFormat('en',{timeZone:cutZone,timeZoneName:'longOffset'})
   .formatToParts(ms).find(p=>p.type==='timeZoneName')?.value
 const suggested=computed(()=>p.date&&p.date<at().slice(0,10)?p.date:'')
 function setCut(ms:number){
@@ -62,25 +61,18 @@ function setCut(ms:number){
   cutTime.value=local.slice(11)
   selected.value=Math.floor(ms/1000)*1000
 }
-function setZone(id:string){
-  const unchanged=!!a.through&&through.value===a.through
-  cutZone.value=id
-  if(unchanged)setCut(original!)
-}
 const reopening=computed(()=>!!a.through&&through.value<a.through)
 const changed=computed(()=>name.value!==a.name || parent.value!==initialParent || picture.value!==(a.icon||'') || hidden.value!==!!a.hidden ||
   description.value!==(a.description||'') || through.value!==(a.through||'') ||
   preferred.value!==(a.preferred||'') || String(allowed.value)!==String(a.allowed))
-const read=useData('balances',()=>issue.value?null:through.value?{through:through.value,account:p.account}:
-  suggested.value?{day:suggested.value,zone:cutZone.value}:{through:new Date().toISOString().slice(0,19)+'Z'},100)
-const totals=computed(()=>read.data.value?.balances.filter(r=>r.account===p.account && BigInt(r.minor)))
+const read=useData('reconcile',()=>issue.value?null:{account:p.account,through:through.value||undefined},100)
 const receipts=computed(()=>read.data.value?.receipts||[])
 const receiptTime=(moment:string)=>new Date(moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
-  .toLocaleString('ru',{timeZone:cutZone.value,dateStyle:'short',timeStyle:'short'})
+  .toLocaleString('ru',{timeZone:cutZone,dateStyle:'short',timeStyle:'short'})
 const request=requestKey()
 const revision=ref<number>()
 watch(read.data,value=>{if(value && revision.value===undefined)revision.value=value.revision})
-const stale=computed(()=>!!read.data.value && revision.value!==read.data.value.revision)
+const stale=computed(()=>zone.value!==cutZone||!!read.data.value&&revision.value!==read.data.value.revision)
 function savedOpenings(version:number,previous:number){
   if(revision.value===previous)revision.value=version
   openings.value=false
@@ -133,7 +125,7 @@ async function submit(){
       <div class="field">
         <div class="between wrap">
           <label for="through">Закрыть операции по</label>
-          <button v-if="cutDay" type="button" class="link" @click="cutDay=''">Снять отсечку</button>
+          <button v-if="cutDay" :autofocus="focusCut" type="button" class="link" @click="cutDay=''">Снять отсечку</button>
           <button v-else-if="suggested" type="button" class="link" @click="cutDay=suggested;cutTime='23:59:59'">По {{iso(suggested)}}</button>
           <button v-else type="button" class="link" @click="setCut(Date.now())">Сейчас</button>
         </div>
@@ -142,16 +134,10 @@ async function submit(){
             @change="!a.through&&cutDay===at().slice(0,10)&&cutTime==='23:59:59'&&setCut(Date.now())">
           <input type="time" step="1" v-model="cutTime" aria-label="Время сверки" :required="!!cutDay">
         </div>
-        <Picker :model-value="cutZone" @pick="setZone" :options="timezones" label="Часовой пояс сверки" glyph="time"/>
         <div v-if="choices.length>1" class="segment">
           <button v-for="ms in choices" :key="ms" type="button" :aria-pressed="ms===moment" @click="selected=ms">{{offset(ms)}}</button>
         </div>
-        <Notice :error="issue"/>
-      </div>
-      <div v-if="!issue" class="reconcile">
-        <div class="flex wrap" v-if="totals?.length"><Money v-for="t in totals" :key="t.asset" :n="t.minor" :asset="t.asset"/></div>
-        <span v-else-if="read.data.value">Нулевой остаток</span>
-        <Notice :error="read.error.value"/>
+        <Notice :error="issue||read.error.value"/>
       </div>
       <div v-if="receipts.length" class="warn stack" role="status">
         <strong>В остатке есть неразобранные чеки ({{receipts[0].total}})</strong>

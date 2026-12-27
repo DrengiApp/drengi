@@ -352,6 +352,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .fee .picker.placeholder {color:var(--dim)}
 .remainder {color:var(--gold);font-size:.9rem;margin-bottom:12px}
 .composer .warn,.composer .totalsRow {margin-bottom:12px}
+.unlock {text-decoration:underline dotted;text-underline-offset:3px;font-weight:600}
 .create {width:100%;min-height:45px;gap:8px;font-size:1rem;position:relative}
 .create .icon:last-child {position:absolute;right:15px;opacity:.65}
 /* Модальные окна и справочники */

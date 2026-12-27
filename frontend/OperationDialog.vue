@@ -12,7 +12,7 @@ import ReceiptUpload from './ReceiptUpload.vue'
 import TimeEdit from './TimeEdit.vue'
 
 const p=defineProps<{op:string}>()
-const emit=defineEmits<{close:[];saved:[d:string];receipt:[id:string]}>()
+const emit=defineEmits<{close:[];saved:[d:string];receipt:[id:string];reconcile:[account:string]}>()
 const attach=shallowRef<Operation>()
 const {data,error,loading}=useData('operation',()=>({op:p.op,includeHistory:false}))
 const showHistory=ref(false)
@@ -45,7 +45,7 @@ async function remove(){
         <Notice :error="problem"/>
         <button class="danger" type="submit" :disabled="busy">Удалить</button>
       </form>
-      <Entry v-else :operation="working" :copy="action==='copy'" @busy="busy=$event" @saved="emit('saved',$event)"/>
+      <Entry v-else :operation="working" :copy="action==='copy'" @busy="busy=$event" @saved="emit('saved',$event)" @reconcile="emit('reconcile',$event)"/>
       <button class="link" :disabled="busy" @click="start(undefined)"><Icon name="prev" :size="14"/>Назад к записи</button>
     </template>
     <template v-else-if="data && kind">

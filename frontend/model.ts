@@ -51,8 +51,7 @@ export type ReceiptReview = {receipt:Receipt&{op_version:number|null;source:stri
   matches:{op:string;moment:string;account:string;note:string;lines:number;receipt:string|null;version:number}[]}
 export type MoneyRow = {asset:string;minor:string}
 export type Balance = MoneyRow & {account:string}
-export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string;
-  receipts?:{id:string;seller:string|null;moment:string;total:number}[]}
+export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string}
 export type Totals = {asset:string;incoming:string;outgoing:string}
 export type TimeCounts=Record<'recordedZone'|'recordedOffset',{value:string;count:number}[]>
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;snapshot?:string;timeCounts?:TimeCounts}
@@ -458,11 +457,15 @@ export const entryKind = ref<Kind>('expense')
 export const asof = ref(today.value)
 export const addDays = (d:string,n:number) => new Date(Date.parse(d+'T00:00:00Z') + n*86400000).toISOString().slice(0,10)
 export const iso = (s:string) => s.slice(0,10).split('-').reverse().join('.')
-export function formatDay(s:string, full=false) {
+export function cutSummary(through:string){
+  const local=localDate(new Date(through),zone.value)
+  return formatDay(local,true,true)+' в '+local.slice(11,16)
+}
+export function formatDay(s:string, full=false, alwaysYear=false) {
   if (!s) return ''
   const opts:Intl.DateTimeFormatOptions = {day:'numeric',month:full?'long':'short',timeZone:'UTC'}
-  if (s.slice(0,4)!==today.value.slice(0,4)) opts.year='numeric'
-  return new Date(s.slice(0,10)+'T12:00:00Z').toLocaleDateString('ru',opts).replace(/ г\.$|[.]$/,'')
+  if (alwaysYear||s.slice(0,4)!==today.value.slice(0,4)) opts.year='numeric'
+  return new Date(s.slice(0,10)+'T12:00:00Z').toLocaleDateString('ru',opts).replace(/\sг\.$|[.]$/,'')
 }
 export const monthStart=(d:string)=>d.slice(0,7)+'-01'
 export const period=()=>({from:monthStart(today.value),to:today.value})
@@ -536,13 +539,14 @@ type Answers = {
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
   statement:Statement; journal:Journal; report:ReportData
+  reconcile:{receipts:{id:string;seller:string|null;moment:string;total:number}[]}
   openings:{through:string|null;rows:Line[]}
   operation:Operation; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
   bulkPreview:BulkPlan; timePreview:TimePreview
 } & Record<'save'|'void'|'timeChange'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
-  constructor(message:string, public extras:{allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;passwordOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
+  constructor(message:string, public extras:{code?:string;allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;passwordOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){

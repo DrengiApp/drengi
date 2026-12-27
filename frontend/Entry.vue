@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
-import {accounts,allowed,api,archivedBy,bootstrap,changes,cutLabel,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
+import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,defaultAccount,entryKind,Failure,instant,iso,items,kindOf,kinds,label,list,mainAsset,
   manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,parseDateTime,seconds} from './dateTime'
@@ -14,7 +14,7 @@ import TagInput from './TagInput.vue'
 import LineTags from './LineTags.vue'
 
 const props=defineProps<{operation?:Operation;copy?:boolean}>()
-const emit=defineEmits<{saved:[d:string];busy:[value:boolean]}>()
+const emit=defineEmits<{saved:[d:string];busy:[value:boolean];reconcile:[account:string]}>()
 const origin=props.operation
 const editing=!!origin && !props.copy
 const openedZone=zone.value
@@ -153,7 +153,11 @@ const warning=computed(()=>{
   if(mode.value==='transfer')accounts.push([d.value.dest,d.value.convert?d.value.second:first.value.asset])
   if(mode.value==='exchange')accounts.push([first.value.account,d.value.second])
   if(d.value.hasFee)accounts.push([fee.value.account,fee.value.asset])
-  const blocked=accounts.find(([a],i)=>{
+  const original=editing&&origin!.lines.find(row=>{
+    const cut=items.value[row.account]?.through
+    return cut&&instant(row).valueOf()<=Date.parse(cut)
+  })
+  const blocked=original?original.account:accounts.find(([a],i)=>{
     const cut=items.value[a]?.through
     const p=d.value.parts[i]||first.value
     if(!cut||!clockOf(p))return false
@@ -162,11 +166,13 @@ const warning=computed(()=>{
     const times=old&&when===old.when&&fold===undefined?[instant(old).valueOf()]:instants(when,zone.value)
     const ms=times.length===1?times[0]:times[fold??-1]
     return ms<=Date.parse(cut)
-  })
-  if(blocked)
-    return '«'+label(blocked[0])+'» сверено по '+cutLabel(items.value[blocked[0]].through!)+' включительно. Выбери другой счёт или время.'
+  })?.[0]
+  if(blocked){
+    const text='«'+label(blocked)+'» сверено по '+cutSummary(items.value[blocked].through!)+'. '
+    return {account:blocked,text:text+(original?'Чтобы изменить операцию,':'Выбери другой счёт или время. Ну или')}
+  }
   const wrong=accounts.find(([a,u])=>units.value[u]&&!allowed(a,u))
-  return wrong?units.value[wrong[1]]?.code+' вне списка счёта «'+label(wrong[0])+'». Смени валюту или подтверди исключение при записи.':''
+  return wrong?{text:units.value[wrong[1]]?.code+' вне списка счёта «'+label(wrong[0])+'». Смени валюту или подтверди исключение при записи.'}:undefined
 })
 function focus(selector?:string){
   if(selector||!matchMedia('(pointer: coarse)').matches)
@@ -391,6 +397,10 @@ async function submit(once=false,fold?:number){
     changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
     emit('saved',date)
   } catch(e) {
+    if(e instanceof Failure&&e.extras.code==='account_reconciled'){
+      await bootstrap()
+      if(warning.value?.account)return
+    }
     error.value=(e as Error).message
     if(e instanceof Failure){exception.value=!!e.extras.allowOnce;offsets.value=e.extras.offsets||[]}
   } finally {saving.value=false;emit('busy',false)}
@@ -536,7 +546,9 @@ async function submit(once=false,fold?:number){
             <LineTags icon v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
           </div>
         </div>
-        <div v-if="error||warning" class="warn" role="alert">{{error||warning}}
+        <div v-if="error||warning" class="warn" role="alert">
+          <span v-if="!error&&warning?.account">{{warning.text}} <button type="button" class="unlock" aria-haspopup="dialog" @click="emit('reconcile',warning.account)">сними блокировку</button>.</span>
+          <template v-else>{{error||warning?.text}}</template>
           <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>
           <button v-for="(offset,i) in offsets" :key="offset" class="soft" type="button" @click="submit(false,i)">UTC{{offset}}</button>
         </div>

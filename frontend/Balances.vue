@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {archivedBy,asof,cutLabel,day,today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
+import {archivedBy,asof,day,today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {discrepancy,linked} from './debts'
@@ -157,7 +157,7 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
           @click="o.account?open(o.account.id):toggleFold(prefs.folded,o.key)">
           <span v-if="o.account" class="account-label">
             <img v-if="icon(o.account.icon)" :src="icon(o.account.icon)" alt=""><Icon v-else name="wallet" :size="16"/>
-            <span>{{o.label}} <small v-if="archivedBy.has(o.account.id)">архив</small><small v-if="o.account.through" class="mint">Сверено по {{cutLabel(o.account.through)}}</small></span>
+            <span>{{o.label}} <small v-if="archivedBy.has(o.account.id)">архив</small></span>
           </span>
           <span v-else class="folder-label">
             <Icon :name="o.folded?'next':'down'" :size="14"/>

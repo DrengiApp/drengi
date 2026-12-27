@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
-import {accounts,afterCut,cutLabel,defaultAccount,displayAsset,prefs,iso,items,path,period,singular,unitOptions,units,zone,type Filters,type Go,type Line} from './model'
+import {accounts,afterCut,cutSummary,defaultAccount,displayAsset,prefs,iso,items,path,period,singular,unitOptions,units,zone,type Filters,type Go,type Line} from './model'
 import {useData} from './useData'
 import {useFilters} from './useFilters'
 import TableExport from './TableExport.vue'
@@ -60,7 +60,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       <Picker :model-value="f.asset||''" @update:model-value="f.asset=$event" label="Валюта выписки" :options="unitOptions" empty="Все валюты"/>
     </div>
     <div v-if="account?.through" class="micro inline mint wrap">
-      <span class="inline"><Icon name="lock" :size="14"/>Сверено по {{cutLabel(account.through)}} включительно</span>
+      <span class="inline"><Icon name="lock" :size="14"/>Сверено по {{cutSummary(account.through)}} включительно</span>
       <button class="link" v-if="!f.after&&nextDay<=f.to" @click="afterCutoff">После сверки<Icon name="next" :size="13"/></button>
     </div>
     <DebtStrip v-if="account?.debt" :filters="f" :go="go" sync/>
