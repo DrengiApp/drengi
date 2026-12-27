@@ -22,8 +22,8 @@ module.exports=async function settlements(ctx,base){
   const a=await budget('Личные расходы','Вася'),b=await budget('Домашний бюджет','Петя')
   const {op:ours}=await a.call('add',{kind:'account',name:'Петя',debt:true})
   const move=async(book,account,asset,minor,when,note)=>book.call('save',{lines:[
-    {kind:'transfer',asset,minor:String(-minor),account:'cash',when,note},
-    {kind:'transfer',asset,minor:String(minor),account,when,note}]})
+    {kind:'transfer',asset,minor:String(-Math.abs(minor)),account:minor<0?account:'cash',when,note},
+    {kind:'transfer',asset,minor:String(Math.abs(minor)),account:minor<0?'cash':account,when,note}]})
   await move(a,ours,'eur',100000,'2025-12-12 13:05:23','Ремонт велосипеда')
   await move(a,ours,'usd',10000,'2025-12-14 10:15:00','Билеты')
   const button=name=>pg.getByRole('button',{name,exact:typeof name==='string'})

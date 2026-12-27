@@ -23,8 +23,8 @@ final class DebtComparison
         foreach ($mine as $unit) {
             $key = $unit['instrument'];
             $match = $key && count($left[$key])===1 && count($right[$key]??[])===1 ? $right[$key][0] : null;
-            $this->pair($unit,$theirs[$match]??null,false);
-            unset($theirs[$match]);
+            $this->pair($unit,$match===null?null:$theirs[$match],false);
+            if ($match!==null) unset($theirs[$match]);
         }
         foreach ($theirs as $unit) $this->pair(null,$unit,false);
     }
