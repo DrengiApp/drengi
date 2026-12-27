@@ -239,7 +239,19 @@ async function entryClock(phone,amount){
   await check('2020-03-29','02:15')
   const beforeGap=sent.length
   await phone.locator('.composer form').evaluate(form=>form.requestSubmit())
-  await time.fill('03:15')
+  // The warning must leave the native clock visible and editable without reopening the form.
+  assert.deepEqual(await time.evaluate(input=>{
+    input.scrollIntoView({block:'center'})
+    if(input.checkVisibility({visibilityProperty:true}) && input.offsetWidth && input.offsetHeight && document.activeElement===input)return []
+    const layout=[]
+    for(let el=input;el;el=el.parentElement){
+      const style=getComputedStyle(el)
+      layout.push([el.tagName,el.className,style.display,style.visibility,el.offsetWidth,el.offsetHeight,document.activeElement===el])
+    }
+    return layout
+  }),[])
+  await phone.keyboard.press('ArrowUp')
+  await check('2020-03-29','03:15')
   await warning.waitFor({state:'hidden'})
   assert.equal(sent.length,beforeGap)
   assert.ok(await save.isEnabled())
