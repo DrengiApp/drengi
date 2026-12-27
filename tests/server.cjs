@@ -558,7 +558,9 @@ async function main(){
       await click('Войти')
       await click('Использовать резервный код')
       await input('recovery-code',code)
-      await click('Войти')
+      // Sign-in verifies the code, then the reloaded page fetches the session and catalog.
+      const [signedIn]=await Promise.all([page.waitForResponse(origin+'/api/signIn'),click('Войти')])
+      assert.equal(signedIn.status(),200)
       await opened.waitFor()
       await click('Настройки')
       await click('Одноразовые коды')
