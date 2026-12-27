@@ -137,13 +137,22 @@ async function mobileEntry(browser,storageState,startUrl){
   console.log('OK startup, resume, touch entry, keyboard resize, picker autofocus and recovery after network failure')
 }
 
+async function checkClockLayout(page,minHeight){
+  const row=page.locator('.composer .form-date')
+  const height=await row.evaluate(el=>el.offsetHeight)
+  assert.ok(height>=minHeight,`Date row collapsed to ${height}px with a clock warning`)
+  for(const name of ['Дата операции','Время'])
+    assert.ok(await row.getByLabel(name,{exact:true}).isVisible(),name)
+}
+
 async function entryClock(phone,amount){
   const date=phone.getByLabel('Дата операции',{exact:true}), time=phone.getByLabel('Время',{exact:true})
   const tap=name=>phone.getByRole('button',{name,exact:true}).tap()
   const check=async (day,clock)=>assert.deepEqual([await date.inputValue(),await time.inputValue()],[day,clock])
+  const cleared=()=>phone.waitForFunction(()=>document.querySelector('.composer .amount-input')?.value==='')
   const sent=[]
   await phone.route(base+'api/save',route=>{
-    sent.push(route.request().postDataJSON().lines[0].when)
+    sent.push(route.request().postDataJSON().lines[0])
     return route.fulfill({json:{op:'test',version:1,replayed:false}})
   })
   await phone.clock.setSystemTime(new Date('2026-12-23T14:00:01Z'))
@@ -151,11 +160,11 @@ async function entryClock(phone,amount){
   for(const sum of ['10','15']){
     await amount.fill(sum)
     await phone.locator('.composer .create').tap()
-    await phone.waitForFunction(()=>document.querySelector('.amount-input').value==='')
+    await cleared()
     await phone.clock.fastForward(9*60000)
     await check('2026-12-22','12:00')
   }
-  assert.deepEqual(sent,['2026-12-22 12:00:00','2026-12-22 12:00:00'])
+  assert.deepEqual(sent.map(line=>line.when),['2026-12-22 12:00:00','2026-12-22 12:00:00'])
   await phone.clock.fastForward(61000)
   await check('2026-12-23','15:19')
   await time.fill('09:00')
@@ -239,34 +248,29 @@ async function entryClock(phone,amount){
   await check('2020-03-29','02:15')
   const beforeGap=sent.length
   await phone.locator('.composer form').evaluate(form=>form.requestSubmit())
-  // The warning must leave the native clock visible and editable without reopening the form.
-  assert.deepEqual(await time.evaluate(input=>{
-    input.scrollIntoView({block:'center'})
-    if(input.checkVisibility({visibilityProperty:true}) && input.offsetWidth && input.offsetHeight && document.activeElement===input)return []
-    const layout=[]
-    for(let el=input;el;el=el.parentElement){
-      const style=getComputedStyle(el)
-      layout.push([el.tagName,el.className,style.display,style.visibility,el.offsetWidth,el.offsetHeight,document.activeElement===el])
-    }
-    return layout
-  }),[])
-  assert.ok(await date.isVisible())
+  await checkClockLayout(phone,44)
+  assert.ok(await time.evaluate(input=>input===document.activeElement),'Clock lost focus')
   await phone.keyboard.press('ArrowUp')
   await check('2020-03-29','03:15')
   await warning.waitFor({state:'hidden'})
-  assert.equal(sent.length,beforeGap)
   assert.ok(await save.isEnabled())
   await date.fill('2020-10-25')
-  await time.fill('02:15')
-  await warning.filter({hasText:'Это время было дважды. Выбери смещение.'}).waitFor()
-  assert.ok(await save.isDisabled())
-  await tap('UTC+01:00')
-  assert.ok(await save.isEnabled())
-  const [saved]=await Promise.all([phone.waitForRequest(base+'api/save'),save.tap()])
-  const [line]=saved.postDataJSON().lines
-  assert.equal(line.when,'2020-10-25 02:15:00')
-  assert.equal(line.fold,1)
-  console.log('OK rejected spring gap, time correction, repeated hour and submitted offset')
+  for(const offset of ['UTC+02:00','UTC+01:00']){
+    await amount.fill('1,20')
+    await time.fill('02:15')
+    await warning.filter({hasText:'Это время было дважды. Выбери смещение.'}).waitFor()
+    assert.ok(await save.isDisabled())
+    await tap(offset)
+    assert.ok(await save.isEnabled())
+    await save.tap()
+    await cleared()
+    await time.fill('03:15')
+  }
+  // Only the two explicit choices may reach the server, never the rejected spring time.
+  assert.deepEqual(sent.slice(beforeGap).map(({when,fold})=>[when,fold]),[
+    ['2020-10-25 02:15:00',0],['2020-10-25 02:15:00',1]
+  ])
+  console.log('OK rejected spring gap, time correction and both submitted offsets of the repeated hour')
 }
 
 async function test(browser) {
@@ -1116,10 +1120,22 @@ async function test(browser) {
   assert.equal(afterZone.viewer.timezone,'Europe/Helsinki')
   assert.ok(!('timezone' in afterZone.book))
   assert.equal(afterZone.revision,beforeZone.revision)
-  await field('Дата операции').fill('2020-03-01')
-  await field('Время').fill('00:30')
   await pick('.amount-shell .picker','EUR')
   await field('Сумма').fill('1,20')
+  // Helsinki skips 03:15 in March and repeats it in October. Correct the date directly.
+  await field('Время').fill('03:15')
+  await field('Дата операции').fill('2020-03-29')
+  const clockAlert=ui('.composer [role=alert]')
+  await clockAlert.filter({hasText:'При переводе часов такого времени нет.'}).waitFor()
+  assert.ok(await entrySave.isDisabled())
+  await checkClockLayout(pg,34)
+  await field('Дата операции').fill('2020-10-25')
+  await clockAlert.filter({hasText:'Это время было дважды. Выбери смещение.'}).waitFor()
+  assert.ok(await entrySave.isDisabled())
+  await click('UTC+02:00')
+  assert.ok(await entrySave.isEnabled())
+  await field('Дата операции').fill('2020-03-01')
+  await field('Время').fill('00:30')
   await field('Комментарий').fill('На границе дня')
   const textDate=field('Дата и время операции')
   const pencil='Ввести дату и время текстом'
