@@ -43,7 +43,15 @@ suite() (
     start
     export DRENGI_TEST_ZIP="$DRENGI_HOME/fixture.zip"
     tests 33:33 -r 'require "tests/SnapshotFixture.php"; Drengi\SnapshotFixture::create("/tmp/test.zip"); readfile("/tmp/test.zip");' > "$DRENGI_TEST_ZIP"
-    DRENGI_TEST_PROJECT="$project" node "tests/$name.cjs"
+    DRENGI_TEST_PROJECT="$project" node "tests/$name.cjs" || {
+      local status=$?
+      echo "Failed tests/$name.cjs (exit $status)" >&2
+      # Keep only exception classes and source locations before the fixture is removed.
+      compose logs --no-color --no-log-prefix app 2>&1 |
+        LC_ALL=C grep -Eo 'Drengi( API| MCP( tool)?| OAuth)?: [a-zA-Z0-9_\\]+ in [a-zA-Z0-9_.-]+\.php:[0-9]+' |
+        sort -u >&2 || true
+      exit "$status"
+    }
   fi
 )
 if [[ $mode == php ]]; then suite php 0 43188; exit; fi
