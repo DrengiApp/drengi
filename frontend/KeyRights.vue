@@ -48,7 +48,7 @@ function resetRights(){
       </label>
       <small v-if="mcp" aria-live="polite">
         <template v-if="catalogWrites.includes('create')">Можно добавлять счета, папки, категории, источники доходов, валюты, теги и иконки. </template>
-        <template v-if="catalogWrites.includes('update')">Можно менять описания и иконки счетов и папок, а также публичные ссылки на иконки. Замена картинки в галерее видна везде, где она используется. </template>
+        <template v-if="catalogWrites.includes('update')">Можно менять названия, описания и иконки счетов и папок, а также публичные ссылки на иконки. Замена картинки в галерее видна везде, где она используется. </template>
         <template v-if="catalogWrites.includes('delete')">Через MCP можно удалить только свободные иконки. </template>
         Любой, у кого есть ссылка на иконку, может открыть её без входа.
       </small>

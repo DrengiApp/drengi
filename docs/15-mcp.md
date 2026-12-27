@@ -90,6 +90,7 @@ bearer_token_env_var = "DRENGI_STUDIO_TOKEN"
 |---|---|---|
 | `create_catalog_item` | `catalog:create` | Создаёт счёт или папку, категорию расхода, источник дохода, валюту или тег. Возвращает `resourceId` |
 | `create_icon` | `catalog:create` | Загружает одну иконку в галерею бюджета. Возвращает её ID в `resourceId` |
+| `rename_account` | `catalog:update` | Меняет название одного счёта или папки |
 | `edit_account_description` | `catalog:update` | Заменяет или очищает описание одного счёта или папки |
 | `set_account_icon` | `catalog:update` | Назначает или снимает иконку у одного счёта или папки |
 | `edit_icon` | `catalog:update` | Заменяет картинку в галерее или меняет её публичную ссылку |
@@ -112,7 +113,13 @@ bearer_token_env_var = "DRENGI_STUDIO_TOKEN"
 
 Для тега укажи `"catalog":"tags"`, для источника — `"sources"`, для счёта — `"accounts"`, для папки счетов добавь `"kind":"folder"`. Для валюты (`assets`) выбери `instrument` из `instruments` или передай название, код и точность. [Правила полей справочников](14-api.md#поля-элементов) совпадают с API v1. Право добавления действует на все пять справочников и галерею иконок.
 
-При создании счёта или папки в `create_catalog_item` можно передать `description` до 10 000 символов и `iconId` из галереи. Для изменения существующего описания или иконки нужно право редактирования справочников по API-ключу или через OAuth.
+При создании счёта или папки в `create_catalog_item` можно передать `description` до 10 000 символов и `iconId` из галереи. Для изменения названия, описания или иконки нужно право редактирования справочников по API-ключу или через OAuth.
+
+Для переименования получи `id` и `version` в `find_catalog` с `"catalog":"accounts"`. Даже полный путь счёта может совпасть с другим. Уточни выбор, если он неоднозначен. Вызови `rename_account` с новым `requestId`, текущей версией в `expectedVersion` и непустым названием до 64 символов. У счетов при совпадении названий сохраняются отдельные ID и истории.
+
+```json
+{"requestId":"65adbfd7-6bc0-4961-99ea-6fd125d3c868","id":"cash","expectedVersion":"44","name":"Кошелёк"}
+```
 
 Вызови `find_catalog` с `"catalog":"accounts"`. Сверь путь и текущее описание. Передай `id` и `version` выбранной строки в `edit_account_description` как `id` и `expectedVersion`.
 

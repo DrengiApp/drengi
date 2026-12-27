@@ -156,7 +156,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const tool='edit_account_description'
   assert.equal((await rpc('tools/call',{name:tool})).error.code,-32602)
   const updater=await connect({scope:'catalog',catalogWrites:['update']})
-  assert.deepEqual(await updater.list(),['get_budget','find_catalog','list_icons','get_icon',tool,'set_account_icon','edit_icon','request_status'])
+  assert.deepEqual(await updater.list(),['get_budget','find_catalog','list_icons','get_icon','rename_account',tool,'set_account_icon','edit_icon','request_status'])
   const account=async()=> (await updater.call('find_catalog',{catalog:'accounts',query:'Проекты / Мастерская'})).items[0]
   assert.equal((await account()).iconId,null)
   const {op:icon}=await browser('icon',{pixels:Buffer.alloc(64*64*4,190).toString('base64'),request:randomUUID()})
@@ -210,6 +210,20 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   assert.equal((await account()).path,'Проекты / Мастерская')
   const remover=await connect({scope:'catalog',catalogWrites:['delete']})
   await iconWrites({writer,updater,remover,add,account,picture,browser})
+  const debt=await add('accounts','Заём',{debt:true,description})
+  const twin=await add('accounts','Долг',{debt:true})
+  const debts=async query=>(await updater.call('find_catalog',{catalog:'accounts',query})).items
+  const rename={requestId:randomUUID(),id:debt,expectedVersion:(await debts('Заём'))[0].version,name:'Долг'}
+  assert.equal((await rpc('tools/call',{name:'rename_account',arguments:rename})).error.code,-32602)
+  assert.equal((await updater.rpc('tools/call',{name:'rename_account',arguments:{...rename,hidden:true}})).error.code,-32602)
+  assert.equal((await updater.call('rename_account',rename)).resourceId,debt)
+  assert.equal((await updater.call('rename_account',rename)).replayed,true)
+  assert.equal((await updater.call('request_status',{requestId:rename.requestId})).resourceId,debt)
+  await updater.call('rename_account',{...rename,requestId:randomUUID(),name:'Старое имя'},'version_conflict')
+  const pair=(await debts('Долг')).filter(item=>item.id===debt||item.id===twin)
+  assert.equal(pair.length,2)
+  assert.ok(pair.every(item=>item.name==='Долг'&&item.debt))
+  assert.equal(pair.find(item=>item.id===debt).description,description)
   await remover.revoke()
   await updater.revoke()
   const found=await call('find_catalog',{catalog:'categories',query:'Дом / Ремонт'})

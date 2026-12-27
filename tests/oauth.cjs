@@ -155,7 +155,7 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   const tools=await mcp.list()
   assert.ok(tools.includes('create_catalog_item')&&!tools.includes('create_expense'))
   const schema=(await mcp.rpc('tools/list')).result.tools
-  for(const name of ['create_icon','edit_icon','set_account_icon','delete_icon']){
+  for(const name of ['rename_account','create_icon','edit_icon','set_account_icon','delete_icon']){
     const tool=schema.find(t=>t.name===name)
     assert.equal(tool.annotations.readOnlyHint,false)
     assert.equal(tool.annotations.destructiveHint,name!=='create_icon')

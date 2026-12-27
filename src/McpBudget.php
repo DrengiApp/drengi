@@ -93,7 +93,7 @@ final class McpBudget
             }
             return $saved;
         }
-        if ($tool==='edit_account_description' || $tool==='set_account_icon') {
+        if (in_array($tool,['rename_account','edit_account_description','set_account_icon'],true)) {
             $id = $args['id'];
             unset($args['id']);
             return self::receipt($this->api->mcpWrite('account',$id,$request,$args,'PATCH'));
