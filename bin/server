@@ -102,7 +102,7 @@ case "$action" in
   update)
     echo '2/3 · Завершение фоновых заданий, остановка записи и резервная копия'
     # Keep HTTP available while workers finish. The final dump requires all writers to be stopped.
-    compose --profile prices stop rates telegram receipts
+    compose --profile prices stop rates telegram receipts debts
     compose stop app
     backup
     echo '3/3 · Миграции и запуск'

@@ -70,6 +70,12 @@ services:
     volumes:
       - socket:/var/run/postgresql:ro
       - exports:/var/lib/drengi-exports
+  debts:
+    <<: *worker
+    command: ["php", "-d", "extension=pcntl", "-d", "memory_limit=512M", "bin/console", "debts"]
+    environment:
+      DRENGI_DATABASE: ${DRENGI_DATABASE:-drengi}
+      DRENGI_ORIGIN: ${DRENGI_ORIGIN:-}
   rates:
     image: ${DRENGI_IMAGE:-drengi-local:dev}
     profiles: [prices]

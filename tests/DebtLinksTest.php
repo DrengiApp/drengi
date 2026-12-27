@@ -1,0 +1,163 @@
+<?php
+declare(strict_types=1);
+
+use Doctrine\DBAL\Connection;
+use Drengi\{Database,DebtComparison,DebtLedger,DebtLinks,DebtProtocol,DebtWorker,Problem,SecretBox};
+use PHPUnit\Framework\TestCase;
+
+final class DebtLinksTest extends TestCase
+{
+    private Connection $db;
+    private const A='https://drengi.example.com';
+    private const B='https://second.drengi.example.com';
+    private const WHEN='2025-10-26T01:30:00Z';
+    private const REQUEST='11111111-2222-4444-aaaa-555555555555';
+
+    private function book(string $book,callable $action): mixed
+    {
+        return Database::inBook($this->db,$book,$action,true);
+    }
+
+    protected function setUp(): void
+    {
+        $this->db=Database::open();
+        self::assertSame('drengi_test',$this->db->fetchOne('SELECT current_database()'));
+        foreach (['personal','other'] as $book) {
+            $this->book($book,static function(Connection $db) use ($book) {
+                $db->executeStatement("INSERT INTO objects(book,id,name,kind,debt,position) VALUES
+                    (?,'loan-folder','Папка','folder',true,30),(?,'loan','Личное имя','account',true,31)",[$book,$book]);
+                $db->executeStatement("UPDATE objects SET parent='loan-folder' WHERE id='loan'");
+                $db->executeStatement("INSERT INTO assets(book,id,code,name,scale,crypto,hidden,position,instrument)
+                    SELECT ?,'loan-unit','EUR','евро',2,false,false,50,id FROM instruments WHERE legacy='EUR'",[$book]);
+                $db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,asset,minor,note,tags)
+                    VALUES (?,'private-op','2025-10-26 02:30:00',?,'Europe/Berlin','transfer','loan','loan-unit',?,'Приватная заметка','{}')",
+                    [$book,self::WHEN,$book==='personal'?10000:-10000]);
+            });
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        if (!isset($this->db) || $this->db->fetchOne('SELECT current_database()')!=='drengi_test') return;
+        foreach (['personal','other'] as $book) {
+            $this->book($book,static function(Connection $db) {
+                $db->executeStatement("DELETE FROM entries WHERE account='loan'");
+                $db->executeStatement("DELETE FROM objects WHERE id IN ('loan','loan-folder')");
+                $db->executeStatement("DELETE FROM assets WHERE id='loan-unit'");
+            });
+        }
+    }
+
+    private function command(string $book,string $action,array $p=[]): array
+    {
+        return $this->book($book,static fn(Connection $db)=>(new DebtLinks($db,self::A))->change(
+            $p+['action'=>$action,'account'=>'loan','notes'=>false]));
+    }
+
+    private function compare(string $book): array
+    {
+        return $this->book($book,static function(Connection $db) {
+            $links=new DebtLinks($db,self::A);
+            $link=$links->row('loan');
+            $other=$links->peer($link);
+            $r=DebtComparison::compare((new DebtLedger($db,$link))->read(),$other,DebtLinks::pairs($link),self::WHEN,true);
+            return $r+['link'=>$link['id'],'quote'=>DebtLedger::quote($r,$link['id']),'other'=>$other];
+        });
+    }
+
+    private function rejected(callable $action): void
+    {
+        try {
+            $action();
+            self::fail('Expected rejection');
+        } catch (Problem $p) {
+            self::assertGreaterThanOrEqual(400,$p->getCode());
+        }
+    }
+
+    public function testScopeEqualityStampAndIndependentHistory(): void
+    {
+        $this->rejected(fn()=>$this->command('personal','invite',['account'=>'bank']));
+        $code=$this->command('personal','invite')['code'];
+        $this->rejected(fn()=>$this->command('personal','join',['account'=>'friend','code'=>$code]));
+        $this->rejected(fn()=>$this->command('other','join',['notes'=>true,'code'=>str_replace('1-0-','1-1-',$code)]));
+        $this->command('other','join',compact('code'));
+        $this->rejected(fn()=>$this->command('personal','join',['account'=>'friend','code'=>$code]));
+        $this->rejected(fn()=>$this->command('other','invite'));
+        $r=$this->compare('personal');
+        self::assertTrue($r['equal']);
+        $row=$r['other']['rows'][0];
+        self::assertSame(['asset','wall','moment','minor'],array_keys($row));
+        self::assertSame(self::WHEN,$row['moment']);
+        self::assertSame('2025-10-26 02:30:00',$row['wall']);
+        self::assertNotSame('loan-unit',$row['asset']);
+        $decision=['request'=>self::REQUEST]+array_intersect_key($r,array_flip(['link','through','quote']));
+        $this->command('personal','stamp',$decision);
+        $this->command('personal','stamp',$decision);
+        self::assertCount(1,$this->compare('other')['marks']);
+        $this->book('other',fn($db)=>$db->executeStatement("UPDATE entries SET minor=-9900 WHERE account='loan'"));
+        $now=$this->compare('personal');
+        self::assertFalse($now['equal']);
+        self::assertTrue($now['marks'][0]['changed']);
+        self::assertSame('10000',$now['marks'][0]['amounts'][0]['minor']);
+        $this->rejected(fn()=>$this->command('personal','stamp',['request'=>'11111111-2222-4444-aaaa-555555555556']+$decision));
+        $this->command('other','disconnect',['link'=>$this->compare('other')['link']]);
+        $this->rejected(fn()=>$this->compare('personal'));
+        $this->book('personal',fn($db)=>self::assertSame(1,$db->fetchOne('SELECT count(*) FROM debt_marks')));
+        $this->book('other',fn($db)=>self::assertSame(0,$db->fetchOne('SELECT count(*) FROM debt_marks')));
+        $code=$this->command('personal','invite',['notes'=>true])['code'];
+        $this->command('other','join',['notes'=>true,'code'=>$code]);
+        self::assertSame('Приватная заметка',$this->compare('other')['other']['rows'][0]['note']);
+        self::assertCount(1,$this->compare('other')['marks']);
+        $this->book('other',fn($db)=>$db->executeStatement("UPDATE objects SET hidden=true WHERE id='loan-folder'"));
+        $this->rejected(fn()=>$this->compare('personal'));
+    }
+
+    public function testTwoOriginsCallbackRefreshAndRevocation(): void
+    {
+        $a=new DebtProtocol($this->db,self::A,new SecretBox(random_bytes(32)));
+        $b=new DebtProtocol($this->db,self::B,new SecretBox(random_bytes(32)));
+        $code=$this->command('personal','invite')['code'];
+        $ticket=substr($code,-64);
+        $this->book('other',fn()=>$b->begin('loan',self::A,$ticket,false));
+        $send=function($url,$key,$p) use ($a,$b) {
+            self::assertFalse($this->db->isTransactionActive());
+            return ($url===self::A?$a:$b)->receive('Bearer '.$key,$p);
+        };
+        $run=function(string $book,?Closure $transport=null) use ($a,$b,$send) {
+            $this->book($book,fn($db)=>$db->executeStatement("UPDATE debt_links SET due=now()-interval '1 hour'"));
+            $worker=new DebtWorker($this->db,$book==='personal'?$a:$b,$transport??$send);
+            self::assertTrue($worker->process());
+        };
+        $run('other');
+        $run('personal');
+        $run('personal');
+        $run('other');
+        $r=$this->compare('other');
+        self::assertTrue($r['equal']);
+        self::assertArrayNotHasKey('note',$r['other']['rows'][0]);
+        $this->command('other','stamp',['request'=>self::REQUEST]+array_intersect_key($r,array_flip(['link','through','quote'])));
+        $run('other');
+        $run('personal');
+        self::assertSame('peer',$this->compare('personal')['marks'][0]['side']);
+        $run('other',fn()=>throw new Problem('Нет связи.',502));
+        self::assertTrue($this->compare('other')['equal']);
+        $this->command('personal','disconnect',['link'=>$this->compare('personal')['link']]);
+        $run('other');
+        $this->rejected(fn()=>$this->compare('other'));
+    }
+
+    public function testForeignInputIsNeverTrusted(): void
+    {
+        self::assertSame(1,DebtProtocol::version([3,1]));
+        $this->rejected(fn()=>DebtProtocol::version([2]));
+        foreach (['http://drengi.example.com','https://127.0.0.1','https://example.com/private','https://example.org:80'] as $url) {
+            self::assertFalse(DebtLinks::publicOrigin($url));
+        }
+        $data=$this->book('personal',fn($db)=>(new DebtLedger($db,['id'=>'abc','account'=>'loan','notes'=>true]))->read());
+        DebtProtocol::validate($data,true);
+        $this->rejected(fn()=>DebtProtocol::validate($data,false));
+        $data['rows'][0]['author']='someone';
+        $this->rejected(fn()=>DebtProtocol::validate($data,true));
+    }
+}

@@ -208,6 +208,24 @@ final class Api
         }
     }
 
+    public function debtPeer(Request $request): Response
+    {
+        if (!getenv('DRENGI_ORIGIN') || !$this->validHost($request) || $request->headers->has('Origin')
+            || $request->getContentTypeFormat()!=='json' || strlen($request->getContent())>2048) return new Response('',403);
+        $meta=['origin'=>$this->origin(),'versions'=>[DebtLinks::PROTOCOL]];
+        try {
+            $peer=new DebtProtocol(Database::open(),$this->origin());
+            return self::json($peer->receive($request->headers->get('Authorization',''),
+                json_decode($request->getContent(),true,8,JSON_THROW_ON_ERROR)));
+        } catch (Problem $e) {
+            return self::json($meta+['error'=>$e->getCode()===410?'gone':'rejected'],$e->getCode());
+        } catch (\TypeError|\JsonException|\ValueError) {
+            return self::json($meta+['error'=>'invalid'],400);
+        } catch (\Throwable) {
+            return self::json($meta+['error'=>'unavailable'],503);
+        }
+    }
+
     public function call(Request $request, string $action): Response
     {
         try {

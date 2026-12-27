@@ -46,6 +46,10 @@ final readonly class CatalogMerge
             Problem::check($db->fetchOne('SELECT public.book_admin()'),'Настройки комиссии может менять только администратор бюджета.',403);
         }
         if ($apply) {
+            // Neither party agreed to disclose the other account's history through the surviving link.
+            if ($from['kind']==='account' && $from['debt']) {
+                $db->executeStatement('DELETE FROM debt_links WHERE account IN (?,?)',[$id,$target]);
+            }
             if ($fee) $db->executeStatement('UPDATE books SET fee_category=? WHERE fee_category=?',[$target,$id]);
             if ($children) $db->executeStatement('WITH moved AS (
                 SELECT id,row_number() OVER(ORDER BY position,id) AS n FROM objects WHERE parent=?)

@@ -136,7 +136,7 @@ async function main(){
   const initial=code(server('install',origin,String(port)))
   assert.equal(run('docker',[...compose,'exec','-T','app','php','bin/console','--version']).trim(),'Drengi '+version)
   // No currencies or bots are configured yet. Idle workers must exit before Docker forces a kill.
-  const workers=['telegram','receipts','rates']
+  const workers=['telegram','receipts','rates','debts']
   const ids=run('docker',[...compose,'--profile','prices','ps','-q',...workers]).trim().split('\n')
   assert.equal(ids.length,workers.length)
   run('docker',[...compose,'--profile','prices','stop','--timeout','5',...workers])

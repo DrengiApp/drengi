@@ -24,19 +24,7 @@ final readonly class AiClient
 
     private static function request(string $url, #[\SensitiveParameter] string $key, #[\SensitiveParameter] array $fields): array
     {
-        // Pin the validated answers for this request. A second DNS lookup must not reach a private address.
-        $host = parse_url($url,PHP_URL_HOST);
-        $port = parse_url($url,PHP_URL_PORT)??443;
-        $addresses = [];
-        foreach (@dns_get_record($host.'.',DNS_A|DNS_AAAA) ?: [] as $row) {
-            $ip = $row['ip']??$row['ipv6']??null;
-            if (!$ip) continue;
-            Problem::check((bool)filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_GLOBAL_RANGE)
-                && (!isset($row['ipv6']) || preg_match('/^[23][a-f0-9]{3}:/i',$ip) && !str_starts_with($ip,'2002:')),
-                'Адрес сервиса должен быть публичным.');
-            $addresses[] = isset($row['ipv6']) ? "[$ip]" : $ip;
-        }
-        Problem::check((bool)$addresses,'Не удалось найти сервер распознавания.',502);
+        $resolve=PublicHttps::resolve($url,'Не удалось найти сервер распознавания.');
         $headers = ['Authorization: Bearer '.$key];
         if (!isset($fields['file'])) {
             $headers[] = 'Content-Type: application/json';
@@ -44,7 +32,7 @@ final readonly class AiClient
         }
         $curl = curl_init($url);
         curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',
-            CURLOPT_RESOLVE=>[$host.':'.$port.':'.implode(',',$addresses)],CURLOPT_HTTPHEADER=>$headers,
+            CURLOPT_RESOLVE=>$resolve,CURLOPT_HTTPHEADER=>$headers,
             CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>30,CURLOPT_MAXFILESIZE=>self::LIMIT,CURLOPT_POSTFIELDS=>$fields]);
         $body = curl_exec($curl);
         $status = curl_getinfo($curl,CURLINFO_RESPONSE_CODE);

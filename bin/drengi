@@ -87,6 +87,7 @@ prepare() {
 }
 start() {
   local services=(app receipts) disabled=()
+  if [[ -n $DRENGI_ORIGIN ]]; then services+=(debts); fi
   if [[ $DRENGI_DATABASE == drengi ]]; then
     if [[ ${DRENGI_TELEGRAM:-on} == off ]]; then disabled+=(telegram); else services+=(telegram); fi
     if [[ ${DRENGI_RATES:-on} == off ]]; then disabled+=(rates); else services+=(rates); fi
