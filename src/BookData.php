@@ -20,6 +20,7 @@ class BookData
         'receipts'=>'id,created,buyer,source,fiscal,digest,evidence,data,op,revision,completed,issue',
         'receipt_rules'=>'id,shop,name,unit,ref,template',
         'receipt_files'=>'id,receipt,page,mime,bytes,checksum',
+        'debt_marks'=>'account,created,through,amounts',
     ];
     private array $batch = [];
     private int $bytes = 0;
@@ -107,6 +108,23 @@ class BookData
             $png = base64_decode($row['png']??'',true);
             $size = $png && strlen($png)<=524288 ? @getimagesizefromstring($png) : false;
             Problem::check($size && $size[2]===IMAGETYPE_PNG && max($size[0],$size[1])<=2048, 'Неверная иконка PNG.');
+        } elseif ($table==='debt_marks') {
+            $error='Проверь подтверждения взаиморасчётов в архиве.';
+            Problem::check(is_string($row['account']) && is_string($row['created']) && is_string($row['through'])
+                && is_array($row['amounts']) && array_is_list($row['amounts']),$error);
+            Clock::cutoff($row['created']);
+            Clock::cutoff($row['through']);
+            Problem::check($row['through']<=$row['created'],$error);
+            // Keep the historic code and scale even if the original asset was later removed.
+            $seen=[];
+            foreach ($row['amounts'] as $u) {
+                Problem::check(is_object($u) && count((array)$u)===5
+                    && is_string($u->key??null) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D',$u->key) && !isset($seen[$u->key])
+                    && is_int($u->scale??null) && $u->scale>=0 && $u->scale<=18
+                    && is_string($u->name??null) && mb_strlen($u->name)<=160 && is_string($u->code??null) && mb_strlen($u->code)<=64
+                    && is_string($u->minor??null) && preg_match('/^-?[1-9][0-9]{0,39}$/D',$u->minor),$error);
+                $seen[$u->key]=true;
+            }
         } elseif ($table==='receipts') {
             Problem::check(is_object($row['data']) && is_array($row['data']->items??null)
                 && is_string($row['buyer']) && is_bool($row['completed']) && is_int($row['revision'])
@@ -210,6 +228,9 @@ class BookData
         $this->flush();
         $db = $this->db;
         $names=TagNotes::names($db);
+        Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.debt_marks m WHERE NOT EXISTS
+            (SELECT 1 FROM pg_temp.objects o WHERE o.id=m.account AND o.kind='account' AND o.debt)"),
+            'Для подтверждения взаиморасчётов нужен долговой счёт.');
         // The server's previous copy may predate the naming rules for mentions.
         if (!$this->undo) {
             $tagKeys=[];

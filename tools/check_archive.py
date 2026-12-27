@@ -28,9 +28,11 @@ def check(path, number):
             section = 'manifest'
             require(archive.getinfo('manifest.json').file_size <= 524288)
             meta = json.loads(archive.read('manifest.json'))
-            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4') and isinstance(meta['settings'], dict))
+            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4', 'drengi-book/5') and isinstance(meta['settings'], dict))
             utc = meta['format'] != 'drengi-book/2'
-            tables = TABLES + RECEIPTS if meta['format'] == 'drengi-book/4' else TABLES
+            tables = TABLES + RECEIPTS if meta['format'] in ('drengi-book/4', 'drengi-book/5') else TABLES
+            if meta['format'] == 'drengi-book/5':
+                tables += ('debt_marks',)
             require(('timezone' in meta['settings']) != utc)
             require(set(meta['files']) == set(tables))
             expected = {'manifest.json', *(table + '.jsonl' for table in tables)}
@@ -38,6 +40,7 @@ def check(path, number):
             result = {'settings': json.dumps(meta['settings'], sort_keys=True, allow_nan=False)}
             counts = []
             assets, icons, objects = set(), set(), {}
+            debt_accounts = set()
             authors, users, source, tag_names = {}, set(), set(), {}
             assignments, descriptions = {}, {}
             receipts, attachments, rules = {}, set(), set()
@@ -83,6 +86,8 @@ def check(path, number):
                             if utc and row.get('through') is not None:
                                 require(row['kind'] == 'account' and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', row['through']))
                             objects[key] = row['kind']
+                            if row['kind'] == 'account' and row['debt']:
+                                debt_accounts.add(key)
                             if row['kind'] == 'tag':
                                 tag_names[key] = row['name']
                             if row['kind'] == 'author':
@@ -90,6 +95,19 @@ def check(path, number):
                             if row['assigned_to'] is not None:
                                 require(row['kind'] == 'author' and isinstance(row['assigned_to'], str))
                                 assignments[key] = row['assigned_to']
+                        elif section == 'debt_marks':
+                            require(set(row) == {'account', 'through', 'created', 'amounts'} and row['account'] in debt_accounts)
+                            require(all(re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', row[k]) for k in ('through', 'created')))
+                            require(row['through'] <= row['created'] and isinstance(row['amounts'], list))
+                            units = set()
+                            for amount in row['amounts']:
+                                require(set(amount) == {'key', 'code', 'name', 'scale', 'minor'})
+                                require(re.fullmatch(r'[a-zA-Z0-9_-]{1,160}', amount['key']) and amount['key'] not in units)
+                                units.add(amount['key'])
+                                require(type(amount['scale']) is int and 0 <= amount['scale'] <= 18)
+                                require(isinstance(amount['code'], str) and len(amount['code']) <= 64)
+                                require(isinstance(amount['name'], str) and len(amount['name']) <= 160)
+                                require(re.fullmatch(r'-?[1-9][0-9]{0,39}', amount['minor']))
                         elif section == 'entries':
                             require(objects.get(row['account']) == 'account' and row['asset'] in assets)
                             require(row['author'] is None or row['author'] in authors)

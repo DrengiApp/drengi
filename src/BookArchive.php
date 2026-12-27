@@ -11,6 +11,7 @@ final readonly class BookArchive
 {
     private const FORMAT = 'drengi-book/3';
     private const RECEIPTS = 'drengi-book/4';
+    private const MARKS = 'drengi-book/5';
     private const TRANSACTIONS = 'drengi-transactions/1';
     private const TRANSACTION_SECTIONS = [
         'assets'=>'id,name,code,scale,crypto',
@@ -36,7 +37,8 @@ final readonly class BookArchive
     private static function sections(string $format=self::FORMAT): array
     {
         $tables = BookData::COLUMNS;
-        if ($format!==self::RECEIPTS) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
+        if ($format!==self::MARKS) unset($tables['debt_marks']);
+        if (!in_array($format,[self::RECEIPTS,self::MARKS],true)) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
         if ($format==='drengi-book/1') {
             unset($tables['book_sources']);
             $tables['history'] = str_replace('actor_id,','',$tables['history']);
@@ -61,12 +63,14 @@ final readonly class BookArchive
         $files = [];
         $zip = new ZipArchive();
         try {
-            $format = !$operations && !$converted && $this->db->fetchOne(
-                'SELECT EXISTS(SELECT FROM public.receipts) OR EXISTS(SELECT FROM public.receipt_rules)')
-                ? self::RECEIPTS : self::FORMAT;
+            $format = self::FORMAT;
+            if (!$operations && !$converted) {
+                if ($this->db->fetchOne('SELECT 1 FROM public.debt_marks LIMIT 1')) $format=self::MARKS;
+                elseif ($this->db->fetchOne('SELECT EXISTS(SELECT FROM public.receipts) OR EXISTS(SELECT FROM public.receipt_rules)')) $format=self::RECEIPTS;
+            }
             $meta = ['format'=>$format,'settings'=>$settings];
             $media = new ReceiptFiles($this->db);
-            $originals = $originals && $format===self::RECEIPTS && $media->fits();
+            $originals = $originals && $format!==self::FORMAT && $media->fits();
             if ($operations) $meta = ['format'=>self::TRANSACTIONS];
             elseif (!$converted) $meta['origin'] = $this->db->fetchOne('SELECT archive_id FROM public.books');
             Problem::check($path && $zip->open($path,ZipArchive::OVERWRITE)===true, 'Не удалось создать архив.',500);
@@ -80,9 +84,13 @@ final readonly class BookArchive
                 if ($table==='objects') {
                     $fields = str_replace('through', "to_char(through AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS through", $fields);
                 }
+                if ($table==='debt_marks') {
+                    $fields="account,to_char(created AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created,
+                        to_char(through AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS through,amounts";
+                }
                 $sort = match ($table) {
                     'manual_rates','rate_rules'=>'asset,day', 'history'=>'version', 'book_sources'=>'section,key',
-                    'entries'=>$converted?'wall,id':'id', default=>'id',
+                    'entries'=>$converted?'wall,id':'id','debt_marks'=>'account,created,through,amounts', default=>'id',
                 };
                 $fp = $files[] = tmpfile();
                 if (!$fp) throw new Problem('Не удалось создать временный файл.',500);
@@ -163,7 +171,7 @@ final readonly class BookArchive
             && ($settings['fee_category']===null || is_string($settings['fee_category']))
             && is_int($settings['movements']) && $settings['movements']>=0 && is_int($settings['controls']) && $settings['controls']>=0,
             'Неполное описание бюджета Drengi.');
-        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS],true)
+        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS,self::MARKS],true)
             ? null : Clock::zone($settings['timezone']??'')->getName();
         unset($settings['timezone']);
         if (isset($settings['default_timezone'])) Clock::preference($settings['default_timezone']);
@@ -306,7 +314,7 @@ final readonly class BookArchive
             if ($partial && !$operations) {
                 throw new Problem('Этот файл содержит только операции. Выбери «Добавить операции».',422,['transactionsOnly'=>true]);
             }
-            if ($partial || in_array($meta['format']??null,[self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
+            if ($partial || in_array($meta['format']??null,[self::MARKS,self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
                 Problem::check(!$convert,'Этот файл уже в формате Drengi.');
                 Problem::check($tagMode==='link','В архиве Drengi связи тегов уже сохранены.');
                 $legacy = $meta['format']==='drengi-book/1';
@@ -370,6 +378,8 @@ final readonly class BookArchive
             Problem::check($zip->open($path,ZipArchive::RDONLY|ZipArchive::CHECKCONS)===true,'Не удалось открыть ZIP.');
             $current = $this->db->fetchAssociative('SELECT book,name,generation,archive_id,default_timezone,
                 (SELECT md5(string_agg(id::text||revision::text,\'\' ORDER BY id)) FROM public.receipts) AS receipts,
+                (SELECT json_agg(id ORDER BY id) FROM public.debt_links WHERE expires IS NULL OR expires>now()) AS debt_links,
+                (SELECT count(*) FROM public.debt_marks) AS debt_marks,
                 (SELECT timezone FROM public.book_members) AS viewer_timezone,
                 (SELECT json_agg(p ORDER BY id) FROM public.book_people p WHERE linked) AS linked,
                 (SELECT json_agg(id ORDER BY id) FROM public.book_invitations WHERE expires>now()) AS pending,
@@ -414,6 +424,9 @@ final readonly class BookArchive
             }
             if ($current['pending']!==null) {
                 $replacementWarnings[] = 'После замены старые ссылки-приглашения перестанут работать. Чтобы пригласить людей к новым данным, создай новые ссылки.';
+            }
+            if ($current['debt_links']!==null) {
+                $replacementWarnings[] = 'После замены прервутся взаиморасчёты. Связать долговые счета заново можно в настройках каждого счёта.';
             }
             if ($current['keys']!==null) {
                 $replacementWarnings[] = 'Все API-ключи этого бюджета будут отозваны. Для интеграций понадобятся новые ключи.';

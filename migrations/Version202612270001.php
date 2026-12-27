@@ -34,7 +34,7 @@ final class Version202612270001 extends AbstractMigration
             CREATE TABLE debt_marks (
                 book text NOT NULL DEFAULT current_setting('drengi.book'), account text NOT NULL,
                 FOREIGN KEY(book,account) REFERENCES objects(book,id) ON DELETE CASCADE,
-                request uuid NOT NULL, PRIMARY KEY(book,request),
+                request uuid NOT NULL DEFAULT gen_random_uuid(), PRIMARY KEY(book,request),
                 created timestamptz NOT NULL DEFAULT clock_timestamp(), through timestamptz NOT NULL,
                 amounts jsonb NOT NULL CHECK (jsonb_typeof(amounts)='array')
             )

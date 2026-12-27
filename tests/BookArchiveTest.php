@@ -51,7 +51,8 @@ final class BookArchiveTest extends TestCase
         $result = [];
         foreach (BookData::COLUMNS as $table=>$cols) {
             $order = match ($table) {
-                'history'=>'version', 'manual_rates','rate_rules'=>'asset,day', 'book_sources'=>'section,key', default=>'id',
+                'history'=>'version', 'manual_rates','rate_rules'=>'asset,day', 'book_sources'=>'section,key',
+                'debt_marks'=>'account,created,through,amounts',default=>'id',
             };
             $where = $table==='receipt_files' ? ' WHERE NOT previous' : '';
             $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table$where ORDER BY $order");
@@ -59,6 +60,29 @@ final class BookArchiveTest extends TestCase
         $result['users'] = $this->db->fetchAllAssociative('SELECT * FROM archive_users ORDER BY id');
         $result['book'] = $this->db->fetchAssociative('SELECT name,default_timezone,fee_category,exception_tags,imported_through,controls,movements FROM books');
         return $result;
+    }
+
+    public function testOnlyOurDebtMarksTravelWithTheAccount(): void
+    {
+        $db=$this->db;
+        $values=json_encode([['key'=>'eur','scale'=>2,'name'=>'€','code'=>'EUR','minor'=>'4550']],JSON_THROW_ON_ERROR);
+        $db->executeStatement("INSERT INTO debt_marks(account,through,amounts) VALUES ('friend','2025-03-16 13:00:00Z',?)",[$values]);
+        $old=$db->fetchOne('SELECT request FROM debt_marks');
+        $link=(new Drengi\DebtLinks($db,'https://drengi.example.com'))->change(['account'=>'friend','action'=>'invite','notes'=>true]);
+        $partial=$this->contents($this->archive->export(true));
+        self::assertArrayNotHasKey('debt_marks.jsonl',$partial);
+        $files=$this->contents($this->archive->export());
+        self::assertSame('drengi-book/5',json_decode($files['manifest.json'],true)['format']);
+        self::assertSame('4550',json_decode($files['debt_marks.jsonl'],true)['amounts'][0]['minor']);
+        self::assertArrayNotHasKey('debt_links.jsonl',$files);
+        self::assertStringNotContainsString($old,$files['debt_marks.jsonl']);
+        self::assertStringNotContainsString($link['id'],implode('',$files));
+        $review=$this->load();
+        self::assertStringContainsString('взаиморасчёты',implode(' ',$review['replacementWarnings']));
+        self::assertTrue($this->load($review['confirm'])['applied']);
+        self::assertFalse($db->fetchOne('SELECT 1 FROM debt_links'));
+        self::assertNotSame($old,$db->fetchOne('SELECT request FROM debt_marks'));
+        self::assertSame('4550',$db->fetchOne("SELECT amounts->0->>'minor' FROM debt_marks WHERE account='friend'"));
     }
 
     public function testArchivePreservesMentionIdsAndManualTagsAfterRenaming(): void
