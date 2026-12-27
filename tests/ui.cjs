@@ -236,13 +236,12 @@ async function entryClock(phone,amount){
   await time.fill('02:15')
   await warning.filter({hasText:'При переводе часов такого времени нет.'}).waitFor()
   assert.ok(await save.isDisabled())
-  await tap('Следующий день')
-  await check('2020-03-30','02:15')
-  assert.ok(await save.isEnabled())
-  await tap('Предыдущий день')
-  assert.ok(await save.isDisabled())
+  await check('2020-03-29','02:15')
+  const beforeGap=sent.length
+  await phone.locator('.composer form').evaluate(form=>form.requestSubmit())
   await time.fill('03:15')
   await warning.waitFor({state:'hidden'})
+  assert.equal(sent.length,beforeGap)
   assert.ok(await save.isEnabled())
   await date.fill('2020-10-25')
   await time.fill('02:15')
@@ -254,7 +253,7 @@ async function entryClock(phone,amount){
   const [line]=saved.postDataJSON().lines
   assert.equal(line.when,'2020-10-25 02:15:00')
   assert.equal(line.fold,1)
-  console.log('OK spring gap, day and time correction, repeated hour and submitted offset')
+  console.log('OK rejected spring gap, time correction, repeated hour and submitted offset')
 }
 
 async function test(browser) {
