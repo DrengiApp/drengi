@@ -117,7 +117,7 @@ export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invi
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
-const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,tags:false,debts:true,archive:false,zeros:false,
+const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
   favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,journalBalances:false,reportByAccount:false,fineTime:false,
@@ -306,7 +306,8 @@ export function pairedLines(rows:Line[]){
 export const same = (r:Line) => r.matched!==false
 export const manualTags=(r:Line)=>r.mentions?.manual??r.tags
 export const tagKey=(s:string)=>s.toLowerCase().trim().replace(/\s+/gu,' ')
-export const tagsByName=computed(()=>new Map(list('tag').map(o=>[tagKey(o.name),o])))
+export const tagOptions=computed(()=>list('tag'))
+export const tagsByName=computed(()=>new Map(tagOptions.value.map(o=>[tagKey(o.name),o])))
 export const tagPattern=/\[([^\[\]\r\n]+)\]/gu
 export function updatesCatalog(data:object){
   return 'previousFee' in data||('lines' in data&&Array.isArray(data.lines)&&data.lines.some((row:{note:string})=>

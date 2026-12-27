@@ -249,12 +249,6 @@ function amountKey(e:KeyboardEvent){
     if(memo){e.preventDefault();memo.focus()}
   }
 }
-const tagSearch=ref<InstanceType<typeof LineTags>>()
-async function toggleTags(){
-  if(!prefs.tags)return
-  await nextTick()
-  tagSearch.value?.start()
-}
 function addPart(){
   const p=part(mode.value)
   p.asset=first.value.asset;p.account=first.value.account;p.manual=first.value.manual
@@ -470,6 +464,7 @@ async function submit(once=false,fold?:number){
           </div>
           <TagInput v-model="p.note" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
           <template v-if="split">
+            <LineTags icon v-model:note="p.note" v-model:manual="p.tags" :caption="'Теги позиции '+(i+1)"/>
             <div class="part-actions flex">
               <button v-if="commonRef||commonAccount||commonTime!==undefined" class="iconbtn" type="button"
                 :aria-label="'Настройки позиции '+(i+1)" :title="article+', счёт и время позиции'" :aria-expanded="expanded===p"
@@ -505,11 +500,9 @@ async function submit(once=false,fold?:number){
               <AccountShortcuts v-if="mode==='transfer'" :account="d.dest" :other="p.account" label="Избранные счета зачисления" @pick="d.dest=$event"/>
             </template>
           </div>
-          <LineTags :ref="el=>{if(i===0)tagSearch=el as InstanceType<typeof LineTags>}" v-model:note="p.note"
-            v-model:manual="p.tags" caption="Теги операции"/>
         </div>
         <div class="flex wrap extras">
-          <label class="link muted"><input type="checkbox" v-model="prefs.tags" @change="toggleTags">Теги</label>
+          <LineTags v-if="!split" v-model:note="first.note" v-model:manual="first.tags" caption="Теги операции"/>
           <button v-if="mode==='expense' || split" type="button" class="link muted" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
           <button v-if="mode==='expense'&&!split&&!origin" type="button" class="link muted" @click="attach"><Icon name="sheet" :size="16"/>Чек</button>
           <label v-if="paired" class="link muted"><input type="checkbox" v-model="d.hasFee" @change="d.hasFee && focus('.fee input')">Комиссия</label>
@@ -538,8 +531,10 @@ async function submit(once=false,fold?:number){
             <div class="field"><span>Списать комиссию с</span><Picker label="Счёт комиссии" :model-value="fee.account" @pick="d.commission.account=$event" :options="accounts"/></div>
             <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')"/></div>
           </div>
-          <TagInput v-model="d.commission.note" label="Комментарий к комиссии" quick @confirm="submit()"/>
-          <LineTags v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
+          <div class="fee-note">
+            <TagInput v-model="d.commission.note" label="Комментарий к комиссии" quick @confirm="submit()"/>
+            <LineTags icon v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
+          </div>
         </div>
         <div v-if="error||warning" class="warn" role="alert">{{error||warning}}
           <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>

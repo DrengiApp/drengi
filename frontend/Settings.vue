@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
+import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,tagOptions,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import ApiKeys from './ApiKeys.vue'
 import Archive from './Archive.vue'
@@ -32,7 +32,7 @@ const admin=computed(()=>state.value?.viewer.admin)
 const busy=ref(false),error=ref('')
 const name=ref(''),bookId=ref(''),category=ref(''),bookZone=ref('')
 let previousTimezone:string|null=null
-const tags=computed(()=>list('tag')),exceptionTags=ref<string[]>([])
+const exceptionTags=ref<string[]>([])
 let previousExceptionTags:string[]=[]
 let previous='',previousId='',previousFee:string|null=null,request=requestKey()
 function back(){
@@ -197,7 +197,6 @@ async function save(){
       </fieldset>
       <label class="inline"><input type="checkbox" v-model="prefs.month" @change="prefs.monthFolded=false">Сводка за месяц в боковом меню</label>
       <label class="inline"><input type="checkbox" v-model="prefs.masked">Скрывать суммы</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.tags">Теги в форме ввода</label>
       <h3>Остатки</h3>
       <label class="inline"><input type="checkbox" v-model="prefs.debts">Учитывать долги</label>
       <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>
@@ -228,7 +227,7 @@ async function save(){
           </button>
           <button v-if="exceptionTags.length>1" type="button" class="link muted" :disabled="busy" @click="exceptionTags=[]">Снять все</button>
         </div>
-        <Picker v-if="tags.length" v-model:selection="exceptionTags" :options="tags" :disabled="busy"
+        <Picker v-if="tagOptions.length" v-model:selection="exceptionTags" :options="tagOptions" :disabled="busy"
           label="Теги исключительных операций" placeholder="Выбрать тег" glyph="tag"/>
         <small v-else>Сначала добавь тег в разделе «Справочники».</small>
         <small>Сводка за месяц и отчёты по умолчанию исключают доходы и расходы с любым из выбранных тегов.</small>

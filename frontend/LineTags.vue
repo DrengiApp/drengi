@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue'
-import {label,list,prefs,tagKey,tagPattern,tagsByName} from './model'
+import {computed} from 'vue'
+import {label,tagKey,tagOptions,tagPattern,tagsByName} from './model'
 import Icon from './Icon.vue'
 import Picker from './Picker.vue'
 
-defineProps<{caption:string}>()
+defineProps<{caption:string;icon?:boolean}>()
 const note=defineModel<string>('note',{required:true})
 const manual=defineModel<string[]>('manual',{required:true})
-const picker=ref<InstanceType<typeof Picker>>()
-defineExpose({start:()=>picker.value?.start()})
 const chips=computed(()=>{
   const all=new Map<string,{name:string;id?:string}>()
   for(const id of manual.value)all.set(tagKey(label(id)),{name:label(id),id})
@@ -35,15 +33,16 @@ function select(next:string[]=[]){
 </script>
 
 <template>
+  <Picker :action="icon?'icon':'link'" :selection="targets" @update:selection="select"
+    :options="tagOptions" :label="caption" placeholder="Теги" glyph="tag"/>
   <div v-if="chips.length" class="flex wrap tags">
     <button v-for="t in chips" :key="t.name" type="button" class="chip" :aria-label="'Снять тег «'+t.name+'»'" @click="remove(t.name)">
       {{t.name}} <small v-if="!t.id">{{Array.from(t.name).length>64?'До 64 знаков':'Новый'}}</small> <Icon name="close" :size="13"/>
     </button>
   </div>
-  <Picker v-if="prefs.tags" ref="picker" :selection="targets" @update:selection="select"
-    :options="list('tag')" :label="caption" placeholder="Указать теги" glyph="tag"/>
 </template>
 
 <style scoped>
 .chip {overflow-wrap:anywhere;white-space:normal;max-width:100%}
+.chip small {flex:none;white-space:nowrap}
 </style>

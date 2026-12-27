@@ -295,33 +295,35 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .picker>.icon:last-child {margin-left:auto}
 .picker.small {width:auto;font-size:.9rem;padding:7px 10px;gap:7px;min-height:35px}
 .memo {order:1;min-height:45px;font-weight:400;field-sizing:content;max-height:160px}
-.tags {order:2}
-.part>.picker,.fee>.picker {order:3}
+.tags {order:2;gap:6px;grid-column:1/-1}
 .composer form {container:entry-fields / inline-size}
 .common-fields {margin-bottom:12px}
-.part.divided {display:grid;grid-template-columns:minmax(0,1fr) clamp(184px,114px + var(--digits),56%) auto;gap:5px 8px;align-items:start;
+.part.divided {display:grid;grid-template-columns:minmax(0,1fr) clamp(184px,114px + var(--digits),56%) auto auto;gap:5px 8px;align-items:start;
   border-top:1px solid var(--rule);padding-block:11px}
 .divided>.tag-input {grid-area:1/1}
 .divided>.amount-group {grid-area:1/2}
 .divided .amount-shell {padding:3px 5px 3px 10px;border-radius:10px}
 .divided .amount-shell .amount-input {font-size:1.07rem;min-height:35px;font-variant-numeric:tabular-nums;text-align:right}
 .divided .amount-shell .picker.small {max-width:52%;padding:5px 7px;gap:4px;font-size:.85rem}
-.part-actions {grid-area:1/3;gap:0;min-height:44px}
+.divided>.iconbtn {grid-area:1/3;align-self:center;margin-right:-8px}
+.part-actions {grid-area:1/4;gap:0;min-height:44px}
 .part-actions button[aria-expanded=true] {color:var(--mint-text);background:var(--soft)}
-.part-fields,.divided>.tags,.divided>.picker {grid-column:1/-1}
+.part-fields {grid-column:1/-1}
 .part-fields:empty {display:none}
 .part-fields {gap:4px 8px}
 .part-fields .picker.small,.part-fields .clock {color:var(--muted);padding:4px 6px;gap:5px;min-height:32px;max-width:100%;border-color:var(--rule);background:none}
 .part-fields .picker img {width:16px;height:16px}
 .part-fields .clock input {width:auto}
 @container entry-fields (width < 510px) {
-  .part.divided {grid-template-columns:minmax(0,1fr) auto}
+  .part.divided {grid-template-columns:minmax(0,1fr) auto auto}
   .divided>.amount-group {grid-area:1/1}
-  .divided>.tag-input {grid-area:2/1/3/-1}
-  .part-actions {grid-area:1/2}
+  .divided>.tag-input {grid-area:2/1/3/3}
+  .divided>.iconbtn {grid-area:2/3;justify-self:end;margin-right:0}
+  .part-actions {grid-area:1/2/2/-1;justify-content:flex-end}
   .long-amounts .divided>.amount-group {grid-column:1/-1}
   .long-amounts .divided>.tag-input {grid-column:1}
-  .long-amounts .part-actions {grid-row:2}
+  .long-amounts .divided>.iconbtn {grid-column:2;margin-right:-8px}
+  .long-amounts .part-actions {grid-area:2/3}
   .long-amounts .amount-shell>.flex {flex-wrap:wrap;justify-content:flex-end}
   .long-amounts .amount-input {flex:1 0 min(var(--digits),100%)}
 }
@@ -334,7 +336,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 }
 @media (pointer:coarse) {
   .part-fields .picker.small,.part-fields .clock,.part-actions .iconbtn {min-height:44px}
-  .part-actions .iconbtn {width:44px}
+  .part-actions .iconbtn,.divided>.iconbtn,.fee-note>.iconbtn {width:44px;height:44px}
   .divided .amount-shell .amount-input {min-height:44px;font-size:max(16px,1.07rem)}
 }
 .extras {margin:9px 0 14px;gap:5px 18px}
@@ -343,6 +345,9 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .fee {background:var(--well);padding:13px;border:1px solid var(--rule);border-radius:12px;display:grid;gap:12px;margin-bottom:12px}
 .fee>.flex {gap:6px}
 .fee>.flex>input {flex:1}
+.fee-note {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start}
+.fee-note>.tag-input {grid-area:1/1}
+.fee-note>.iconbtn {align-self:center}
 .fee .picker.small {height:42px;max-width:42%;border:1px solid var(--edge)}
 .fee .picker.placeholder {color:var(--dim)}
 .remainder {color:var(--gold);font-size:.9rem;margin-bottom:12px}

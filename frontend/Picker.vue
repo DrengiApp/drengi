@@ -6,7 +6,7 @@ import FavoriteButton from './FavoriteButton.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 
-const p=defineProps<{options:Choice[];label:string;empty?:string;placeholder?:string;preferred?:string[];glyph?:string;small?:boolean;disabled?:boolean;quickSubmit?:boolean;showAll?:boolean}>()
+const p=defineProps<{options:Choice[];label:string;empty?:string;placeholder?:string;preferred?:string[];glyph?:string;action?:'link'|'icon';small?:boolean;disabled?:boolean;quickSubmit?:boolean;showAll?:boolean}>()
 const model=defineModel<string>()
 const selection=defineModel<string[]>('selection')
 const chosen=computed(()=>selection.value??[model.value])
@@ -102,7 +102,6 @@ async function start(seed=''){
   await nextTick()
   input.value?.focus()
 }
-defineExpose({start})
 let accepted=false
 function type(e:KeyboardEvent){
   if(e.key==='Enter' && p.quickSubmit && accepted && !e.isComposing){
@@ -151,11 +150,11 @@ function pick(row?:TreeRow, keyboard=false){
 }
 </script>
 <template>
-  <button type="button" ref="trigger" class="picker" :class="{small,placeholder:!selected}" :disabled="disabled"
-    :aria-label="label+' · '+caption" :aria-description="selected?.keywords||undefined" aria-haspopup="dialog" :title="selected?.hint?label+' · '+selected.hint:label"
+  <button type="button" ref="trigger" :class="action==='icon'?'iconbtn':action==='link'?'link muted':['picker',{small,placeholder:!selected}]" :disabled="disabled"
+    :aria-label="action?label:label+' · '+caption" :aria-description="selected?.keywords||undefined" aria-haspopup="dialog" :title="selected?.hint?label+' · '+selected.hint:label"
     @click="start()" @keydown="type" @blur="accepted=false">
     <img v-if="icon(selected?.icon)" :src="icon(selected?.icon)" alt=""><Icon v-else-if="glyph" :name="model===excludedFolder.id?'mask':glyph" :size="17"/>
-    <span>{{caption}}</span><Icon name="down" :size="15"/>
+    <span v-if="action!=='icon'">{{caption}}</span><Icon v-if="!action" name="down" :size="15"/>
   </button>
   <Modal v-if="open" class="choice-modal" :title="label" @close="open=false">
     <div class="searchbox"><Icon name="search"/><input type="search" ref="input" autofocus autocomplete="off" :aria-label="'Найти · '+label"
