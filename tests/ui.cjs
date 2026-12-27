@@ -19,6 +19,7 @@ async function mobileEntry(browser,storageState,startUrl){
   await current.filter({hasText:'Журнал'}).waitFor()
   await phone.setViewportSize({width:768,height:900})
   await phone.getByRole('checkbox',{name:'Показывать остатки'}).waitFor()
+  assert.ok((await phone.locator('.journal-balances').boundingBox()).height>=44)
   assert.ok(await phone.locator('.journal:visible .filter-tools button').evaluateAll(buttons=>
     buttons.length>=4&&buttons.every(b=>b.scrollWidth<=b.clientWidth+1&&b.clientHeight>=42)))
   await phone.setViewportSize(viewport)
