@@ -87,7 +87,7 @@ type Overview = {registration?:Registration;telegramLogin?:boolean;user:User|nul
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;timezone?:string|null;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   redirect?:string;expires?:number|null;canExtend?:boolean
-  scope:'identity'|'catalog'|'balances'|'ledger'
+  scope:'identity'|'catalog'|'balances'|'ledger';settlements:boolean
   writes:('create'|'update'|'void')[];catalogWrites:('create'|'update'|'delete')[]}
 export type KeyDirectory = {root:string;endpoint:string;mcp:string;keys:ApiKey[]}
 export type OAuthRequest = {client:string;redirect:string;deny:string;offline:boolean;refresh:boolean;budget:string;profile:string

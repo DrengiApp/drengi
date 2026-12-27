@@ -1389,7 +1389,7 @@
       "get": {
         "operationId": "getSettlement",
         "summary": "Взаиморасчёты на выбранный момент по всем валютам",
-        "description": "Требуется право transactions:read. Выбери один из параметров date и through или пропусти оба для текущего момента. Знаки приведены к своему бюджету. Плюс означает долг перед ним.",
+        "description": "Требуется право settlements:read. Выбери один из параметров date и through или пропусти оба для текущего момента. Знаки приведены к своему бюджету. Плюс означает долг перед ним.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
@@ -1415,7 +1415,7 @@
       "get": {
         "operationId": "getPeerStatement",
         "summary": "Встречная выписка по связанному долговому счёту",
-        "description": "Требуется право transactions:read. Знаки приведены к своему бюджету. Ключи валют действуют в рамках связи. При смене снимка повтори выборку с первой страницы.",
+        "description": "Требуется право settlements:read. Знаки приведены к своему бюджету. Ключи валют действуют в рамках связи. При смене снимка повтори выборку с первой страницы.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
@@ -1829,6 +1829,7 @@
                 "catalog:read",
                 "balances:read",
                 "transactions:read",
+                "settlements:read",
                 "transactions:create",
                 "transactions:update",
                 "transactions:void",
@@ -1868,6 +1869,7 @@
                 "catalog:read",
                 "balances:read",
                 "transactions:read",
+                "settlements:read",
                 "transactions:create",
                 "transactions:update",
                 "transactions:void",

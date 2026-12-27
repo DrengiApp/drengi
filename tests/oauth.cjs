@@ -245,12 +245,14 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   assert.deepEqual(await keys(),[])
   for(const method of ['client_secret_basic','client_secret_post']){
     const creds=await register({token_endpoint_auth_method:method})
-    const approval=await approve({client_id:creds.client_id},{duration:'until_revoked'})
+    const settlements=method==='client_secret_post'
+    const approval=await approve({client_id:creds.client_id},{duration:'until_revoked',scope:'ledger',settlements})
     await token({...approval,client_id:creds.client_id},401)
     const headers=method==='client_secret_basic'?{Authorization:'Basic '+Buffer.from(creds.client_id+':'+creds.client_secret).toString('base64')}:{}
     const auth={client_id:creds.client_id,...(headers.Authorization?{}:{client_secret:creds.client_secret})}
     const access=await token({...approval,...auth},200,headers)
     assert.equal((await keys())[0].expires,null)
+    assert.equal((await client(resource,access.access_token).list()).includes('peer_statement'),settlements)
     if(headers.Authorization){
       for(const value of [access.refresh_token,access.refresh_token,'unknown']){
         assert.equal((await form(server.revocation_endpoint,{...auth,token:value},headers)).status,200)

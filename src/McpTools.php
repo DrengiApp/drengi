@@ -97,11 +97,11 @@ final class McpTools
                 ['account'=>$id,'date'=>self::DATE,'through'=>['type'=>'string','format'=>'date-time'],
                     'target'=>$id]+self::ZONE,[],self::items(['accountId'=>$id,'account'=>$text]+self::MONEY)+self::ZONE);
         }
-        if ($ledger) yield from self::ledger();
+        if ($ledger) yield from self::ledger(in_array('settlements:read',$permissions,true));
         yield from self::writes($permissions);
     }
 
-    private static function ledger(): iterable
+    private static function ledger(bool $settlements): iterable
     {
         $text = self::TEXT;
         $id = self::ID;
@@ -144,6 +144,7 @@ final class McpTools
             ['account'=>$id,'asset'=>$id]+self::PERIOD+$page,['account','from','to'],
             $range+['accountId'=>$id,'totals'=>['type'=>'array','items'=>['type'=>'object']]]
                 +self::items(['transactionId'=>$id,'running'=>$text]+self::MONEY)+$next);
+        if (!$settlements) return;
         yield self::tool('settlement','Взаиморасчёты',
             'For a linked debt account compare every currency now, at the end of date, or at an exact UTC through. '
             .'Both columns use your budget’s sign. Positive means owed to you. Null equal means awaiting data. '
@@ -283,7 +284,7 @@ final class McpTools
                 .'Use id and version from get_icon. Accounts, folders and avatars block deletion. Never detach them automatically.',
                 $edit,['requestId','id','expectedVersion'],$catalogReceipt,true);
         }
-        if (array_diff($permissions,['budget:read','catalog:read','balances:read','transactions:read'])) {
+        if (array_diff($permissions,['budget:read','catalog:read','balances:read','transactions:read','settlements:read'])) {
             yield self::tool('request_status','Проверить результат записи',
                 'Check a write by UUID using the same credential. A receipt is historical. A missing receipt may still be in flight. '
                 .'Retry with exactly the same arguments and UUID, never a new one.',
