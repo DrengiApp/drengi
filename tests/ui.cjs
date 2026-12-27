@@ -1594,6 +1594,26 @@ async function test(browser) {
   }
   await click('Счета')
   console.log('OK hide and restore accounts, categories, sources and tags')
+  for(const theme of ['Светлая тема','Тёмная тема']){
+    await click(theme)
+    await ui('#catalog-bank button[title="Настроить"]').click()
+    const name=field('Название'), warning=pg.locator('#account-duplicate')
+    assert.equal(await name.inputValue(),theme==='Светлая тема'?'Основная карта':'Наличные')
+    await name.fill('   ')
+    assert.ok(await pg.getByRole('button',{name:'Сохранить настройки'}).isDisabled())
+    await name.fill(' наличные ')
+    await warning.filter({hasText:'Счёт с таким названием уже есть'}).waitFor()
+    assert.ok(await warning.evaluate(el=>el.classList.contains('negative')))
+    await fits()
+    const target=theme==='Светлая тема'?'Наличные':'Основная карта'
+    await name.fill(target)
+    if(target==='Основная карта')await warning.waitFor({state:'hidden'})
+    await click('Сохранить настройки')
+    await pg.locator('dialog').waitFor({state:'hidden'})
+    await ui('#catalog-bank').getByText(target,{exact:true}).waitFor()
+    await ui('#catalog-cash').getByText('Наличные',{exact:true}).waitFor()
+  }
+  console.log('OK rename with a non-blocking duplicate account warning, both themes and narrow screens')
   await ui('#catalog-cash button[title="Настроить"]').click()
   await click('Почему нельзя удалить')
   await waitText('Используется в операциях.')

@@ -1052,6 +1052,20 @@ final class LedgerTest extends TestCase
         self::assertEqualsCanonicalizing($balances,Reports::balances($this->db,'2099-12-31','Europe/Berlin'));
     }
 
+    public function testAccountRenameKeepsBothAccountsAndChecksPreviousName(): void
+    {
+        $edit=fn($name)=>['account'=>'bank','name'=>$name,'revision'=>$this->read->version()];
+        $this->reject($edit('   '),422,'settings');
+        $this->reject($edit(str_repeat('я',65)),422,'settings');
+        $this->write($edit(' Наличные '),'settings');
+        $this->reject($edit('Забытое имя')+['previous'=>['name'=>'Основная карта']],409,'settings');
+        $matches=fn($parent,$name)=>$this->db->fetchFirstColumn(
+            "SELECT id FROM objects WHERE kind='account' AND parent=? AND name=? ORDER BY id",[$parent,$name]);
+        self::assertSame(['bank','cash'],$matches('family','Наличные'));
+        $this->write($edit('Биржа')+['parent'=>'digital'],'settings');
+        self::assertSame(['bank','coins'],$matches('digital','Биржа'));
+    }
+
     public function testOnlyChildCanMoveToEmptyGroup(): void
     {
         $this->write(['id'=>'milk','parent'=>'cafe','revision'=>$this->read->version()],'move');

@@ -184,7 +184,8 @@ final class CatalogTree
             Problem::check($item['hidden'] || !$folder['hidden'] || $item['parent']===$parent, 'Родитель в архиве.');
             $seen[$p] = true;
         }
-        if ($parent!==$item['parent'] || $excluded!==$item['excluded']) {
+        $renamingAccount = $item['kind']==='account' && $name!==null && $name!==$item['name'];
+        if (!$renamingAccount && ($parent!==$item['parent'] || $excluded!==$item['excluded'])) {
             self::available($db,$item['kind'],$name??$item['name'],$parent,$item['debt'],$excluded,$id);
         }
         $siblings = static fn($folder,$section) => array_column(array_filter($rows,

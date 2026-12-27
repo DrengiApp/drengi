@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {api,archivedBy,bootstrap,changes,excludedFolder,iso,items,parentsFor,permits,placement,requestKey,timezones,toast,unitOptions,zone} from './model'
+import {accounts,api,archivedBy,bootstrap,changes,clean,excludedFolder,iso,items,parentsFor,permits,placement,requestKey,timezones,toast,unitOptions,zone} from './model'
 import {instants,localDate} from './dateTime'
 import {useData} from './useData'
 import Modal from './Modal.vue'
@@ -15,6 +15,11 @@ import {linked} from './debts'
 const p=defineProps<{account:string;date?:string}>()
 const emit=defineEmits<{close:[];saved:[id:string];receipt:[id:string];settlements:[id:string]}>()
 const a=items.value[p.account]
+const name=ref(a.name)
+const duplicate=computed(()=>{
+  const key=clean(name.value)
+  return !!key&&accounts.value.some(o=>o.id!==a.id&&clean(o.name)===key)
+})
 const initialParent=a.parent||(a.excluded?excludedFolder.id:'')
 const parent=ref(initialParent), picture=ref(a.icon||''), hidden=ref(!!a.hidden)
 const parents=computed(()=>parentsFor('account',a.debt,a))
@@ -63,7 +68,7 @@ function setZone(id:string){
   if(unchanged)setCut(original!)
 }
 const reopening=computed(()=>!!a.through&&through.value<a.through)
-const changed=computed(()=>parent.value!==initialParent || picture.value!==(a.icon||'') || hidden.value!==!!a.hidden ||
+const changed=computed(()=>name.value!==a.name || parent.value!==initialParent || picture.value!==(a.icon||'') || hidden.value!==!!a.hidden ||
   description.value!==(a.description||'') || through.value!==(a.through||'') ||
   preferred.value!==(a.preferred||'') || String(allowed.value)!==String(a.allowed))
 const read=useData('balances',()=>issue.value?null:through.value?{through:through.value,account:p.account}:
@@ -81,13 +86,13 @@ function savedOpenings(version:number,previous:number){
   openings.value=false
 }
 async function submit(){
-  if(issue.value||!read.data.value||read.loading.value||busy.value||stale.value)return
+  if(!name.value||issue.value||!read.data.value||read.loading.value||busy.value||stale.value)return
   busy.value=true
   try {
     await api('settings',request({account:p.account,...placement(parent.value),icon:picture.value||null,hidden:hidden.value,
-      description:description.value,allowed:allowed.value,preferred:preferred.value||null,
+      name:name.value,description:description.value,allowed:allowed.value,preferred:preferred.value||null,
       through:through.value||null,revision:revision.value,reason:reopening.value?reason.value:'',
-      previous:{parent:a.parent,excluded:a.excluded,hidden:a.hidden,icon:a.icon??null,description:a.description||'',
+      previous:{name:a.name,parent:a.parent,excluded:a.excluded,hidden:a.hidden,icon:a.icon??null,description:a.description||'',
         preferred:a.preferred,allowed:a.allowed,through:a.through}}))
     await bootstrap();changes.value++;toast('Настройки счёта сохранены');emit('saved',p.account);emit('close')
   }catch(e){error.value=(e as Error).message}
@@ -107,6 +112,12 @@ async function submit(){
         <small v-if="hidden&&linked[a.id]" class="warn">Если скрыть счёт, связь разорвётся.</small>
         <small v-else-if="changed" class="muted">Сначала сохрани настройки</small>
         <small v-else-if="linked[a.id]?.equal===false" class="incomplete">Есть расхождение</small>
+      </div>
+      <div class="field">
+        <label for="account-name">Название</label>
+        <input id="account-name" v-model.trim="name" required maxlength="64" autocomplete="off"
+          :aria-describedby="duplicate?'account-duplicate':undefined">
+        <small v-if="duplicate" id="account-duplicate" class="negative" role="status">Счёт с таким названием уже есть. После сохранения счета останутся раздельными.</small>
       </div>
       <label class="field description">Описание<textarea v-model="description" rows="2" maxlength="10000" autocomplete="off" spellcheck="false"></textarea></label>
       <div class="field" v-if="parents.length||parent">
@@ -172,7 +183,7 @@ async function submit(){
       <p class="warn" v-if="stale">Во время сверки данные изменились. Открой сверку заново.</p>
       <Notice :error="error"/>
       <CatalogActions :item="a" v-model:busy="busy" @removed="emit('close')">
-        <button class="primary" :disabled="busy||stale||!!issue||!read.data.value||read.loading.value||!changed">Сохранить настройки</button>
+        <button class="primary" :disabled="busy||stale||!!issue||!read.data.value||read.loading.value||!name||!changed">Сохранить настройки</button>
       </CatalogActions>
     </form>
     <Openings v-if="openings" :account="p.account" @close="openings=false" @saved="savedOpenings"/>

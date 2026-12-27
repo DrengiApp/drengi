@@ -399,7 +399,7 @@ final class Editor
         $before['allowed'] = json_decode($before['allowed']);
         if ($before['through']) $before['through']=Clock::utc($before['through']);
         if (isset($data['previous'])) {
-            foreach (['allowed','preferred','through','parent','excluded','hidden','icon','description'] as $k) {
+            foreach (['name','allowed','preferred','through','parent','excluded','hidden','icon','description'] as $k) {
                 if (!array_key_exists($k,$data) && !array_key_exists($k,$data['previous'])) continue;
                 Problem::check(array_key_exists($k,$data['previous']) && $before[$k] === $data['previous'][$k],
                     'Настройки изменились. Обнови справочник и заново открой сверку.',409);
@@ -418,8 +418,6 @@ final class Editor
         $description = CatalogTree::description(($data+$before)['description']);
         if ($parent!==$before['parent'] || $excluded!==$before['excluded']) {
             CatalogTree::move($this->db,$id,$parent,name:$name,excluded:$excluded);
-        } elseif ($name!==$before['name']) {
-            CatalogTree::available($this->db,'account',$name,$parent,$before['debt'],$excluded,$id);
         }
         $this->db->executeStatement('UPDATE objects SET name=?,description=?,hidden=?,icon=?,preferred=?,through=?,
              allowed=ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))) WHERE id=?',
