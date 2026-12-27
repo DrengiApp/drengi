@@ -26,6 +26,7 @@ function resetRights(){
       <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="resetRights">
       {{label}}
     </label>
+    <small v-if="scope==='ledger'">Включая взаиморасчёты и встречные выписки с доступными примечаниями.</small>
   </fieldset>
   <template v-if="scope!=='identity'">
     <fieldset class="scopes rights" :disabled="busy">

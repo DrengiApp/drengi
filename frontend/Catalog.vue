@@ -161,6 +161,9 @@ async function save(){
         :aria-label="'Переместить '+rowName(r)" title="Переместить" @click="order.start(r.id)"><Icon name="grip"/></button>
       <span v-else-if="!r.group" class="iconbtn grip" inert></span>
     </div>
+    <button v-if="tab==='account'" class="link muted" @click="go('settlements',{account:''})">
+      <Icon name="settlements" :size="17"/>Связать долговой счёт по ссылке
+    </button>
     <Modal v-if="order.source&&!order.dragging" :title="'Переместить · '+order.source.name" :busy="order.busy" @close="order.end">
       <div class="field" v-if="order.parents.length"><span>{{tab==='account'?'Папка':'Родитель'}}</span>
         <Picker v-model="order.parent" :options="order.parents" show-all label="Куда переместить" empty="В корне" :glyph="tab==='account'?'folder':undefined" @pick="order.before=''"/>
@@ -202,6 +205,7 @@ async function save(){
             <small v-if="state?.objects.some(o=>o.parent===editing?.id)">вместе с вложенными</small>
           </div>
           <small v-if="editing && archivedBy.has(parent)">Скрыто вместе с «{{archivedBy.get(parent)?.name}}»</small>
+          <small v-if="editing?.debt&&!editing.hidden&&hidden" class="warn">Связи долговых счетов в этой папке разорвутся.</small>
         </template>
         <Notice :error="error"/>
         <CatalogActions :item="editing?.is_default?undefined:editing" v-model:busy="busy" @removed="add=false">

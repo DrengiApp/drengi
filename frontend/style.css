@@ -643,7 +643,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .balance-body {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 8px 16px}
 .balance-body .branch {--indent:min(calc(var(--level) * 14px),44px)}
 .branch:has(>.debt-flag) {display:flex;align-items:center}
-.branch .debt-flag {flex:none;align-self:stretch;min-width:32px;color:var(--gold);font-weight:650;font-size:1.25rem;text-align:center;border-radius:8px}
+.branch .debt-flag {flex:none;align-self:stretch;min-width:36px;color:var(--gold);font-weight:650;font-size:1.25rem;text-align:center;border-radius:8px}
+@media (pointer:coarse) {.branch .debt-flag {min-width:44px;min-height:44px}}
 .debt-flag.stale {color:var(--muted)}
 .branch .debt-flag+.balance-row {min-width:0;flex:1;padding-left:var(--indent)}
 .debt-strip {width:100%;gap:4px 16px;border-block:1px solid var(--rule);font-size:.9rem;margin:10px 0;padding:8px 0;min-height:44px}
@@ -691,6 +692,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .movement .at-time:is(:hover,:focus-visible),.movement.picked .at-time {color:var(--mint-text);background:var(--soft)}
 .movement-body {grid-area:1/1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;min-width:0}
 .movement-body .row-info {min-width:0;display:grid;gap:2px}
+.movement .op-title:focus-visible {outline:2px solid var(--ring)}
 .movement.own .movement-body {text-align:right}
 .movement.own .row-info {text-align:left}
 .movement.peer .movement-body {grid-area:1/3;flex-direction:row-reverse}
@@ -708,11 +710,15 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 @container (max-width:790px) {
   .movement .movement-body,.movement.peer .movement-body {flex-direction:column-reverse;align-items:stretch;gap:3px}
   .movement-body:has(.row-info,.peer-note) .movement-amount {max-width:100%}
-  .movement.own .row-info,.movement.own .op-title {text-align:right}
+  .movement.own .row-info,.movement.own .op-title {text-align:right;justify-content:flex-end}
   .debt-lane {grid-template-columns:minmax(0,1fr) 96px minmax(0,1fr)}
 }
 @container (max-width:525px) {
-  .settlements .section-title>.inline {width:100%;gap:10px}
+  .settlements .section-title {flex-wrap:nowrap;gap:4px;margin-bottom:8px}
+  .settlements .section-title>.inline {min-width:0;gap:8px}
+  .settlements .section-title>.link {flex:none;justify-content:center;width:36px;min-height:40px}
+  .settlements .section-title>.link span {display:none}
+  .debt-toolbar {gap:0 8px}
   .debt-matrix {display:block}
   .debt-matrix thead,.debt-matrix tbody {display:block}
   .debt-matrix tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px;gap:4px}
@@ -724,12 +730,15 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .debt-matrix :is(td:nth-child(3),th:nth-child(3)) {text-align:center}
   .debt-lane {grid-template-columns:minmax(0,1fr) 76px minmax(0,1fr)}
   .debt-start>small,.movement .at-time {font-size:.8rem}
-  .movement .at-time {padding-inline:3px}
+  .movement .at-time {padding-inline:3px;min-height:44px}
   .movement-body,.movement-body .op-title {font-size:.91rem}
   .movement-amount small {font-size:.8rem}
   .movement-amount small .money {display:block}
   .debt-verdict .primary {min-height:44px}
   .debt-tabs button {flex:1;padding-inline:4px;text-align:center}
+}
+@container (max-width:300px) {
+  .movement .op-account>.icon {display:none}
 }
 .group-row,.balance-row {width:100%;padding:8px 9px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;border-radius:9px;line-height:1.33}
 .group-row {padding-left:calc(5px + var(--indent));font-size:.94rem;font-weight:570;color:var(--muted)}

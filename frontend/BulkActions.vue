@@ -144,6 +144,7 @@ function describe(row:Line){
           <strong v-if="source">«{{title(source)}}» → «{{title(target)}}»</strong>
           <strong v-else>{{actions[field]}}<template v-if="field!=='comment'"> · {{title(target)}}</template></strong>
           <small v-if="source">Во всём бюджете. Из справочника удалится «{{title(source)}}».</small>
+          <small v-if="source&&kind==='account'&&items[source.id]?.debt" class="warn">Связи обоих счетов разорвутся. Останутся подтверждения только у сохраняемого счёта.</small>
           <small v-if="kind==='asset'">Без пересчёта по курсу</small>
           <div>Операций <b>{{plan.operations.toLocaleString('ru')}}</b><template v-if="!source"> из {{plan.matched.toLocaleString('ru')}}</template> · позиций <b>{{plan.lines.toLocaleString('ru')}}</b></div>
           <small v-if="plan.openings">В том числе начальных остатков — {{plan.openings}}</small>

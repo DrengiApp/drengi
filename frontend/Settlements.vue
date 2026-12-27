@@ -12,7 +12,7 @@ import Picker from './Picker.vue'
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{open:[id:string]}>()
 const account=ref(p.initial?.account||'')
-const code=ref(debtInvite.value),join=ref(!!code.value)
+const code=ref(debtInvite.value),join=ref(!!code.value||p.initial?.account==='')
 const notes=ref(false),consent=ref(false),create=ref(false),newName=ref('')
 const busy=ref(false),error=ref(''),disconnect=ref(false)
 const invitation=ref<{code:string;expires:number;id:string}>()
@@ -95,8 +95,8 @@ async function retry(){
         <h2>Взаиморасчёты</h2>
         <Picker v-if="selected" v-model="account" label="Долговой счёт" :options="debts" glyph="wallet" small/>
       </div>
-      <button v-if="account&&items[account]" class="link muted" @click="go('statement',{account})">
-        <Icon name="statement" :size="16"/>Выписка
+      <button v-if="account&&items[account]" class="link muted" aria-label="Выписка" title="Выписка" @click="go('statement',{account})">
+        <Icon name="statement" :size="16"/><span>Выписка</span>
       </button>
     </div>
     <Notice :error="linkError"/>
@@ -124,7 +124,7 @@ async function retry(){
           <button type="button" :aria-pressed="!join" :disabled="busy" @click="setMode(false)">Создать ссылку</button>
           <button type="button" :aria-pressed="join" :disabled="busy" @click="setMode(true)">У меня есть ссылка</button>
         </div>
-        <label class="field" v-if="join">Ссылка или код
+        <label class="field" v-if="join">Ссылка для взаиморасчётов
           <input v-model="code" autocomplete="off" spellcheck="false" maxlength="400" :disabled="busy" required>
           <small v-if="code&&!parsed" class="negative">Вставь ссылку целиком</small>
           <small v-else-if="parsed">{{parsed[1]}}</small>
@@ -144,7 +144,7 @@ async function retry(){
           {{create?'Выбрать существующий счёт':'Создать новый счёт'}}
         </button>
         <p>Участники обоих бюджетов увидят начальные остатки, все движения с точным временем, валютой и суммой, а также старые и новые подтверждения.</p>
-        <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете. Свои записи каждый меняет сам.</small>
+        <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете. Встречная выписка доступна через API и MCP с правом чтения операций.</small>
         <label v-if="!join" class="inline"><input type="checkbox" v-model="notes" :disabled="busy">Показывать друг другу примечания</label>
         <div v-if="withNotes" class="stack debt-consent">
           <strong>Откроется полный текст примечаний, включая упоминания.</strong>
