@@ -113,6 +113,25 @@ final class DebtLinksTest extends TestCase
         $this->rejected(fn()=>$this->compare('personal'));
     }
 
+    public function testZeroConfirmationAndAmountsThatChangedTogether(): void
+    {
+        $invite=$this->command('personal','invite');
+        $this->command('other','join',['code'=>$invite['code']]);
+        $v=$this->compare('personal');
+        $p=['account'=>'loan','link'=>$invite['id'],'through'=>'2025-01-01T00:00:00Z','from'=>'2025-01-01','to'=>'2025-12-31'];
+        $view=$this->book('personal',fn($db)=>(new DebtView($db,self::A,'UTC'))->show($p));
+        self::assertTrue($view['equal']);
+        $this->command('personal','stamp',$p+['request'=>self::REQUEST,'quote'=>$view['quote']]);
+        self::assertSame([],$this->compare('other')['marks'][0]['amounts']);
+        foreach (['personal','other'] as $book) {
+            $this->book($book,fn($db)=>$db->executeStatement("UPDATE entries SET minor=minor*2 WHERE account='loan'"));
+        }
+        self::assertTrue($this->compare('personal')['equal']);
+        $this->rejected(fn()=>$this->command('personal','stamp',['link'=>$invite['id'],'through'=>self::WHEN,
+            'quote'=>$v['quote'],'request'=>'11111111-2222-4444-aaaa-555555555556']));
+        self::assertCount(1,$this->compare('personal')['marks']);
+    }
+
     public function testViewExportAndSharedPairsAcrossScales(): void
     {
         $invite=$this->command('personal','invite');

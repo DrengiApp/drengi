@@ -1,5 +1,7 @@
 const assert=require('node:assert/strict')
+const {execFileSync}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
+const fs=require('node:fs')
 
 module.exports=async function settlements(ctx,base){
   assert.equal(process.env.DRENGI_DATABASE,'drengi_test')
@@ -10,7 +12,7 @@ module.exports=async function settlements(ctx,base){
   const post=async(action,data={})=>{
     const r=await ctx.request.post(base+'api/'+action,{headers:{Origin:base.slice(0,-1),'X-Drengi':'1'},data})
     assert.equal(r.status(),200,action+' '+r.status())
-    return r.json()
+    return action==='export'?r.body():r.json()
   }
   const identity=(await post('session')).user.id
   const budget=async(name,profile)=>{
@@ -72,6 +74,11 @@ module.exports=async function settlements(ctx,base){
   await text('Остатки совпадают')
   await click('Всё верно')
   await pg.locator('.debt-marks article').waitFor()
+  const backup=process.env.DRENGI_HOME+'/settled.drengi'
+  fs.writeFileSync(backup,await a.call('export'),{flag:'wx'})
+  try{
+    assert.match(execFileSync('python3',['tools/check_archive.py',backup],{encoding:'utf8'}),/debt_marks=1\b/)
+  }finally{fs.unlinkSync(backup)}
   await layout(375)
   await click('Движения')
   await click('Всё время')
@@ -134,6 +141,13 @@ module.exports=async function settlements(ctx,base){
   await text('Ремонт велосипеда')
   await click(/^Подтверждения/)
   await pg.getByText(/Другая сторона подтвердила/).waitFor()
+  await pg.locator('.settlements .section-title').getByRole('button',{name:'Выписка'}).click()
+  await pg.locator('.statement .debt-strip').waitFor()
+  await click('Всё время')
+  await click('В журнал')
+  await pg.locator('.journal .debt-strip').click()
+  await pg.locator('.movement.peer').first().waitFor()
+  assert.equal(await pg.locator('.debt-history input[type=date]').first().inputValue(),'1900-01-01')
   assert.deepEqual(errors,[])
   await pg.close()
   console.log('OK debt invitations, both signs and currencies, zero badge, exact stamp, retrospective change, private export, narrow views and revocation')
