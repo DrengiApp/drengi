@@ -384,6 +384,7 @@ async function submit(once=false,fold?:number){
       throw Error('Часовой пояс изменился. Открой операцию заново, чтобы проверить время.')
     if(!form.value?.reportValidity())return
     if(fold!==undefined)foldChoice.value={index:fold}
+    if(warning.value?.account)return
     const lines=prepare()
     const date=chosen.value, title=singular[mode.value]
     const {hasFee,previousFee}=d.value
@@ -547,12 +548,14 @@ async function submit(once=false,fold?:number){
           </div>
         </div>
         <div v-if="error||warning" class="warn" role="alert">
-          <span v-if="!error&&warning?.account">{{warning.text}} <button type="button" class="unlock" aria-haspopup="dialog" @click="emit('reconcile',warning.account)">сними блокировку</button>.</span>
-          <template v-else>{{error||warning?.text}}</template>
-          <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>
-          <button v-for="(offset,i) in offsets" :key="offset" class="soft" type="button" @click="submit(false,i)">UTC{{offset}}</button>
+          <span v-if="warning?.account">{{warning.text}} <button type="button" class="unlock" aria-haspopup="dialog" @click="emit('reconcile',warning.account)">сними блокировку</button>.</span>
+          <template v-else>
+            {{error||warning?.text}}
+            <button v-if="exception" class="soft" type="button" @click="submit(true)">Разрешить один раз</button>
+            <button v-for="(offset,i) in offsets" :key="offset" class="soft" type="button" @click="submit(false,i)">UTC{{offset}}</button>
+          </template>
         </div>
-        <button class="primary create" type="submit"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
+        <button class="primary create" type="submit" :disabled="!!warning?.account"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
       </fieldset>
     </form>
     <ReceiptUpload v-if="upload" :line="purchase" :from-account="first.account" @close="upload=false" @added="attached"/>
