@@ -250,6 +250,7 @@ async function entryClock(phone,amount){
     }
     return layout
   }),[])
+  assert.ok(await date.isVisible())
   await phone.keyboard.press('ArrowUp')
   await check('2020-03-29','03:15')
   await warning.waitFor({state:'hidden'})

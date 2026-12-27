@@ -220,7 +220,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   flex:auto;min-height:56px;margin-bottom:-1px;padding:0 4px;font-size:.94rem;color:var(--muted);border-bottom:2px solid transparent;font-weight:560}
 .modes button[aria-pressed=true] {border-color:var(--mint-text);color:var(--mint-text)}
 .composer.panel form {padding:15px clamp(16px,1.55vw,25px) clamp(16px,1.5vw,25px)}
-.form-date {gap:4px;margin-bottom:12px;color:var(--muted);container:entry-date / inline-size}
+.form-date {gap:4px;margin-bottom:12px;color:var(--muted);min-height:34px}
 .form-date .date-nav {flex:1}
 .form-date .date-toggle {width:30px;height:34px;min-height:34px}
 .form-date .date-text {flex:1;min-height:34px;padding:5px 10px;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -1043,7 +1043,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .operation-actions {gap:8px}
   .operation-actions :is(.primary,.soft) {gap:5px;padding-inline:9px}
 }
-@container entry-date (max-width:490px) {
+@container entry-fields (max-width:490px) {
   .go-today {margin:0;font-size:.82rem}
   .date-button .icon {display:none}
 }
@@ -1051,12 +1051,12 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .go-today span {display:none}
   .go-today .icon {display:block}
 }
-@container entry-date (max-width:410px) {
-  .clock .icon,.date-nav .dayname {display:none}
+@container entry-fields (max-width:410px) {
+  .form-date .clock .icon,.date-nav .dayname {display:none}
   .form-date .date-button {width:9.5em;font-size:.87rem}
-  .clock {padding-inline:4px}
+  .form-date .clock {padding-inline:4px}
 }
-@container entry-date (max-width:324px) {
+@container entry-fields (max-width:324px) {
   .form-date .date-button {width:6em;padding-inline:0;font-size:.83rem;font-variant-numeric:tabular-nums}
   .date-caption {display:none}
   .date-numeric {display:block}
@@ -1100,7 +1100,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .amount-shell .amount-input,.amount-shell .picker.small,.pick-value,.searchbox,.extras .link,.journal .journal-balances,.journal-sort {min-height:44px}
   .operation-actions button,.history-toggle {min-height:44px}
   .extras {margin-block:3px 6px}
-  .form-date :is(.iconbtn,.date-button,.go-today,.clock) {min-height:44px}
+  .form-date,.form-date :is(.iconbtn,.date-button,.go-today,.clock) {min-height:44px}
   .form-date :is(.iconbtn,.go-today) {min-width:clamp(30px,10cqi,44px)}
   .form-date .date-button {padding-inline:0}
 }
