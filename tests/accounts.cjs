@@ -469,6 +469,55 @@ async function createInvite(pg,profile,hours){
   await close(pg)
   return link
 }
+async function bookOrder(pg,identity,family){
+  const menu=pg.getByRole('dialog',{name:'Мои бюджеты'})
+  const rows=menu.getByRole('link')
+  const order=async()=>(await api(pg,'session')).books.map(b=>b.book)
+  const previous=['personal',family]
+  const data={from:1,to:0,previous}
+  assert.deepEqual(await order(),previous)
+  await api(pg,'moveBook',data,409)
+  await api(pg,'moveBook',{...data,identity:randomUUID()},401)
+  await api(pg,'moveBook',{...data,identity,to:-1},422)
+  await api(pg,'moveBook',{...data,identity,previous:['personal','other']},409)
+  await click(pg,/^Мои бюджеты/)
+  await rows.nth(1).waitFor()
+  const start=await rows.nth(1).boundingBox(),dest=await rows.first().boundingBox()
+  const x=start.x+start.width/2,y=start.y+start.height/2
+  const drag=async()=>{
+    await pg.mouse.move(x,y)
+    await pg.mouse.down()
+    await pg.mouse.move(x,y-4)
+    assert.equal(await menu.locator('.dragging').count(),0)
+    await pg.mouse.move(x,dest.y+dest.height/2,{steps:5})
+    await menu.locator('.shift-down').waitFor()
+  }
+  await drag()
+  await pg.keyboard.press('Escape')
+  await pg.mouse.up()
+  await menu.waitFor()
+  assert.deepEqual(await order(),previous)
+  await drag()
+  const saved=pg.waitForResponse(r=>r.url()===base+'api/moveBook')
+  await pg.mouse.up()
+  assert.equal((await saved).status(),200)
+  assert.equal(await rows.first().getAttribute('aria-current'),'true')
+  assert.deepEqual(await order(),[family,'personal'])
+  await api(pg,'moveBook',{...data,identity},409)
+  await close(pg)
+  await pg.reload()
+  await bookPage(pg,'Семейный тест')
+  await click(pg,/^Мои бюджеты/)
+  assert.equal(await rows.first().getAttribute('aria-current'),'true')
+  await click(menu,'Переместить бюджет · Семейный тест')
+  const restored=pg.waitForResponse(r=>r.url()===base+'api/moveBook')
+  await pg.keyboard.press('Enter')
+  assert.equal((await restored).status(),200)
+  assert.deepEqual(await order(),previous)
+  await close(pg)
+  console.log('OK personal budget order, drag threshold, cancellation, keyboard, reload and stale lists')
+}
+
 async function bookAddresses(owner,identity){
   await owner.setViewportSize({width:320,height:780})
   const name='Бюджет с адресом', first='family-1', last='family-4'
@@ -1247,6 +1296,7 @@ async function test(browser){
   assert.equal(first.viewer.name,'Папа')
   assert.equal(first.assets.find(a=>a.main).code,'USD')
   assert.equal(first.revision,0)
+  await bookOrder(owner,id,family)
   await click(owner,'Настройки')
   await click(owner,'Свойства бюджета')
   assert.match(family,/^b[a-f0-9]{24}$/)
@@ -1647,7 +1697,12 @@ async function test(browser){
   assert.equal(cross.objects.find(o=>o.id==='srcu7').icon,named.icon)
   assert.equal((await api(bob,'operation',{...shift,op:'p102'})).lines[0].author,shift.member)
   assert.equal((await api(bob,'session')).user.id,identity)
-  assert.equal((await api(bob,'session')).books.length,2)
+  const ownerOrder=(await api(owner,'session')).books
+  const previous=(await api(bob,'session')).books.map(b=>b.book)
+  assert.equal(previous.length,2)
+  await api(bob,'moveBook',{identity,previous,from:1,to:0})
+  assert.deepEqual((await api(bob,'session')).books.map(b=>b.book),previous.reverse())
+  assert.deepEqual((await api(owner,'session')).books,ownerOrder)
   assert.equal((await catalog(bob,family)).viewer.preferences.masked,true)
   assert.deepEqual(cross.viewer.preferences,{})
   assert.equal((await catalog(bob,family)).viewer.name,'Вася')

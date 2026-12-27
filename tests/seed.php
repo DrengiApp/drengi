@@ -13,7 +13,7 @@ $db->transactional(static function ($db) {
     $db->executeStatement("DELETE FROM market_rates WHERE source NOT IN ('base','fixed','peg')");
     $db->executeStatement('TRUNCATE debt_links,debt_marks,sessions,login_limits,telegram_links,telegram_access,telegram_outbox,telegram_offsets,telegram_albums,telegram_receipts,telegram_dialogs,telegram_contacts,ai_connections,oauth_refreshes,oauth_grants,api_keys,book_addresses,book_invitations,book_members,book_copies,book_sources,book_exports,receipts,receipt_rules,receipt_files,history,entries,manual_rates,rate_rules,live_rates,rate_sync,rate_corrections,assets,icons,objects,books RESTART IDENTITY');
     $db->executeStatement('DELETE FROM app_users WHERE NOT launcher');
-    $db->executeStatement("UPDATE app_users SET theme=NULL,login=NULL,password_hash=NULL,otp_secret=NULL,otp_step=NULL,otp_recovery='{}',otp_failures=0 WHERE launcher");
+    $db->executeStatement("UPDATE app_users SET theme=NULL,book_order='{}',login=NULL,password_hash=NULL,otp_secret=NULL,otp_step=NULL,otp_recovery='{}',otp_failures=0 WHERE launcher");
     $db->executeStatement("INSERT INTO books VALUES ('personal','Личный бюджет',current_date-1,9,1),
         ('other','Другая книга',null,0,0)");
     $db->executeStatement(<<<'SQL'

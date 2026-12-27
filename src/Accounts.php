@@ -43,12 +43,35 @@ final class Accounts
             $profile = $this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$user['id']]);
             if ($profile) $user['telegramProfile'] = json_decode($profile,true);
         }
+        return ['user'=>$user,'books'=>$this->books($user['id'])];
+    }
+
+    private function books(string $id): array
+    {
         $books = $this->db->fetchAllAssociative("SELECT book,name,profile,admin,header_color AS \"headerColor\",
             array_to_json(ARRAY(SELECT address FROM book_addresses a WHERE a.book=m.book ORDER BY slot DESC)) AS ids
             FROM my_book_overview m
-            ORDER BY book='personal' DESC,lower(name),book");
+            ORDER BY array_position((SELECT book_order FROM app_users WHERE id=?),book),
+                book='personal' DESC,lower(name),book",[$id]);
         foreach ($books as &$book) $book['ids'] = json_decode($book['ids']);
-        return compact('user','books');
+        return $books;
+    }
+
+    public function moveBook(array $p, array $user): void
+    {
+        $this->db->transactional(function () use ($p,$user) {
+            $this->db->fetchOne('SELECT id FROM app_users WHERE id=? FOR UPDATE',[$user['id']]);
+            $ids = array_column($this->books($user['id']),'book');
+            Problem::check(($p['previous']??null)===$ids,'Список бюджетов изменился. Повтори перемещение.',409);
+            $from = $p['from']??null;
+            $to = $p['to']??null;
+            Problem::check(is_int($from) && is_int($to) && isset($ids[$from],$ids[$to]),'Проверь позицию бюджета.');
+            if ($from===$to) return;
+            $moved = array_splice($ids,$from,1);
+            array_splice($ids,$to,0,$moved);
+            $this->db->executeStatement('UPDATE app_users SET book_order=ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) WHERE id=?',
+                [json_encode($ids,JSON_THROW_ON_ERROR),$user['id']]);
+        });
     }
 
     public function start(string $id, ?string $factor=null): void

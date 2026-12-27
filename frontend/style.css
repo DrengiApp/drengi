@@ -184,6 +184,23 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
   .swatches span {width:29px;height:29px}
 }
 .people-list {display:grid;gap:6px}
+.book-list {position:relative;margin:0;padding:0;list-style:none}
+.book-list>li {position:relative;scroll-margin:6px}
+.book-list.sortable .identity {padding-right:44px;-webkit-user-select:none;user-select:none}
+.book-list .grip,.book-steps {position:absolute;inset:0 0 0 auto;width:44px;height:100%}
+.book-list .grip {cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.book-steps {display:grid;grid-template-rows:1fr 1fr}
+.book-steps .iconbtn {width:100%;min-height:28px;height:auto}
+.book-list li.dragging {translate:0 var(--lift);z-index:1;box-shadow:0 5px 19px var(--shade);border-radius:12px;outline:2px solid var(--mint-text)}
+.book-list .dragging * {cursor:grabbing}
+.book-list .dragging .identity {box-shadow:none}
+.book-list .shift-down {translate:0 var(--travel)}
+.book-list .shift-up {translate:0 calc(-1 * var(--travel))}
+.book-status {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+@media (prefers-reduced-motion:no-preference) {
+  .books-move {transition:transform .15s ease-out}
+  .book-list:has(.dragging)>li:not(.dragging) {transition:translate .13s ease-out}
+}
 .avatar {border-radius:50%;object-fit:cover}
 .identity .avatar {display:grid;place-items:center;width:38px;height:38px;flex:none;color:var(--mint-text);background:var(--well);font-size:1.07rem}
 .profile-editor {display:flex;align-items:end;gap:12px}

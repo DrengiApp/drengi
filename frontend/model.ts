@@ -506,7 +506,7 @@ type Answers = {
   releaseReceiptFiles:{removed:number}
   prepareExport:{transfer:ExportJob};exportStatus:{transfer:ExportJob|null}
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
-  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}
+  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}; moveBook:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
@@ -580,7 +580,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const write=catalog||action==='save'||action==='void'||action==='timeChange'||action==='addReceipt'||action==='uploadReceipt'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
-  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','createBook','inviteInfo','join','logout',
+  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','moveBook','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
     'installationInvites','createInstallationInvite','revokeInstallationInvite',
@@ -604,7 +604,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   for(let attempt=0;;attempt++){
     try {
       res=await fetch('/api/'+action,{method:'POST',body,signal,credentials:'same-origin',cache:'no-store',headers,
-        keepalive:action==='preferences'&&typeof body==='string'&&body.length<16000})
+        keepalive:(action==='preferences'||action==='moveBook')&&typeof body==='string'&&body.length<16000})
       if (res.status>=500 && !attempt && write) continue
       break
     } catch (e) {
