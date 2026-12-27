@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use Drengi\DebtComparison;
+use Drengi\DebtLedger;
 use PHPUnit\Framework\TestCase;
 
 final class DebtComparisonTest extends TestCase
@@ -36,6 +37,23 @@ final class DebtComparisonTest extends TestCase
         $r=DebtComparison::compare($mine,$peer,$pairs,self::B);
         self::assertSame('1',$r['balances'][0]['difference']);
         self::assertSame(self::B,$r['since']);
+    }
+
+    public function testBadgeKeepsScheduledChangesWithoutPastMovementsOrNotes(): void
+    {
+        $data=['assets'=>['a'=>self::unit('a','400')],'rows'=>[
+            self::line(self::A,'a','200'),self::line(self::B,'a','-100'),
+            self::line(self::C,'a','-500')+['note'=>'Не для сводки']],'marks'=>[]];
+        $summary=DebtLedger::summary($data,self::B);
+        self::assertSame('500',$summary['assets']['a']['opening']);
+        self::assertSame([self::line(self::C,'a','-500')],$summary['rows']);
+        $empty=['assets'=>[],'rows'=>[]];
+        foreach ([self::B,self::C] as $moment) {
+            $full=DebtComparison::compare($empty,$data,[],$moment);
+            $badge=DebtComparison::compare($empty,$summary,[],$moment);
+            self::assertSame($full['equal'],$badge['equal']);
+            self::assertSame($full['balances'][0]['difference'],$badge['balances'][0]['difference']);
+        }
     }
 
     public function testLatestContinuousDifferenceAndSimultaneousExchange(): void

@@ -54,6 +54,22 @@ final readonly class DebtLedger
         return compact('assets','rows','marks');
     }
 
+    /** The badge only needs current totals. Keep scheduled changes so they take effect even while offline. */
+    public static function summary(array $peer,string $through): array
+    {
+        $assets=$peer['assets'];
+        $rows=[];
+        foreach ($peer['rows'] as $row) {
+            $key=$row['asset'];
+            if ($row['moment']>$through) {
+                $rows[]=['moment'=>$row['moment'],'asset'=>$key,'minor'=>$row['minor']];
+            } else {
+                $assets[$key]['opening']=bcadd($assets[$key]['opening'],$row['minor'],0);
+            }
+        }
+        return compact('assets','rows');
+    }
+
     public static function quote(array $comparison,string $id): string
     {
         $parts=[];

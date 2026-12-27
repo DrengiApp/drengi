@@ -21,7 +21,7 @@ final class Version202612270001 extends AbstractMigration
                 mapping jsonb NOT NULL DEFAULT '{"number":0,"issuer":false,"pairs":[]}',
                 origin text, digest text UNIQUE, box text, protocol integer,
                 due timestamptz, lease uuid, checked timestamptz, issue text,
-                replica jsonb, etag text, pending_mark jsonb, mark_issue text,
+                replica jsonb, summary jsonb, etag text, pending_mark jsonb, mark_issue text,
                 CHECK (state IN ('invite','local','join','verify','active')),
                 CHECK ((state='local')=(partner IS NOT NULL) AND id IS DISTINCT FROM partner),
                 CHECK ((state IN ('invite','join','verify'))=(expires IS NOT NULL)),

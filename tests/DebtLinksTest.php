@@ -173,6 +173,11 @@ final class DebtLinksTest extends TestCase
         $run('other');
         $r=$this->compare('other');
         self::assertTrue($r['equal']);
+        $this->book('other',static function(Connection $db) {
+            $summary=json_decode($db->fetchOne('SELECT summary FROM debt_links'),true,8,JSON_THROW_ON_ERROR);
+            self::assertSame([],$summary['rows']);
+            self::assertTrue((new DebtView($db,self::B,'UTC'))->listing()[0]['equal']);
+        });
         self::assertArrayNotHasKey('note',$r['other']['rows'][0]);
         $this->command('other','stamp',['request'=>self::REQUEST]+array_intersect_key($r,array_flip(['link','through','quote'])));
         $run('other');

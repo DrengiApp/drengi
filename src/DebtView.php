@@ -34,7 +34,9 @@ final readonly class DebtView
     {
         $out=[];
         $through=Clock::utc('now');
-        foreach ($this->db->iterateAssociative('SELECT * FROM debt_links WHERE expires IS NULL OR expires>now()') as $link) {
+        foreach ($this->db->iterateAssociative('SELECT account,id,state,notes,issuer,partner,origin,checked,protocol,
+            expires,due,lease,issue,mark_issue,pending_mark,mapping,coalesce(summary,replica) AS replica
+            FROM debt_links WHERE expires IS NULL OR expires>now()') as $link) {
             $peer=$this->links->peer($link,$through);
             $equal=null;
             $differences=[];
@@ -64,6 +66,7 @@ final readonly class DebtView
         $account=$p['account']??'';
         $link=$this->links->row($account,$p['link']??null);
         $peer=$this->links->peer($link);
+        unset($link['replica'],$link['summary']);
         $status=self::status($link);
         if (!$web) unset($status['id'],$status['origin'],$status['markIssue'],$status['pendingMark']);
         if (!$peer) return ['status'=>$status,'equal'=>null];

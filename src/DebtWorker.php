@@ -61,9 +61,12 @@ final readonly class DebtWorker
                         $error=$e->getMessage();
                     }
                 }
-                $db->executeStatement("UPDATE debt_links SET replica=coalesce(?::jsonb,replica),etag=?,mapping=?,protocol=?,
+                $summary=$result['data']===null?null:DebtLedger::summary($result['data'],Clock::utc('now'));
+                $db->executeStatement("UPDATE debt_links SET replica=coalesce(?::jsonb,replica),summary=coalesce(?::jsonb,summary),
+                    etag=?,mapping=?,protocol=?,
                     pending_mark=NULL,mark_issue=?,lease=NULL,issue=NULL,checked=clock_timestamp(),due=now()+interval '5 minutes'
                     WHERE id=?",[$result['data']===null?null:json_encode($result['data'],JSON_THROW_ON_ERROR),
+                        $summary===null?null:json_encode($summary,JSON_THROW_ON_ERROR),
                         $result['etag'],$link['mapping'],$result['version'],$error,$id]);
             },true);
         } catch (\Throwable $e) {
