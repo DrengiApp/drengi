@@ -546,7 +546,7 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
   const modify=(item,fields,status=200,request)=>send(edit,item.actions.update,{expectedVersion:item.version,...fields},status,request)
   for(const fields of [{},{reason:'Причина'},{through:null},{reconciledThrough:null},{name:null},{name:'  '},{hidden:0},
     {description:null},{description:false},{description:'a\0b'},{description:'я'.repeat(10001)},
-    {expectedVersion:1,name:'Счёт'},{kind:'folder'},{debt:true},{name:'Наличные'},{feeCategory:null},{preferredAssetId:'missing'},
+    {expectedVersion:1,name:'Счёт'},{kind:'folder'},{debt:true},{name:'я'.repeat(65)},{feeCategory:null},{preferredAssetId:'missing'},
     {allowed:{}},{allowed:[null]},{allowed:['eur','eur']},{allowed:['usd'],preferredAssetId:'eur'},{authorId:'me'},{parentId:'food'}]){
     await modify(card,fields,422)
   }
@@ -560,6 +560,11 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
     {allowed:['missing']},{through:null},{hidden:'false'},{parentId:'card'},{expectedVersion:card.version}]){
     await send(add,actions.createAccount,{name:'Тест',...fields},422)
   }
+  await modify(card,{name:'Наличные'})
+  const sameName=await read(edit,card.links.self)
+  assert.deepEqual([sameName.id,sameName.name],['card','Наличные'])
+  assert.equal((await read(edit,links.accounts+'/cash')).name,'Наличные')
+  await modify(sameName,{name:card.name})
   const feed=(await read(editor,links.self)).links.updates
   const make=async(resource,action,fields)=>{
     assert.deepEqual(action,{method:'POST',href:links[resource]})
