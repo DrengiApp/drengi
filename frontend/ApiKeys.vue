@@ -21,7 +21,6 @@ const reauth=ref<{passwordOnly:boolean}>()
 const id=useId(),name=ref(''),secret=ref(''),selected=ref<ApiKey>()
 const duration=ref('180d')
 const scope=ref<ApiKey['scope']>('identity')
-const settlements=ref(false)
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
 function summary(ops:ApiKey['writes'],catalog:ApiKey['catalogWrites'],mcp=false){
@@ -50,7 +49,6 @@ function back(){
 function issue(){
   name.value=''
   scope.value='identity'
-  settlements.value=false
   writes.value=[]
   catalogWrites.value=[]
   show('issue')
@@ -68,7 +66,7 @@ async function submit(){
       return
     }
     if(screen.value!=='issue')return
-    const result=await api('createApiKey',{owner:person.value.id,name:name.value,scope:scope.value,settlements:settlements.value,writes:writes.value,catalogWrites:catalogWrites.value})
+    const result=await api('createApiKey',{owner:person.value.id,name:name.value,scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value})
     show('ready')
     secret.value=result.token
   }catch(e){
@@ -111,7 +109,7 @@ async function revoke(){
             <template v-if="key.expires">{{key.expires*1000>Date.now()?'до':'истёк'}} {{timestamp(key.expires)}}</template>
             <template v-else>до отзыва</template>
           </small>
-          <small>{{scopes[key.scope]}}<template v-if="key.settlements"> · Взаиморасчёты</template></small>
+          <small>{{scopes[key.scope]}}</small>
           <small>{{summary(key.writes,key.catalogWrites,!!key.redirect)}}</small>
           <small v-if="key.lastUsed!==null" class="usage">
             {{key.trackedSince===null?'Последнее использование':'Последняя известная запись'}}
@@ -139,12 +137,12 @@ async function revoke(){
   <Modal v-if="screen&&directory" :key="screen" :title="titles[screen]" :busy="busy" @close="back">
     <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
     <template v-if="screen==='ready'">
-      <p><strong>{{name}}</strong> · {{person.name}}<br>{{scopes[scope]}}<template v-if="settlements"> · Взаиморасчёты</template><br>{{summary(writes,catalogWrites)}}</p>
+      <p><strong>{{name}}</strong> · {{person.name}}<br>{{scopes[scope]}}<br>{{summary(writes,catalogWrites)}}</p>
       <ApiConnection :directory="directory" :secret="secret"/>
       <button class="soft" @click="back">Готово</button>
     </template>
     <form v-else-if="screen==='extend'&&selected" class="stack" method="post" action="/api/oauthExtend" @submit.prevent="submit">
-      <p>«<bdi>{{selected.name}}</bdi>» · <bdi>{{selected.redirect}}</bdi><br>{{scopes[selected.scope]}}<template v-if="selected.settlements"> · Взаиморасчёты</template><br>{{summary(selected.writes,selected.catalogWrites,true)}}</p>
+      <p>«<bdi>{{selected.name}}</bdi>» · <bdi>{{selected.redirect}}</bdi><br>{{scopes[selected.scope]}}<br>{{summary(selected.writes,selected.catalogWrites,true)}}</p>
       <small v-if="selected.expires">Сейчас доступ действует до {{timestamp(selected.expires)}}.</small>
       <OAuthDuration v-model="duration" :busy="busy"/>
       <div class="flex wrap">
@@ -167,7 +165,7 @@ async function revoke(){
       <label class="field">Название ключа
         <input v-model.trim="name" name="keyName" required autofocus autocomplete="off" maxlength="80" pattern=".*\S.*" placeholder="Например, Домашний сервер" :disabled="busy">
       </label>
-      <KeyRights v-model:scope="scope" v-model:settlements="settlements" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
+      <KeyRights v-model:scope="scope" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
       <button type="submit" class="primary" :disabled="busy">Создать ключ</button>
     </form>
     <Notice :error="error"/>

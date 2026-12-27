@@ -249,8 +249,7 @@ final readonly class OAuth
             SELECT key_id FROM oauth_grants WHERE expires<=clock_timestamp())',[$owner]);
         $key = (new ApiKeys($db))->issue([
             'owner'=>$owner,'name'=>'OAuth · '.mb_substr($data['name'],0,58).' · '.bin2hex(random_bytes(4)),
-            'scope'=>$p['scope']??'identity','settlements'=>$p['settlements']??false,
-            'writes'=>$p['writes']??[],'catalogWrites'=>$p['catalogWrites']??[],
+            'scope'=>$p['scope']??'identity','writes'=>$p['writes']??[],'catalogWrites'=>$p['catalogWrites']??[],
         ],$viewer);
         $code = bin2hex(random_bytes(32));
         $inserted = $db->executeStatement('INSERT INTO oauth_grants

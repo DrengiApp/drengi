@@ -36,8 +36,7 @@ final class ApiV1
         'budget:read'=>['root','budgets','budget'],
         'catalog:read'=>['accounts','account','icons','icon','assets','asset','instruments','categories','category','sources','source','tags','tag'],
         'balances:read'=>['balances','rates'],
-        'transactions:read'=>['transactions','transaction','statement','authors','changes','summary'],
-        'settlements:read'=>['settlement','peerStatement'],
+        'transactions:read'=>['transactions','transaction','statement','authors','changes','summary','settlement','peerStatement'],
     ];
 
     private array $permissions;
@@ -54,7 +53,6 @@ final class ApiV1
             'balances'=>['budget:read','catalog:read','balances:read'],
             'ledger'=>['budget:read','catalog:read','balances:read','transactions:read'],
         };
-        if ($identity['scope']==='ledger' && ($identity['settlements']??false)) $this->permissions[] = 'settlements:read';
         $this->allowed = array_merge(...array_map(static fn($p)=>self::ACCESS[$p],$this->permissions));
         if ($identity['writes'] || $identity['catalogWrites']) $this->allowed[] = 'request';
         foreach ($identity['writes'] as $right) $this->permissions[] = 'transactions:'.$right;
@@ -273,7 +271,7 @@ final class ApiV1
             if (in_array('transactions',$this->allowed,true)) {
                 $row['links']['transactions'] = $this->url('transactions',query:['account'=>$key]);
                 $row['links']['statement'] = $this->url('statement',$key);
-                if ($row['linked'] && in_array('settlement',$this->allowed,true)) {
+                if ($row['linked']) {
                     $row['links']['settlement']=$this->url('settlement',$key);
                     $row['links']['peerStatement']=$this->url('peerStatement',$key);
                 }

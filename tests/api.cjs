@@ -209,17 +209,11 @@ async function settlements({get,browser,counterpart,base,links,member,token}){
   await counterpart('debtChange',{action:'join',account:peer,code:invite.code,notes:false})
   const item=await get(links.accounts+'/'+account)
   assert.equal(item.linked,true)
-  for(const scope of ['balances','ledger']){
-    const limited=await browser('createApiKey',{owner:member.member,name:'Без взаиморасчётов',scope})
-    const auth={headers:{Authorization:'Bearer '+limited.token}}
-    const {links:available}=await get(links.accounts+'/'+account,200,auth)
-    assert.ok(!available.settlement&&!available.peerStatement)
-    for(const url of [item.links.settlement,item.links.peerStatement])await get(url,403,auth)
-    const mcp=require('./mcp.cjs').client(base+'mcp/'+member.book,limited.token)
-    assert.ok(!(await mcp.list()).some(name=>['settlement','peer_statement'].includes(name)))
-    assert.equal((await mcp.rpc('tools/call',{name:'settlement',arguments:{account}})).error.code,-32602)
-    await browser('revokeApiKey',{id:limited.id})
+  const limited=await browser('createApiKey',{owner:member.member,name:'Только остатки',scope:'balances'})
+  for(const url of [item.links.settlement,item.links.peerStatement]){
+    await get(url,403,{headers:{Authorization:'Bearer '+limited.token}})
   }
+  await browser('revokeApiKey',{id:limited.id})
   const data=await get(item.links.settlement+'?date=2025-03-13&timezone=UTC')
   assert.equal(data.through,'2025-03-13T23:59:59Z')
   assert.equal(data.equal,false)

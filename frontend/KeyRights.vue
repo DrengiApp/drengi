@@ -11,11 +11,9 @@ import {useId} from 'vue'
 defineProps<{busy:boolean;mcp?:boolean}>()
 const id=useId()
 const scope=defineModel<ApiKey['scope']>('scope',{required:true})
-const settlements=defineModel<boolean>('settlements',{required:true})
 const writes=defineModel<ApiKey['writes']>('writes',{required:true})
 const catalogWrites=defineModel<ApiKey['catalogWrites']>('catalogWrites',{required:true})
 function resetRights(){
-  settlements.value=false
   writes.value=[]
   catalogWrites.value=[]
 }
@@ -28,10 +26,7 @@ function resetRights(){
       <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="resetRights">
       {{label}}
     </label>
-    <label v-if="scope==='ledger'" class="flex">
-      <input type="checkbox" v-model="settlements">
-      Взаиморасчёты и встречные выписки с доступными примечаниями
-    </label>
+    <small v-if="scope==='ledger'">Включая взаиморасчёты и встречные выписки с доступными примечаниями.</small>
   </fieldset>
   <template v-if="scope!=='identity'">
     <fieldset class="scopes rights" :disabled="busy">

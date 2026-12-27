@@ -14,7 +14,7 @@ final class ApiKeys
     public function listing(string $owner, array $viewer): array
     {
         Problem::check($owner===$viewer['member'] || $viewer['admin'],'Нет доступа к ключам этого участника.',403);
-        $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,settlements,array_to_json(writes) AS writes,
+        $keys = $this->db->fetchAllAssociative('SELECT id,member,name,scope,array_to_json(writes) AS writes,
             array_to_json(catalog_writes) AS "catalogWrites",floor(extract(epoch FROM created_at))::bigint AS created,
             floor(extract(epoch FROM last_used_at))::bigint AS "lastUsed",
             CASE WHEN created_at<tracked_since AND (last_used_at IS NULL OR last_used_at<tracked_since)
@@ -48,8 +48,6 @@ final class ApiKeys
             'identity'=>[], 'catalog','balances'=>['create'], 'ledger'=>['create','update','void'],
             default=>throw new Problem('Выбери права ключа.'),
         };
-        $settlements = $p['settlements']??false;
-        Problem::check(is_bool($settlements) && (!$settlements || $scope==='ledger'),'Для взаиморасчётов нужен доступ к журналу.');
         $writes = self::rights($p['writes']??[],$allowed);
         $catalog = self::rights($p['catalogWrites']??[],$scope==='identity'?[]:['create','update','delete']);
         $owner = $p['owner']??null;
@@ -59,11 +57,11 @@ final class ApiKeys
                 'Нельзя выпустить ключ для этого аккаунта.',403);
         }
         $token = 'drg_'.bin2hex(random_bytes(32));
-        $id = $this->db->fetchOne("INSERT INTO api_keys(book,member,name,digest,scope,settlements,writes,catalog_writes)
-            VALUES(current_setting('drengi.book'),?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
+        $id = $this->db->fetchOne("INSERT INTO api_keys(book,member,name,digest,scope,writes,catalog_writes)
+            VALUES(current_setting('drengi.book'),?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
                 ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))))
             ON CONFLICT (book,member,lower(name)) DO NOTHING RETURNING id",
-            [$owner,$name,hash('sha256',$token),$scope,(int)$settlements,$writes,$catalog]);
+            [$owner,$name,hash('sha256',$token),$scope,$writes,$catalog]);
         Problem::check((bool)$id,'У этого аккаунта уже есть ключ с таким названием. Выбери другое.',409);
         return compact('id','owner','token');
     }

@@ -13,7 +13,6 @@ const origin=computed(()=>request.value?new URL(request.value.redirect).origin:'
 const busy=ref(false),loading=ref(true),error=ref('')
 const reauth=ref<{passwordOnly:boolean}>()
 const scope=ref<ApiKey['scope']>('identity')
-const settlements=ref(false)
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
 const duration=ref('once')
@@ -23,7 +22,6 @@ async function load(){
   error.value=''
   request.value=undefined
   scope.value='identity'
-  settlements.value=false
   writes.value=[]
   catalogWrites.value=[]
   try{
@@ -41,7 +39,7 @@ async function approve(){
   error.value=''
   try{
     const answer=await api('oauthApprove',{ticket:props.ticket,...request.value.context,
-      scope:scope.value,settlements:settlements.value,writes:writes.value,catalogWrites:catalogWrites.value,duration:duration.value})
+      scope:scope.value,writes:writes.value,catalogWrites:catalogWrites.value,duration:duration.value})
     location.replace(answer.redirect)
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth')reauth.value={passwordOnly:!!e.extras.passwordOnly}
@@ -72,7 +70,7 @@ function deny(){
     </div>
     <p v-if="!account.login||account.passwordReset" class="warn">Сначала задай логин и пароль в настройках аккаунта. Затем начни подключение заново.</p>
     <form v-else class="stack" method="post" action="/api/oauthApprove" :aria-busy="busy" @submit.prevent="approve">
-      <KeyRights mcp v-model:scope="scope" v-model:settlements="settlements" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
+      <KeyRights mcp v-model:scope="scope" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
       <OAuthDuration v-if="request.refresh" v-model="duration" :request="request" :busy="busy"/>
       <small v-else>Доступ на 15 минут. Приложение не поддерживает продление.</small>
       <div class="flex wrap setup-actions">
