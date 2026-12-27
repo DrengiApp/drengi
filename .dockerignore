@@ -6,6 +6,7 @@
 !composer.lock
 !contracts/
 !contracts/openapi.json
+!contracts/settlements-v2*.json
 !package.json
 !package-lock.json
 !tsconfig.json

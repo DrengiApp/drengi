@@ -2,7 +2,7 @@
 import {computed,nextTick,ref} from 'vue'
 import {iso,path,singular,zone,type Filters} from './model'
 import {localDate} from './dateTime'
-import {amountUnit,type Comparison,type Movement,type Side,type Unit} from './debts'
+import {amountUnit,type DebtStatement,type Movement,type Side,type Unit} from './debts'
 import AccountName from './AccountName.vue'
 import Icon from './Icon.vue'
 import LineNotes from './LineNotes.vue'
@@ -10,7 +10,7 @@ import Money from './Money.vue'
 import Pager from './Pager.vue'
 import Period from './Period.vue'
 
-const p=defineProps<{view?:Comparison;selected:string}>()
+const p=defineProps<{view?:DebtStatement;selected:string}>()
 const emit=defineEmits<{open:[op:string];at:[moment:string];download:[]}>()
 const filters=defineModel<Filters>({required:true})
 const offset=defineModel<number>('offset',{required:true})

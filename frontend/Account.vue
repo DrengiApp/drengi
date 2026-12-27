@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {accounts,api,archivedBy,bootstrap,changes,clean,excludedFolder,iso,items,parentsFor,permits,placement,requestKey,timezones,toast,unitOptions,zone} from './model'
+import {accounts,api,archivedBy,bootstrap,changes,clean,excludedFolder,iso,items,parentsFor,permits,placement,requestKey,state,timezones,toast,unitOptions,zone} from './model'
 import {instants,localDate} from './dateTime'
 import {useData} from './useData'
 import Modal from './Modal.vue'
@@ -105,7 +105,7 @@ async function submit(){
       <IconGallery v-model="picture" :revision="revision" @updated="revision=$event" :disabled="busy||stale||revision===undefined"/>
     </template>
     <form class="stack account-settings" @submit.prevent="submit">
-      <div v-if="a.debt&&!archivedBy.has(a.id)" class="between wrap">
+      <div v-if="a.debt&&!archivedBy.has(a.id)&&(state?.viewer.admin||linked[a.id])" class="between wrap">
         <button type="button" class="link" :disabled="busy||changed" @click="emit('close');emit('settlements',a.id)">
           <Icon name="settlements" :size="18"/>Взаиморасчёты<Icon name="next" :size="14"/>
         </button>

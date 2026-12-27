@@ -1496,7 +1496,7 @@ async function test(browser){
   await checkKey(family,familyKey)
   await require('./mcp.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}))
   const counterpart=context(await catalog(owner,'personal'))
-  await require('./api.cjs')(base,member,familyKey,(action,data)=>api(bob,action,{...member,identity,...data}),
+  await require('./api.cjs')(base,member,familyKey,(action,data,status)=>api(bob,action,{...member,identity,...data},status),
     (action,data)=>api(owner,action,{...home,identity:id,...data}),
     (action,data)=>api(owner,action,{...counterpart,identity:id,...data}))
   const mcpBook=await api(owner,'createBook',{identity:id,name:'Ассистент',profile:'Автор'})
@@ -1764,10 +1764,18 @@ async function test(browser){
   const bobLink=await api(bob,'invite',returned)
   assert.equal(bobLink.canRegister,false)
   assert.equal((await archive(bob,returned)).applied,false)
+  const debtAccount=async(pg,book)=>(await api(pg,'add',{...book,kind:'account',debt:true,name:'Рабочая сверка',request:randomUUID()})).op
+  const account=await debtAccount(bob,returned)
+  const familyAdmin=context(await catalog(owner,'personal'))
+  const related=await debtAccount(owner,familyAdmin)
+  const issued=await api(bob,'debtChange',{...returned,action:'invite',account,scope:'history'})
+  await api(owner,'debtChange',{...familyAdmin,action:'join',account:related,scope:'history',code:issued.code})
   await api(owner,'access',{...remove,wasAdmin:true,role:'member'})
   await api(other,'inviteInfo',{token:bobLink.token},410)
   await api(bob,'invite',returned,403)
   await api(owner,'access',remove)
+  assert.ok((await api(owner,'debtList',team)).links.some(link=>link.id===issued.id&&link.equal===true))
+  await api(owner,'debtChange',{...team,action:'disconnect',link:issued.id,account})
   const targeted=await api(owner,'invite',{...team,target:shift.member})
   const generic=await api(owner,'invite',{...team,profile:'Не заменять'})
   assert.equal((await api(bob,'inviteInfo',{token:generic.token})).profile,named.name)

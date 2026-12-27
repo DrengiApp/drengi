@@ -68,12 +68,13 @@ final class BookArchiveTest extends TestCase
         $values=json_encode([['key'=>'eur','scale'=>2,'name'=>'€','code'=>'EUR','minor'=>'4550']],JSON_THROW_ON_ERROR);
         $db->executeStatement("INSERT INTO debt_marks(account,through,amounts) VALUES ('friend','2025-03-16 13:00:00Z',?)",[$values]);
         $old=$db->fetchOne('SELECT request FROM debt_marks');
-        $link=(new Drengi\DebtLinks($db,'https://drengi.example.com'))->change(['account'=>'friend','action'=>'invite','notes'=>true]);
+        $link=(new Drengi\DebtLinks($db,'https://drengi.example.com'))->change(['account'=>'friend','action'=>'invite','scope'=>'notes']);
         $partial=$this->contents($this->archive->export(true));
         self::assertArrayNotHasKey('debt_marks.jsonl',$partial);
         $files=$this->contents($this->archive->export());
         self::assertSame('drengi-book/5',json_decode($files['manifest.json'],true)['format']);
         self::assertSame('4550',json_decode($files['debt_marks.jsonl'],true)['amounts'][0]['minor']);
+        self::assertArrayNotHasKey('link_id',json_decode($files['debt_marks.jsonl'],true));
         self::assertArrayNotHasKey('debt_links.jsonl',$files);
         self::assertStringNotContainsString($old,$files['debt_marks.jsonl']);
         self::assertStringNotContainsString($link['id'],implode('',$files));

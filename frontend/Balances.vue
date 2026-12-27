@@ -148,7 +148,8 @@ function open(id:string){p.go('statement',{account:id,from:monthStart(asof.value
       <p v-if="!view.tree.length && !error" class="empty">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
       <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.level}">
         <button v-if="o.account&&discrepancy(o.account.id)" class="debt-flag" :class="{stale:linked[o.account.id].stale}"
-          :aria-label="'Остатки расходятся сейчас · '+o.label" :title="linked[o.account.id].stale?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
+          :aria-label="(linked[o.account.id].asOf?'Остатки расходились при сверке':'Остатки расходятся сейчас')+' · '+o.label"
+          :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
           @click="go('settlements',{account:o.account.id})">≠</button>
         <button :class="o.account?'balance-row':['group-row',{root:!o.level}]" :aria-expanded="o.account?undefined:!o.folded"
           :title="o.account?'Открыть выписку · '+path(o.account.id):undefined"

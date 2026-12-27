@@ -161,7 +161,7 @@ async function save(){
         :aria-label="'Переместить '+rowName(r)" title="Переместить" @click="order.start(r.id)"><Icon name="grip"/></button>
       <span v-else-if="!r.group" class="iconbtn grip" inert></span>
     </div>
-    <button v-if="tab==='account'" class="link muted" @click="go('settlements',{account:''})">
+    <button v-if="tab==='account'&&state?.viewer.admin" class="link muted" @click="go('settlements',{account:''})">
       <Icon name="settlements" :size="17"/>Связать долговой счёт по ссылке
     </button>
     <Modal v-if="order.source&&!order.dragging" :title="'Переместить · '+order.source.name" :busy="order.busy" @close="order.end">

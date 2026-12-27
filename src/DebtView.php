@@ -20,7 +20,7 @@ final readonly class DebtView
     {
         $local=$link['state']==='local';
         return [
-            'account'=>$link['account'],'id'=>$link['id'],'state'=>$link['state'],'notes'=>$link['notes'],
+            'account'=>$link['account'],'id'=>$link['id'],'state'=>$link['state'],'scope'=>$link['scope'],'notes'=>$link['scope']==='notes',
             'origin'=>$link['origin'],'protocol'=>$local?DebtLinks::PROTOCOL:$link['protocol'],
             'expires'=>$link['expires']?Clock::utc($link['expires']):null,
             'checked'=>$link['checked']?Clock::utc($link['checked']):null,
@@ -34,22 +34,23 @@ final readonly class DebtView
     {
         $out=[];
         $through=Clock::utc('now');
-        foreach ($this->db->iterateAssociative('SELECT account,id,state,notes,issuer,partner,origin,checked,protocol,
+        foreach ($this->db->iterateAssociative('SELECT account,id,state,scope,issuer,partner,origin,checked,protocol,
             expires,due,lease,issue,mark_issue,pending_mark,mapping,coalesce(summary,replica) AS replica
             FROM debt_links WHERE expires IS NULL OR expires>now()') as $link) {
             $peer=$this->links->peer($link,$through);
             $equal=null;
             $differences=[];
             if ($peer) {
-                $mine=(new DebtLedger($this->db,$link))->read(balanceAt:$through);
-                $result=DebtComparison::compare($mine,$peer,DebtLinks::pairs($link),$through);
+                $moment=$peer['asOf']??$through;
+                $mine=(new DebtLedger($this->db,$link))->read(balanceAt:$moment);
+                $result=DebtComparison::compare($mine,$peer,$moment);
                 $equal=$result['equal'];
                 foreach ($result['balances'] as $b) {
                     if ($b['difference']==='0') continue;
                     $differences[]=['scale'=>$b['scale'],'code'=>($b['own']??$b['peer'])['code'],'minor'=>$b['difference']];
                 }
             }
-            $out[]=self::status($link)+compact('equal','differences');
+            $out[]=self::status($link)+compact('equal','differences')+['asOf'=>$peer['asOf']??null];
         }
         return $out;
     }
@@ -69,16 +70,18 @@ final readonly class DebtView
         unset($link['replica'],$link['summary']);
         $status=self::status($link);
         if (!$web) unset($status['id'],$status['origin'],$status['markIssue'],$status['pendingMark']);
+        $light=$link['scope']==='balances';
+        Problem::check(!$light || !isset($p['through']),'Доступны только остатки на момент обмена.',409);
         if (!$peer) return ['status'=>$status,'equal'=>null];
-        $mine=(new DebtLedger($this->db,$link))->read($web);
-        $through=$p['through']??Clock::utc('now');
-        $compare=DebtComparison::compare($mine,$peer,DebtLinks::pairs($link),$through,true);
+        $through=$peer['asOf']??$p['through']??Clock::utc('now');
+        $mine=(new DebtLedger($this->db,$link))->read($web,$peer['asOf']??null);
+        $compare=DebtComparison::compare($mine,$peer,$through,true);
         $result=['status'=>$status]+$compare;
         if (!$web) return $result;
+        $mapping=DebtLinks::mapping($mine,$peer);
+        if ($light) return $result+compact('mapping')+['quote'=>null];
         $quote=$compare['equal'] && Clock::cutoff($through)->getTimestamp()<=time()
             ? DebtLedger::quote($compare,$link['id']) : null;
-        $mapping=DebtLinks::mapping($link);
-        $mapping['pairs']=DebtLinks::pairs($link);
         [$start,$stop]=$this->range($p);
         $offset=$p['offset']??0;
         Problem::check(is_int($offset) && $offset>=0 && $offset<=10000000);
@@ -95,7 +98,7 @@ final readonly class DebtView
 
     private static function snapshot(array $link,array $peer): string
     {
-        return $link['etag']??hash('sha256',json_encode($peer,JSON_THROW_ON_ERROR));
+        return hash('sha256',json_encode([$link['id'],$peer],JSON_THROW_ON_ERROR));
     }
 
     /** Count each movement independently. A time shared by both columns implies no matching relationship. */
@@ -153,6 +156,7 @@ final readonly class DebtView
     {
         $link=$this->links->row($p['account']??'',$p['link']??null);
         $peer=$this->links->peer($link);
+        Problem::check($link['scope']!=='balances','Связь открывает только остатки.',409);
         Problem::check((bool)$peer,'Встречная выписка пока недоступна.',409);
         [$start,$stop]=$this->range($p);
         return [$link,$peer,$start,$stop,self::snapshot($link,$peer)];
@@ -169,7 +173,7 @@ final readonly class DebtView
             $units[]=$unit;
         }
         return ['items'=>$page['rows'],'total'=>$page['total'],'assets'=>$units,'snapshot'=>$snapshot,
-            'checked'=>$link['checked']?Clock::utc($link['checked']):null,'notes'=>$link['notes']];
+            'checked'=>$link['checked']?Clock::utc($link['checked']):null,'notes'=>$link['scope']==='notes'];
     }
 
     public function download(array $p,string $book): StreamedResponse
@@ -179,7 +183,7 @@ final readonly class DebtView
             'Встречная выписка изменилась. Обнови данные и повтори экспорт.',409);
         $name="Drengi-$book-peer-{$p['from']}-{$p['to']}";
         return TableFile::download($p['format']??'',$name,'Встречная выписка',
-            self::export($peer,$start,$stop,$link['notes']));
+            self::export($peer,$start,$stop,$link['scope']==='notes'));
     }
 
     private static function export(array $peer,string $start,string $stop,bool $notes): \Generator
@@ -192,7 +196,7 @@ final readonly class DebtView
                 'Валюта'=>$u['code'],'Название'=>$u['name'],'Движение'=>$r?$amount($r['minor']):null,
                 'Остаток'=>$amount($running)]+($notes?['Примечание'=>$r['note']??'']:[]);
         };
-        foreach ($window['running'] as $key=>$minor) if ($minor!=='0') yield $line($key,$minor,null);
+        foreach ($window['running'] as $key=>$minor) if ($minor!=='0') yield $line((string)$key,$minor,null);
         foreach (self::movements($peer,'peer',$window) as $r) yield $line($r['asset'],$r['running'],$r);
     }
 }

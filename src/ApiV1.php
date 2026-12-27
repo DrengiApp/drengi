@@ -242,7 +242,7 @@ final class ApiV1
             'icon'=>$this->icons($q['format']??'url',isset($q['ids']) ? self::iconIds($q['ids']) : ($id===null ? null : [$id])),
             'account'=>$this->db->fetchAllAssociative("SELECT id,name,description,icon AS \"iconId\",kind,parent AS \"parentId\",hidden,debt,excluded,
                 preferred AS \"preferredAssetId\",array_to_json(allowed) AS allowed,through,
-                EXISTS(SELECT 1 FROM debt_links d WHERE d.account=objects.id AND d.state IN ('local','active')) AS linked
+                (SELECT scope FROM debt_links d WHERE d.account=objects.id AND d.state IN ('local','active')) AS linked
                 FROM objects WHERE kind IN ('account','folder')".($id===null?'':' AND id=?').' ORDER BY position,id',$args),
             'asset'=>$this->db->fetchAllAssociative('SELECT id,name,code,scale,crypto,main,hidden,instrument
                 FROM assets'.($id===null?'':' WHERE id=?').' ORDER BY main DESC,position,id',$args),
@@ -263,6 +263,8 @@ final class ApiV1
                 $row['icon'] = $row['iconId']===null ? null : ($icons[$row['iconId']]??null);
                 unset($row['iconId']);
             }
+            $scope=$row['linked'];
+            $row['linked']=$scope!==null;
             $row['allowed'] = json_decode($row['allowed']);
             $row['reconciledThrough'] = $row['through'] ? Clock::utc($row['through']) : null;
             unset($row['through']);
@@ -273,7 +275,7 @@ final class ApiV1
                 $row['links']['statement'] = $this->url('statement',$key);
                 if ($row['linked']) {
                     $row['links']['settlement']=$this->url('settlement',$key);
-                    $row['links']['peerStatement']=$this->url('peerStatement',$key);
+                    if ($scope!=='balances') $row['links']['peerStatement']=$this->url('peerStatement',$key);
                 }
             }
         }
@@ -596,7 +598,7 @@ final class ApiV1
         }
         Clock::cutoff($through);
         $view=new DebtView($this->db,$this->origin,$this->zone);
-        $result=$view->show(['account'=>$id,'through'=>$through],false);
+        $result=$view->show(['account'=>$id]+(isset($q['through']) || isset($q['date'])?compact('through'):[]),false);
         $status=$result['status'];
         Problem::check(in_array($status['state'],['local','active'],true),'У счёта нет взаиморасчётов.',404);
         $balances=[];
@@ -605,10 +607,13 @@ final class ApiV1
                 'ownMinor'=>$row['ownMinor'],'peerMinor'=>$row['peerMinor'],'differenceMinor'=>$row['difference'],
                 'scale'=>$row['scale'],'since'=>$row['since']];
         }
-        return ['accountId'=>$id,'timezone'=>$this->zone,'through'=>$through,'equal'=>$result['equal'],
+        $links=['statement'=>$this->url('statement',$id)];
+        if ($status['scope']!=='balances') $links['peerStatement']=$this->url('peerStatement',$id);
+        return ['accountId'=>$id,'timezone'=>$this->zone,'through'=>$result['through']??($status['scope']==='balances'?null:$through),
+            'equal'=>$result['equal'],
             'since'=>$result['since']??null,'checked'=>$status['checked'],'stale'=>$status['stale'],
             'local'=>$status['state']==='local','notes'=>$status['notes'],'balances'=>$balances,'marks'=>$result['marks']??[],
-            'links'=>['statement'=>$this->url('statement',$id),'peerStatement'=>$this->url('peerStatement',$id)]];
+            'scope'=>$status['scope'],'links'=>$links];
     }
 
     private function page(string $resource, ?string $id, array $q): array

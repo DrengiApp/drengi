@@ -13,7 +13,7 @@ const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{open:[id:string]}>()
 const account=ref(p.initial?.account||'')
 const code=ref(debtInvite.value),join=ref(!!code.value||p.initial?.account==='')
-const notes=ref(false),consent=ref(false),create=ref(false),newName=ref('')
+const balances=ref(false),notes=ref(false),consent=ref(false),create=ref(false),newName=ref('')
 const busy=ref(false),error=ref(''),disconnect=ref(false)
 const invitation=ref<{code:string;expires:number;id:string}>()
 const debts=computed(()=>accounts.value.filter(a=>items.value[a.id]?.debt&&!a.hidden))
@@ -33,12 +33,14 @@ watch(()=>selected.value?.state==='invite'&&selected.value.expires,(expires,_,cl
   cleanup(()=>clearTimeout(timer))
 },{immediate:true})
 const lifetime=computed(()=>minutes.value===1?'меньше минуты':'ещё '+minutes.value+' мин')
-const parsed=computed(()=>code.value.trim().match(/^(https?:\/\/[^/?#\s]+)\/#debt=(\d+)-([01])-[0-9a-f]{64}$/))
-const withNotes=computed(()=>join.value?parsed.value?.[3]==='1':notes.value)
+const parsed=computed(()=>code.value.trim().match(/^(https?:\/\/[^/?#\s]+)\/#debt=link1-(history|notes|balances)-[0-9a-f]{64}$/))
+const scope=computed(()=>join.value?parsed.value?.[2]:balances.value?'balances':notes.value?'notes':'history')
+const withNotes=computed(()=>scope.value==='notes')
+const admin=computed(()=>state.value?.viewer.admin)
 const making=computed(()=>join.value&&(create.value||!eligible.value.length))
-const choices=computed(()=>books.value.map(b=>({id:b.book,name:b.name})))
+const choices=computed(()=>books.value.filter(b=>b.admin).map(b=>({id:b.book,name:b.name})))
 const request=requestKey()
-const ready=computed(()=>!busy.value&&(making.value?newName.value.trim():account.value)
+const ready=computed(()=>admin.value&&!busy.value&&(making.value?newName.value.trim():account.value)
   &&(!join.value||parsed.value&&(!withNotes.value||consent.value)))
 
 watch(code,()=>{consent.value=false;error.value=''})
@@ -68,7 +70,7 @@ async function submit(){
   error.value=''
   busy.value=true
   try{
-    const params={action:join.value?'join':'invite',notes:withNotes.value,
+    const params={action:join.value?'join':'invite',scope:scope.value,
       ...(join.value?{code:code.value.trim()}:{}),...(making.value?{newName:newName.value.trim()}:{account:account.value})}
     const result=await api('debtChange',making.value?request(params):params)
     if(making.value){await bootstrap();changes.value++}
@@ -133,8 +135,12 @@ async function retry(){
           <Notice :error="selected.issue||''"/>
           <button v-if="selected.issue" class="link" :disabled="selected.busy" @click="retry">Повторить</button>
         </template>
-        <small>{{selected.notes?'С обменом примечаниями':'Без примечаний'}}</small>
+        <small>{{selected.scope==='balances'?'Только остатки':selected.notes?'С обменом примечаниями':'Без примечаний'}}</small>
         <button class="link negative" :disabled="busy" @click="cancel">{{selected.state==='invite'?'Отозвать ссылку':'Отменить подключение'}}</button>
+      </div>
+      <div v-else-if="!admin" class="stack debt-setup">
+        <p>Связать счета может администратор бюджета.</p>
+        <Picker v-if="debtInvite&&choices.length" :options="choices" label="Бюджет" @pick="chooseBook"/>
       </div>
       <form v-else class="stack debt-setup" @submit.prevent="submit">
         <div class="segment flex wrap" v-if="debts.length">
@@ -143,7 +149,8 @@ async function retry(){
         </div>
         <label class="field" v-if="join">Ссылка для взаиморасчётов
           <input v-model="code" autocomplete="off" spellcheck="false" maxlength="400" :disabled="busy" required>
-          <small v-if="code&&!parsed" class="negative">Вставь ссылку целиком</small>
+          <small v-if="code.includes('/#debt=1-')" class="negative">Ссылка старого формата. Попроси новую после обновления.</small>
+          <small v-else-if="code&&!parsed" class="negative">Вставь ссылку целиком</small>
           <small v-else-if="parsed">{{parsed[1]}}</small>
         </label>
         <div class="field" v-if="debtInvite&&choices.length>1">
@@ -160,21 +167,25 @@ async function retry(){
         <button v-if="join&&eligible.length" class="link" type="button" :disabled="busy" @click="create=!create">
           {{create?'Выбрать существующий счёт':'Создать новый счёт'}}
         </button>
-        <p>Участники обоих бюджетов увидят начальные остатки, все движения с точным временем, валютой и суммой, а также старые и новые подтверждения.</p>
-        <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете.</small>
-        <label v-if="!join" class="inline"><input type="checkbox" v-model="notes" :disabled="busy">Показывать друг другу примечания</label>
+        <label v-if="!join" class="inline"><input type="checkbox" v-model="balances" :disabled="busy" @change="notes=false">Только остатки</label>
+        <p v-if="scope==='balances'">Участники обоих бюджетов увидят только текущие остатки по валютам и время расчёта. Без движений, примечаний и подтверждений.</p>
+        <template v-else-if="scope">
+          <p>Участники обоих бюджетов увидят начальные остатки, все движения с точным временем, валютой и суммой, а также старые и новые подтверждения.</p>
+          <small>Названия счетов, статьи, теги, авторы и чеки останутся в своём бюджете.</small>
+          <label v-if="!join" class="inline"><input type="checkbox" v-model="notes" :disabled="busy">Показывать друг другу примечания</label>
+        </template>
         <div v-if="withNotes" class="stack debt-consent">
           <strong>Откроется полный текст примечаний.</strong>
           <label v-if="join" class="inline"><input type="checkbox" v-model="consent" required :disabled="busy">Согласен на обмен примечаниями</label>
         </div>
-        <small v-else-if="join&&parsed">Без примечаний</small>
+        <small v-else-if="join&&scope==='history'">Без примечаний</small>
         <button class="primary" :disabled="!ready">{{join?(making?'Создать и связать':'Связать счета'):'Получить ссылку'}}</button>
       </form>
     </template>
     <Modal v-if="disconnect&&selected" title="Разорвать связь?" :busy="busy" @close="disconnect=false">
       <div class="stack">
-        <p>Встречная выписка и чужие подтверждения исчезнут. Другой сервер узнает о разрыве при следующем обмене.</p>
-        <p>Твои записи и подтверждения останутся у счёта «{{items[account]?.name}}». При новой связи их увидит другая сторона.</p>
+        <p>Встречные данные исчезнут. Другой сервер узнает о разрыве при следующем обмене. Уже сохранённые копии могут остаться.</p>
+        <p>Свои записи и подтверждения останутся у счёта «{{items[account]?.name}}». При новой связи с историей их увидит другая сторона.</p>
         <Notice :error="error"/>
         <div class="between">
           <button class="soft" :disabled="busy" @click="disconnect=false">Отмена</button>

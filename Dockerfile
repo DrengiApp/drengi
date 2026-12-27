@@ -39,6 +39,7 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-plugins --no-s
 FROM packages AS tests
 RUN composer install --no-plugins --no-scripts --prefer-dist --no-progress --no-interaction
 COPY tests/*.php tests/
+COPY contracts/settlements-v2*.json contracts/
 USER www-data
 
 FROM base AS app

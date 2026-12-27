@@ -30,11 +30,17 @@ const end=(d:string)=>{
 }
 watch([()=>f.value.to,zone],([to])=>{through.value=to&&to<today.value?end(to):''},{immediate:true,flush:'sync'})
 watch([f,zone],()=>offset.value=0,{deep:true})
-const query=()=>datesError.value?null:{account:p.link.account,link:p.link.id,...f.value,through:through.value||undefined,offset:offset.value}
+const balancesOnly=computed(()=>p.link.scope==='balances')
+const query=()=>balancesOnly.value?{account:p.link.account,link:p.link.id}:datesError.value?null:{account:p.link.account,link:p.link.id,...f.value,through:through.value||undefined,offset:offset.value}
 const {data,loading,error,refresh}=useData('debtView',query,65)
 const view=computed(()=>data.value?.equal==null?undefined:data.value)
-const confirmed=computed(()=>view.value?.marks.some(m=>m.side==='own'&&m.through===view.value?.through&&!m.changed))
+const statement=computed(()=>view.value&&'rows' in view.value?view.value:undefined)
+const confirmed=computed(()=>view.value?.marks.some(m=>m.side==='own'&&!m.previous&&m.through===view.value?.through&&!m.changed))
 const unmatched=computed(()=>view.value?.balances.filter(b=>!b.own||!b.peer).map(b=>(b.own||b.peer)!.code)||[])
+const proposed=computed(()=>{
+  const mapping=view.value?.mapping
+  return mapping?.proposals.some(pair=>!mapping.pairs.some(p=>p.own===pair.peer&&p.peer===pair.own))
+})
 const saving=requestKey()
 const formats={xlsx:'Excel',ods:'ODS',csv:'CSV'}
 const format=ref<keyof typeof formats>('xlsx')
@@ -101,11 +107,11 @@ async function confirmBalance(){
   finally{busy.value=false}
 }
 async function download(){
-  if(busy.value||!view.value)return
+  if(busy.value||!statement.value)return
   busy.value=true
   failure.value=''
   try{
-    const file=await api('exportTable',{...query(),view:'peer',format:format.value,snapshot:view.value.snapshot})
+    const file=await api('exportTable',{...query(),view:'peer',format:format.value,snapshot:statement.value.snapshot})
     saveDownload(file)
     modal.value=''
   }catch(e){failure.value=(e as Error).message}
@@ -115,7 +121,11 @@ async function download(){
 <template>
   <div ref="sheet" class="debt-sheet" :aria-busy="loading">
     <div class="between wrap debt-toolbar">
-      <div class="inline wrap">
+      <div v-if="balancesOnly" class="inline wrap">
+        <span>Только остатки</span>
+        <small v-if="view">на {{cutLabel(view.through)}} · {{zone}}</small>
+      </div>
+      <div v-else class="inline wrap">
         <button class="link" @click="pickTime"><Icon name="calendar" :size="16"/>{{momentTitle}}</button>
         <button v-if="through" class="link muted" @click="select('')">Сейчас</button>
         <small v-if="through">{{zone}}</small>
@@ -129,14 +139,14 @@ async function download(){
       </div>
     </div>
     <Notice :error="datesError||error||failure||link.issue||link.markIssue||''"/>
-    <p v-if="data?.equal===null" class="muted">Ожидаем первую выписку</p>
+    <p v-if="data?.equal===null" class="muted">Ожидаем встречные данные</p>
     <template v-if="view">
       <table class="debt-matrix">
         <thead><tr><th>Валюта</th><th>У нас</th><th>У них</th><th>Разница</th></tr></thead>
         <tbody>
-          <tr v-for="b in view.balances" :key="b.own?.key||b.peer!.key">
+          <tr v-for="b in view.balances" :key="b.own?'a'+b.own.key:'b'+b.peer!.key">
             <th scope="row"><bdi :title="(b.own||b.peer)!.name">{{(b.own||b.peer)!.code}}</bdi>
-              <small v-if="b.own&&b.peer&&b.own.code!==b.peer.code"> = <bdi>{{b.peer.code}}</bdi></small>
+              <small v-if="b.own&&b.peer&&(b.manual||b.own.code!==b.peer.code)"> = <bdi>{{b.peer.code}}</bdi>{{b.manual?' · вручную':''}}</small>
             </th>
             <td><Money :asset="number(b.own,b.scale)" :n="b.ownMinor" signed/></td>
             <td><Money :asset="number(b.peer,b.scale)" :n="b.peerMinor" signed/></td>
@@ -150,32 +160,36 @@ async function download(){
       </table>
       <div class="between wrap debt-key">
         <small>Плюс — нам должны, минус — мы должны</small>
-        <button v-if="unmatched.length" class="link incomplete" @click="modal='currencies'">
+        <button v-if="proposed" class="link incomplete" @click="modal='currencies'">
+          Предложены пары валют<Icon name="next" :size="14"/>
+        </button>
+        <button v-else-if="unmatched.length" class="link incomplete" @click="modal='currencies'">
           Без пары · {{unmatched.join(', ')}}<Icon name="next" :size="14"/>
         </button>
       </div>
       <div class="between wrap debt-verdict">
         <span v-if="view.equal" class="inline mint"><Icon name="check" :size="17"/>Остатки совпадают</span>
+        <span v-else-if="balancesOnly" class="incomplete">Остатки расходятся</span>
         <button v-else class="link incomplete" @click="showDay(view.since)">
           {{view.since?'Расхождение с '+cutLabel(view.since):'Разные начальные остатки'}}<Icon name="next" :size="14"/>
         </button>
-        <button v-if="view.equal" class="primary" :disabled="!view.quote||busy||loading||link.pendingMark||confirmed" @click="confirmBalance">
+        <button v-if="view.equal&&!balancesOnly" class="primary" :disabled="!view.quote||busy||loading||link.pendingMark||confirmed" @click="confirmBalance">
           {{link.pendingMark?'Проверяем…':confirmed?'Подтверждено':!view.quote?'Будущий остаток':'Всё верно'}}
         </button>
       </div>
     </template>
-    <div ref="history" class="segment flex wrap debt-tabs">
+    <div v-if="!balancesOnly" ref="history" class="segment flex wrap debt-tabs">
       <button :aria-pressed="!stamps" @click="stamps=false">Движения</button>
       <button :aria-pressed="stamps" @click="stamps=true">Подтверждения{{view?.marks.length?' · '+view.marks.length:''}}</button>
     </div>
-    <DebtTimeline v-if="!stamps" v-model="f" v-model:offset="offset" :view="view" :selected="through"
+    <DebtTimeline v-if="!balancesOnly&&!stamps" v-model="f" v-model:offset="offset" :view="statement" :selected="through"
       @at="select" @open="emit('open',$event)" @download="failure='';modal='export'"/>
-    <div v-else-if="view" class="debt-marks">
+    <div v-else-if="view&&!balancesOnly" class="debt-marks">
       <p v-if="!view.marks.length&&!link.pendingMark" class="empty">Подтверждений пока нет</p>
       <article v-for="(m,i) in view.marks" :key="i">
         <div class="between wrap">
           <button class="link" @click="select(m.through)">На {{cutLabel(m.through)}}<Icon name="next" :size="14"/></button>
-          <small>{{m.side==='own'?'Мы подтвердили':'Другая сторона подтвердила'}} · {{cutLabel(m.at)}}</small>
+          <small>{{m.side==='own'?'Мы подтвердили':'Другая сторона подтвердила'}} · {{cutLabel(m.at)}}{{m.previous?' · прежняя связь':''}}</small>
         </div>
         <div v-for="(list,k) in (m.changed?[m.amounts,m.own!,m.peer!]:[m.amounts])" :key="k" class="inline wrap mark-line">
           <small v-if="m.changed">{{['Было','Теперь у нас','Теперь у них'][k]}}</small>
@@ -200,7 +214,7 @@ async function download(){
     </Modal>
     <Modal v-if="modal==='more'" title="Взаиморасчёты" @close="modal=''">
       <div class="stack">
-        <small>{{link.origin||'Одна установка'}} · Протокол {{link.protocol}} · {{link.notes?'С примечаниями':'Без примечаний'}}</small>
+        <small>{{link.origin||'Одна установка'}} · Протокол {{link.protocol}} · {{balancesOnly?'Только остатки':link.notes?'С примечаниями':'Без примечаний'}}</small>
         <button class="soft" :disabled="!view" @click="modal='currencies'">Согласование валют</button>
         <button class="link negative" @click="modal='';emit('disconnect')">Разорвать связь</button>
       </div>

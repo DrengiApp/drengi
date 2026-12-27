@@ -1,0 +1,558 @@
+{
+  "protocol": 2,
+  "endpoint": "/api/debt-peer",
+  "invitation": "https://drengi.example.com/#debt=link1-history-1111111111111111111111111111111111111111111111111111111111111111",
+  "tokens": {
+    "T": "1111111111111111111111111111111111111111111111111111111111111111",
+    "GA": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "GB": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "dialogue": [
+    {
+      "id": "version",
+      "token": "T",
+      "request": {
+        "action": "join",
+        "origin": "https://peer.drengi.example.com",
+        "scope": "history",
+        "versions": [3],
+        "grant": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "status": 409,
+      "response": {"origin":"https://drengi.example.com","error":"unsupported_version","retryable":false,"versions":[2]},
+      "expect": "keep_invite"
+    },
+    {
+      "id": "consent",
+      "token": "T",
+      "request": {
+        "action": "join",
+        "origin": "https://peer.drengi.example.com",
+        "scope": "notes",
+        "versions": [2],
+        "grant": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "status": 409,
+      "response": {"origin":"https://drengi.example.com","error":"scope_mismatch","retryable":false},
+      "expect": "keep_invite"
+    },
+    {
+      "id": "join_lost",
+      "token": "T",
+      "request": {
+        "action": "join",
+        "origin": "https://peer.drengi.example.com",
+        "scope": "history",
+        "versions": [2],
+        "grant": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "status": 200,
+      "response": {"origin":"https://drengi.example.com","version":2,"scope":"history"},
+      "expect": "drop_reply_and_retry"
+    },
+    {
+      "id": "join_retry",
+      "token": "T",
+      "request": {
+        "action": "join",
+        "origin": "https://peer.drengi.example.com",
+        "scope": "history",
+        "versions": [2],
+        "grant": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "status": 200,
+      "response": {"origin":"https://drengi.example.com","version":2,"scope":"history"},
+      "expect": "wait_for_bind"
+    },
+    {
+      "id": "join_replaced",
+      "token": "T",
+      "request": {
+        "action": "join",
+        "origin": "https://peer.drengi.example.com",
+        "scope": "history",
+        "versions": [2],
+        "grant": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "status": 409,
+      "response": {"origin":"https://drengi.example.com","error":"grant_conflict","retryable":false},
+      "expect": "keep_grant"
+    },
+    {
+      "id": "bind_lost",
+      "token": "GB",
+      "request": {
+        "action": "bind",
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "grant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 200,
+      "response": {"origin":"https://peer.drengi.example.com","version":2,"scope":"history"},
+      "expect": "drop_reply_and_retry"
+    },
+    {
+      "id": "early_read",
+      "token": "GA",
+      "request": {"action":"read","origin":"https://peer.drengi.example.com","version":2,"scope":"history"},
+      "status": 409,
+      "response": {"origin":"https://drengi.example.com","error":"pairing_pending","retryable":true},
+      "expect": "retry_later"
+    },
+    {
+      "id": "bind_retry",
+      "token": "GB",
+      "request": {
+        "action": "bind",
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "grant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 200,
+      "response": {"origin":"https://peer.drengi.example.com","version":2,"scope":"history"},
+      "expect": "activate"
+    },
+    {
+      "id": "bind_replaced",
+      "token": "GB",
+      "request": {
+        "action": "bind",
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "grant": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "status": 409,
+      "response": {"origin":"https://peer.drengi.example.com","error":"grant_conflict","retryable":false},
+      "expect": "keep_grant"
+    },
+    {
+      "id": "from_A",
+      "token": "GA",
+      "request": {"action":"read","origin":"https://peer.drengi.example.com","version":2,"scope":"history"},
+      "status": 200,
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "a:1",
+        "data": {
+          "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+          "rows": [
+            {"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"},
+            {"asset":"eur","moment":"2025-03-01T11:00:00Z","wall":"2025-03-01 12:00:00","minor":"6000"}
+          ],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "expect": "replace_snapshot"
+    },
+    {
+      "id": "from_B",
+      "token": "GB",
+      "request": {"action":"read","origin":"https://drengi.example.com","version":2,"scope":"history"},
+      "status": 200,
+      "response": {
+        "origin": "https://peer.drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "9007199254740993",
+        "data": {
+          "assets": [{"key":"0","code":"EUR","name":"Euro","scale":3,"instrument":"iso:EUR","opening":"0"}],
+          "rows": [{"asset":"0","moment":"2025-03-01T19:00:00Z","wall":"2025-03-01 20:00:00","minor":"-100000"}],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "expect": "replace_snapshot"
+    },
+    {
+      "id": "reuse_A",
+      "token": "GA",
+      "request": {"action":"read","origin":"https://peer.drengi.example.com","version":2,"scope":"history","revision":"a:1"},
+      "status": 200,
+      "response": {"origin":"https://drengi.example.com","version":2,"scope":"history","kind":"unchanged","revision":"a:1"},
+      "expect": "reuse_snapshot"
+    },
+    {
+      "id": "proxy",
+      "token": "GA",
+      "request": {"action":"read","origin":"https://peer.drengi.example.com","version":2,"scope":"history","revision":"a:1"},
+      "status": 410,
+      "response": "<html>Gone</html>",
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "unlinked",
+      "token": "GA",
+      "request": {"action":"read","origin":"https://peer.drengi.example.com","version":2,"scope":"history","revision":"a:1"},
+      "status": 410,
+      "response": {"origin":"https://drengi.example.com","error":"link_gone","retryable":false},
+      "expect": "erase_peer_copy"
+    }
+  ],
+  "samples": {
+    "emptyA": {"origin":"https://drengi.example.com","version":2,"scope":"history","kind":"snapshot","data":{"assets":[],"rows":[],"marks":[],"pairs":[]}},
+    "emptyB": {"origin":"https://peer.drengi.example.com","version":2,"scope":"history","kind":"snapshot","data":{"assets":[],"rows":[],"marks":[],"pairs":[]}},
+    "splitA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "a:1",
+      "data": {
+        "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+        "rows": [
+          {"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"},
+          {"asset":"eur","moment":"2025-03-01T11:00:00Z","wall":"2025-03-01 12:00:00","minor":"6000"}
+        ],
+        "marks": [],
+        "pairs": []
+      }
+    },
+    "groupedB": {
+      "origin": "https://peer.drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "9007199254740993",
+      "data": {
+        "assets": [{"key":"0","code":"EUR","name":"Euro","scale":3,"instrument":"iso:EUR","opening":"0"}],
+        "rows": [{"asset":"0","moment":"2025-03-01T19:00:00Z","wall":"2025-03-01 20:00:00","minor":"-100000"}],
+        "marks": [],
+        "pairs": []
+      }
+    },
+    "noted": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "notes",
+      "kind": "snapshot",
+      "data": {
+        "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+        "rows": [{"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000","note":"Кофе / café"}],
+        "marks": [],
+        "pairs": []
+      }
+    },
+    "markedA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "a:2",
+      "data": {
+        "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+        "rows": [
+          {"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"},
+          {"asset":"eur","moment":"2025-03-01T11:00:00Z","wall":"2025-03-01 12:00:00","minor":"6000"}
+        ],
+        "marks": [
+          {
+            "at": "2025-03-01T21:00:00Z",
+            "through": "2025-03-01T20:00:00Z",
+            "previous": false,
+            "amounts": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"minor":"10000"}]
+          }
+        ],
+        "pairs": []
+      }
+    },
+    "revisedA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "a:3",
+      "data": {
+        "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+        "rows": [{"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"9900"}],
+        "marks": [
+          {
+            "at": "2025-03-01T21:00:00Z",
+            "through": "2025-03-01T20:00:00Z",
+            "previous": false,
+            "amounts": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"minor":"10000"}]
+          }
+        ],
+        "pairs": []
+      }
+    },
+    "revisedB": {
+      "origin": "https://peer.drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "b:2",
+      "data": {
+        "assets": [{"key":"0","code":"EUR","name":"Euro","scale":3,"instrument":"iso:EUR","opening":"0"}],
+        "rows": [{"asset":"0","moment":"2025-03-01T19:00:00Z","wall":"2025-03-01 20:00:00","minor":"-99000"}],
+        "marks": [],
+        "pairs": []
+      }
+    },
+    "proposedA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "a:4",
+      "data": {
+        "assets": [{"key":"em","scale":5,"code":"em","name":"Token","instrument":null,"opening":"10000000"}],
+        "rows": [],
+        "marks": [],
+        "pairs": [{"own":"em","peer":"mtl"}]
+      }
+    },
+    "customB": {
+      "origin": "https://peer.drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "b:3",
+      "data": {"assets":[{"key":"mtl","scale":2,"code":"EURMTL","name":"EURMTL","instrument":null,"opening":"-10000"}],"rows":[],"marks":[],"pairs":[]}
+    },
+    "agreedB": {
+      "origin": "https://peer.drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "b:4",
+      "data": {
+        "assets": [{"key":"mtl","scale":2,"code":"EURMTL","name":"EURMTL","instrument":null,"opening":"-10000"}],
+        "rows": [],
+        "marks": [],
+        "pairs": [{"own":"mtl","peer":"em"}]
+      }
+    },
+    "withdrawnA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "a:5",
+      "data": {"assets":[{"key":"em","scale":5,"code":"em","name":"Token","instrument":null,"opening":"10000000"}],"rows":[],"marks":[],"pairs":[]}
+    },
+    "wrongIso": {
+      "origin": "https://peer.drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "b:5",
+      "data": {
+        "assets": [{"key":"mtl","scale":2,"code":"USD","name":"EURMTL","instrument":"iso:USD","opening":"-10000"}],
+        "rows": [],
+        "marks": [],
+        "pairs": [{"own":"mtl","peer":"em"}]
+      }
+    },
+    "euroA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "history",
+      "kind": "snapshot",
+      "revision": "a:6",
+      "data": {
+        "assets": [{"key":"em","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"10000"}],
+        "rows": [],
+        "marks": [],
+        "pairs": [{"own":"em","peer":"mtl"}]
+      }
+    },
+    "lightA": {
+      "origin": "https://drengi.example.com",
+      "version": 2,
+      "scope": "balances",
+      "kind": "balances",
+      "asOf": "2025-03-01T20:00:00Z",
+      "balances": [{"key":"eur","instrument":"iso:EUR","scale":2,"minor":"10000"}],
+      "pairs": []
+    },
+    "lightB": {
+      "origin": "https://peer.drengi.example.com",
+      "version": 2,
+      "scope": "balances",
+      "kind": "balances",
+      "asOf": "2025-03-01T20:00:00Z",
+      "balances": [{"key":"other","instrument":"iso:EUR","scale":3,"minor":"-100000"}],
+      "pairs": []
+    }
+  },
+  "comparisons": [
+    {"a":"emptyA","b":"emptyB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":null},
+    {"a":"splitA","b":"groupedB","through":"2025-03-01T11:00:00Z","equal":false,"since":"2025-03-01T10:00:00Z","changed":null},
+    {"a":"splitA","b":"groupedB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":null},
+    {"a":"markedA","b":"groupedB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":false},
+    {"a":"revisedA","b":"revisedB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":true},
+    {"a":"proposedA","b":"customB","through":"2025-03-01T20:00:00Z","equal":false,"since":null,"changed":null},
+    {"a":"proposedA","b":"agreedB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":null},
+    {"a":"withdrawnA","b":"agreedB","through":"2025-03-01T20:00:00Z","equal":false,"since":null,"changed":null},
+    {"a":"euroA","b":"wrongIso","through":"2025-03-01T20:00:00Z","equal":false,"since":null,"changed":null},
+    {"a":"euroA","b":"agreedB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":null},
+    {"a":"lightA","b":"lightB","through":"2025-03-01T20:00:00Z","equal":true,"since":null,"changed":null}
+  ],
+  "invalidReplies": [
+    {
+      "id": "no_copy",
+      "response": {"origin":"https://drengi.example.com","version":2,"scope":"history","kind":"unchanged","revision":"a:1"},
+      "field": "revision",
+      "error": "invalid_message",
+      "schemaValid": true,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "unexpected_note",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "bad",
+        "data": {
+          "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+          "rows": [{"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000","note":"Private"}],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "field": "data.rows[0].note",
+      "error": "scope_mismatch",
+      "schemaValid": false,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "number",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "bad",
+        "data": {
+          "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+          "rows": [{"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":4000}],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "field": "data.rows[0].minor",
+      "error": "invalid_amount",
+      "schemaValid": false,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "currency",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "bad",
+        "data": {
+          "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+          "rows": [{"asset":"missing","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"}],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "field": "data.rows[0].asset",
+      "error": "invalid_message",
+      "schemaValid": true,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "object",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "bad",
+        "data": {
+          "assets": {},
+          "rows": [
+            {"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"},
+            {"asset":"eur","moment":"2025-03-01T11:00:00Z","wall":"2025-03-01 12:00:00","minor":"6000"}
+          ],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "field": "assets",
+      "error": "invalid_message",
+      "schemaValid": false,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "duplicate",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "bad",
+        "data": {
+          "assets": [
+            {"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"},
+            {"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}
+          ],
+          "rows": [
+            {"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"},
+            {"asset":"eur","moment":"2025-03-01T11:00:00Z","wall":"2025-03-01 12:00:00","minor":"6000"}
+          ],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "field": "data.assets[1].key",
+      "error": "invalid_message",
+      "schemaValid": true,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "privacy",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "balances",
+        "kind": "balances",
+        "asOf": "2025-03-01T20:00:00Z",
+        "balances": [{"key":"eur","instrument":"iso:EUR","scale":2,"minor":"10000"}],
+        "pairs": [],
+        "rows": []
+      },
+      "field": "message",
+      "error": "invalid_message",
+      "schemaValid": false,
+      "expect": "keep_snapshot"
+    },
+    {
+      "id": "reordered",
+      "response": {
+        "origin": "https://drengi.example.com",
+        "version": 2,
+        "scope": "history",
+        "kind": "snapshot",
+        "revision": "bad",
+        "data": {
+          "assets": [{"key":"eur","code":"EUR","name":"Евро","scale":2,"instrument":"iso:EUR","opening":"0"}],
+          "rows": [
+            {"asset":"eur","moment":"2025-03-01T11:00:00Z","wall":"2025-03-01 12:00:00","minor":"6000"},
+            {"asset":"eur","moment":"2025-03-01T10:00:00Z","wall":"2025-03-01 11:00:00","minor":"4000"}
+          ],
+          "marks": [],
+          "pairs": []
+        }
+      },
+      "field": "data.rows[1].moment",
+      "error": "invalid_message",
+      "schemaValid": true,
+      "expect": "keep_snapshot"
+    }
+  ]
+}

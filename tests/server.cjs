@@ -154,12 +154,12 @@ async function main(){
   await post('/api/session',{},403,{'X-Forwarded-Proto':'http'})
   await post('/api/v1',{},403,{host:'other.test'})
   await post('/api/v1',{},403,{'X-Forwarded-Proto':'http'})
-  const peer={origin:'https://peer.drengi.example.com',action:'read',versions:[1],notes:false}
+  const peer={origin:'https://peer.drengi.example.com',action:'read',version:2,scope:'history'}
   const peerHeaders={origin:null,Authorization:'Bearer '+'a'.repeat(64)}
   await post('/api/debt-peer',peer,403,{...peerHeaders,origin})
   await post('/api/debt-peer',peer,403,{...peerHeaders,'X-Forwarded-Proto':'http'})
   await post('/api/debt-peer',peer,401,{origin:null})
-  await post('/api/debt-peer',{...peer,versions:[2]},426,peerHeaders)
+  await post('/api/debt-peer',{...peer,version:1},409,peerHeaders)
   await post('/api/debt-peer',peer,410,peerHeaders)
   console.log('OK peer origin, HTTPS, authorization, incompatible protocol and revoked grant')
   for(const path of ['/mcp/family-home','/oauth/register','/oauth/token']){

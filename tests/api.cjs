@@ -192,21 +192,22 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   await browser('saveOpenings',{account,request:randomUUID(),revision:saved.version,
     rows:records.map(r=>({id:r.lines[0].id,remove:true}))})
   await writes({get,record,browser,owner,base,links,member,token,defaultCategory:categories[0].id,defaultSource:sources[0].id})
-  await settlements({get,browser,counterpart,base,links,member,token})
+  await settlements({get,browser,owner,counterpart,base,links,member,token})
   const documented=Object.entries(spec.paths).flatMap(([path,methods])=>Object.keys(methods).map(m=>m.toUpperCase()+' '+path))
   assert.deepEqual([...visited].sort(),documented.sort())
   console.log('OK v1 discovery, contract, balances, summaries, fees, paired rows, snapshot paging and create/edit/void feed')
 }
 
-async function settlements({get,browser,counterpart,base,links,member,token}){
+async function settlements({get,browser,owner,counterpart,base,links,member,token}){
   const debt=async (post,name)=>(await post('add',{kind:'account',name,debt:true,request:randomUUID()})).op
   const account=await debt(browser,'Для сверки'),peer=await debt(counterpart,'Частное название')
   const pay=minor=>counterpart('save',{request:randomUUID(),zone:'UTC',lines:[{account:peer,kind:'expense',
     ref:'food',asset:'eur',minor,note:'Частное примечание',when:'2025-03-13 19:00:00'}]})
   await pay('-2050')
   await pay('-1000')
-  const invite=await browser('debtChange',{action:'invite',account,notes:false})
-  await counterpart('debtChange',{action:'join',account:peer,code:invite.code,notes:false})
+  await browser('debtChange',{action:'invite',account,scope:'history'},403)
+  const invite=await owner('debtChange',{action:'invite',account,scope:'history'})
+  await counterpart('debtChange',{action:'join',account:peer,code:invite.code,scope:'history'})
   const item=await get(links.accounts+'/'+account)
   assert.equal(item.linked,true)
   const limited=await browser('createApiKey',{owner:member.member,name:'Только остатки',scope:'balances'})
@@ -237,6 +238,19 @@ async function settlements({get,browser,counterpart,base,links,member,token}){
   await browser('debtChange',{action:'disconnect',account,link:invite.id})
   await get(item.links.settlement,404)
   await get(item.links.peerStatement,404)
+  const light=await counterpart('debtChange',{action:'invite',account:peer,scope:'balances'})
+  const join={action:'join',account,code:light.code,scope:'balances'}
+  await browser('debtChange',join,403)
+  const second=await owner('debtChange',join)
+  const current=await get(item.links.settlement)
+  assert.equal(current.scope,'balances')
+  assert.equal(current.since,null)
+  assert.deepEqual(current.marks,[])
+  assert.equal((await get(links.accounts+'/'+account)).links.peerStatement,undefined)
+  await get(item.links.settlement+'?date=2025-03-13',409)
+  await get(item.links.peerStatement+'?from=2025-03-01&to=2025-03-31',409)
+  assert.equal((await call('settlement',{account})).balances[0].peerAmount,'30.51')
+  await browser('debtChange',{action:'disconnect',account,link:second.id})
   console.log('OK API and MCP debt comparison, private fields, peer-only paging, rights and revocation')
 }
 

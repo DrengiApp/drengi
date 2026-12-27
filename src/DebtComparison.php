@@ -11,10 +11,19 @@ final class DebtComparison
     private int $different = 0;
     private ?string $since = null;
 
-    public function __construct(array $mine, array $theirs, array $pairs)
+    public static function compatible(array $a,array $b): bool
     {
-        foreach ($pairs as [$a,$b]) {
-            if (!isset($mine[$a],$theirs[$b])) continue;
+        return $a['instrument']===$b['instrument'] || !str_starts_with($a['instrument']??'','iso:')
+            || !str_starts_with($b['instrument']??'','iso:');
+    }
+
+    private function __construct(array $ours,array $other)
+    {
+        $mine=$ours['assets'];
+        $theirs=$other['assets'];
+        $agreed=array_column($other['pairs']??[],'peer','own');
+        foreach ($ours['pairs']??[] as ['own'=>$a,'peer'=>$b]) {
+            if (($agreed[$b]??null)!==$a || !isset($mine[$a],$theirs[$b]) || !self::compatible($mine[$a],$theirs[$b])) continue;
             $this->pair($mine[$a],$theirs[$b],true);
             unset($mine[$a],$theirs[$b]);
         }
@@ -22,7 +31,7 @@ final class DebtComparison
         $right = self::instruments($theirs);
         foreach ($mine as $unit) {
             $key = $unit['instrument'];
-            $match = $key && count($left[$key])===1 && count($right[$key]??[])===1 ? $right[$key][0] : null;
+            $match = $key!==null && count($left[$key])===1 && count($right[$key]??[])===1 ? $right[$key][0] : null;
             $this->pair($unit,$match===null?null:$theirs[$match],false);
             if ($match!==null) unset($theirs[$match]);
         }
@@ -32,7 +41,7 @@ final class DebtComparison
     private static function instruments(array $units): array
     {
         $out = [];
-        foreach ($units as $key=>$unit) if ($unit['instrument']) $out[$unit['instrument']][]=$key;
+        foreach ($units as $key=>$unit) if ($unit['instrument']!==null) $out[$unit['instrument']][]=$key;
         return $out;
     }
 
@@ -106,10 +115,14 @@ final class DebtComparison
     }
 
     /** One chronological pass for the selected instant and all independent historical confirmations. */
-    public static function compare(array $mine,array $theirs,array $pairs,string $through,bool $marks=false): array
+    public static function compare(array $mine,array $theirs,string $through,bool $marks=false): array
     {
         Clock::cutoff($through);
-        $state=new self($mine['assets'],$theirs['assets'],$pairs);
+        if (isset($theirs['asOf']) || isset($mine['asOf'])) {
+            Problem::check(($mine['asOf']??null)===$through && ($theirs['asOf']??null)===$through,
+                'Можно сравнить только остатки на момент встречных данных.',409);
+        }
+        $state=new self($mine,$theirs);
         $points=[$through=>[]];
         if ($marks) {
             foreach (['own'=>$mine,'peer'=>$theirs] as $side=>$source) {

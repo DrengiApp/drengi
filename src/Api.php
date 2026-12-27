@@ -212,17 +212,18 @@ final class Api
     {
         if (!getenv('DRENGI_ORIGIN') || !$this->validHost($request) || $request->headers->has('Origin')
             || $request->getContentTypeFormat()!=='json' || strlen($request->getContent())>2048) return new Response('',403);
-        $meta=['origin'=>$this->origin(),'versions'=>[DebtLinks::PROTOCOL]];
         try {
             $peer=new DebtProtocol(Database::open(),$this->origin());
-            return self::json($peer->receive($request->headers->get('Authorization',''),
-                json_decode($request->getContent(),true,8,JSON_THROW_ON_ERROR)));
+            $reply=self::json($peer->receive($request->headers->get('Authorization',''),
+                DebtMessage::decode($request->getContent())));
+            Problem::check(strlen($reply->getContent())<=DebtProtocol::LIMIT,'Выписка больше 16 МиБ.',413);
+            return $reply;
         } catch (Problem $e) {
-            return self::json($meta+['error'=>$e->getCode()===410?'gone':'rejected'],$e->getCode());
+            return self::json(DebtProtocol::error($this->origin(),$e),$e->getCode());
         } catch (\TypeError|\JsonException|\ValueError) {
-            return self::json($meta+['error'=>'invalid'],400);
+            return self::json(['origin'=>$this->origin(),'error'=>'invalid_message','retryable'=>false],400);
         } catch (\Throwable) {
-            return self::json($meta+['error'=>'unavailable'],503);
+            return self::json(['origin'=>$this->origin(),'error'=>'unavailable','retryable'=>true],503);
         }
     }
 
@@ -434,6 +435,8 @@ final class Api
         $edit = fn(string $command,array $data) =>
             (new Editor($db,$zone,$viewer['member'],$viewer['name'],$session))->run($command,$data);
         if ($action==='debtChange') {
+            Problem::check($viewer['admin'] || !in_array($p['action']??null,['invite','join'],true),
+                'Связать счета может администратор бюджета.',403);
             if (($p['action']??'')==='join' && isset($p['newName'])) {
                 $created=$edit('add',['kind'=>'account','name'=>$p['newName'],'debt'=>true,'request'=>$p['request']??null]);
                 $p['account']=$created['op'];

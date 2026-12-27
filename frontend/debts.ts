@@ -4,18 +4,21 @@ import {api,changes,locked,replaced,state,type Line} from './model'
 export type Unit={key:string;name:string;scale:number;code:string;instrument:string|null}
 export type Amount=Pick<Unit,'key'|'code'|'scale'|'name'>&{minor:string}
 export type Side='own'|'peer'
+export type DebtScope='history'|'notes'|'balances'
 export type DebtLink={
+  scope:DebtScope;asOf:string|null
   account:string;id:string;state:'invite'|'join'|'verify'|'active'|'local';notes:boolean;origin:string|null
   checked:string|null;expires:string|null;protocol:number|null;issue:string|null;pendingMark:boolean;markIssue:string|null
   stale:boolean;busy:boolean;equal:boolean|null;differences:{code:string;scale:number;minor:string}[]
 }
 export type Balance={own:Unit|null;peer:Unit|null;manual:boolean;scale:number;ownMinor:string;peerMinor:string;difference:string;since:string|null}
-export type Mark={at:string;through:string;side:Side;amounts:Amount[];changed:boolean;own?:Amount[];peer?:Amount[]}
+export type Mark={at:string;through:string;side:Side;amounts:Amount[];previous:boolean;changed:boolean;own?:Amount[];peer?:Amount[]}
 export type Movement={side:Side;asset:string;moment:string;wall:string;minor:string;running:string;note?:string;line?:Line}
-export type Mapping={number:number;issuer:boolean;pairs:[string,string][]}
-export type Comparison={equal:boolean;through:string;quote:string|null;since:string|null;balances:Balance[];marks:Mark[];mapping:Mapping
-  rows:Movement[];initial:Record<Side,Record<string,string>>;total:number;snapshot:string}
-export type DebtView={status:Omit<DebtLink,'equal'|'differences'>}&(Comparison|{equal:null})
+type Pair={own:string;peer:string}
+export type Mapping={revision:string;pairs:Pair[];proposals:Pair[]}
+export type Comparison={equal:boolean;through:string;quote:string|null;since:string|null;balances:Balance[];marks:Mark[];mapping:Mapping}
+export type DebtStatement=Comparison&{rows:Movement[];initial:Record<Side,Record<string,string>>;total:number;snapshot:string}
+export type DebtView={status:Omit<DebtLink,'equal'|'differences'|'asOf'>}&(DebtStatement|Comparison&{quote:null}|{equal:null})
 
 export const debtInvite=ref(location.hash.startsWith('#debt=')?location.origin+'/'+location.hash:'')
 if(debtInvite.value)history.replaceState(null,'',location.pathname+location.search+'#settlements')

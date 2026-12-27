@@ -26,7 +26,7 @@ final readonly class DebtWorker
         $task=Database::inBook($this->db,$job['book'],static function(Connection $db) use ($id) {
             $db->executeStatement('DELETE FROM debt_links WHERE id=? AND expires<=now()',[$id]);
             return $db->fetchAssociative("UPDATE debt_links SET lease=gen_random_uuid(),due=now()+interval '2 minutes'
-                WHERE id=? AND due<=now() RETURNING id,state,origin,box,notes,etag,lease",[$id]);
+                WHERE id=? AND due<=now() RETURNING id,state,origin,box,scope,protocol,revision,replica IS NOT NULL AS cached,lease",[$id]);
         },true);
         if (!$task) return true;
         $lease=$task['lease'];
@@ -36,7 +36,7 @@ final readonly class DebtWorker
                 $link=$db->fetchAssociative('SELECT * FROM debt_links WHERE id=? AND lease=?',[$id,$lease]);
                 if (!$link) return;
                 if (isset($result['wait'])) {
-                    $db->executeStatement("UPDATE debt_links SET lease=NULL,issue=NULL,due=now()+interval '30 seconds' WHERE id=?",[$id]);
+                    $db->executeStatement("UPDATE debt_links SET lease=NULL,issue=NULL,protocol=?,due=now()+interval '30 seconds' WHERE id=?",[$result['version'],$id]);
                     return;
                 }
                 if (isset($result['box'])) {
@@ -44,18 +44,11 @@ final readonly class DebtWorker
                         issue=NULL,due=now(),box=?,protocol=? WHERE id=?",[$result['box'],$result['version'],$id]);
                     return;
                 }
-                $mapping=DebtLinks::mapping($link);
-                $remote=$result['mapping'];
-                // Pair order is always inviter first. Break simultaneous edits consistently on both servers.
-                if ([$remote['number'],$remote['issuer']]>[$mapping['number'],$mapping['issuer']]) {
-                    $mapping=$remote;
-                    $link['mapping']=json_encode($mapping,JSON_THROW_ON_ERROR);
-                }
                 $error=null;
                 if ($link['pending_mark']) {
                     try {
                         $peer=$result['data']??json_decode($link['replica'],true,16,JSON_THROW_ON_ERROR);
-                        (new DebtLedger($db,$link))->stamp($peer,DebtLinks::pairs($link),
+                        (new DebtLedger($db,$link))->stamp($peer,
                             json_decode($link['pending_mark'],true,8,JSON_THROW_ON_ERROR));
                     } catch (Problem $e) {
                         $error=$e->getMessage();
@@ -63,22 +56,23 @@ final readonly class DebtWorker
                 }
                 $summary=$result['data']===null?null:DebtLedger::summary($result['data'],Clock::utc('now'));
                 $db->executeStatement("UPDATE debt_links SET replica=coalesce(?::jsonb,replica),summary=coalesce(?::jsonb,summary),
-                    etag=?,mapping=?,protocol=?,
-                    pending_mark=NULL,mark_issue=?,lease=NULL,issue=NULL,checked=clock_timestamp(),due=now()+interval '5 minutes'
+                    revision=?,pending_mark=NULL,mark_issue=?,lease=NULL,issue=NULL,checked=clock_timestamp(),due=now()+interval '5 minutes'
                     WHERE id=?",[$result['data']===null?null:json_encode($result['data'],JSON_THROW_ON_ERROR),
                         $summary===null?null:json_encode($summary,JSON_THROW_ON_ERROR),
-                        $result['etag'],$link['mapping'],$result['version'],$error,$id]);
+                        $result['revision'],$error,$id]);
             },true);
         } catch (\Throwable $e) {
             Database::inBook($this->db,$job['book'],static function(Connection $db) use ($e,$id,$lease,$task) {
-                if ($e instanceof Problem && $e->getCode()===410 && $task['state']!=='join') {
+                if ($e instanceof Problem && $e->getCode()===410 && ($e->fields['error']??null)==='link_gone'
+                    && $task['state']!=='join') {
                     $db->executeStatement('DELETE FROM debt_links WHERE id=? AND lease=?',[$id,$lease]);
                     return;
                 }
                 $message=$e instanceof Problem?$e->getMessage():'Не удалось обновить взаиморасчёты.';
-                $db->executeStatement("UPDATE debt_links SET issue=?,lease=NULL,due=now()+interval '1 minute',
+                $retry=!($e instanceof Problem) || ($e->fields['retryable']??true);
+                $db->executeStatement("UPDATE debt_links SET issue=?,lease=NULL,due=CASE WHEN ? THEN now()+interval '1 minute' ELSE expires END,
                     mark_issue=CASE WHEN pending_mark IS NOT NULL THEN 'Не удалось проверить остатки. Подтверди заново.' ELSE mark_issue END,
-                    pending_mark=NULL WHERE id=? AND lease=?",[$message,$id,$lease]);
+                    pending_mark=NULL WHERE id=? AND lease=?",[$message,(int)$retry,$id,$lease]);
             },true);
         }
         return true;

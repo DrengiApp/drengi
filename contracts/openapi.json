@@ -1389,7 +1389,7 @@
       "get": {
         "operationId": "getSettlement",
         "summary": "Взаиморасчёты на выбранный момент по всем валютам",
-        "description": "Требуется право transactions:read. Выбери один из параметров date и through или пропусти оба для текущего момента. Знаки приведены к своему бюджету. Плюс означает долг перед ним.",
+        "description": "Требуется право transactions:read. Выбери один из параметров date и through или пропусти оба для текущего момента. В режиме balances пропусти оба параметра. Знаки приведены к своему бюджету. Плюс означает долг перед ним.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
@@ -1415,7 +1415,7 @@
       "get": {
         "operationId": "getPeerStatement",
         "summary": "Встречная выписка по связанному долговому счёту",
-        "description": "Требуется право transactions:read. Знаки приведены к своему бюджету. Ключи валют действуют в рамках связи. При смене снимка повтори выборку с первой страницы.",
+        "description": "Требуется право transactions:read и связь с историей. Знаки приведены к своему бюджету. Ключи валют действуют в рамках связи. При смене снимка повтори выборку с первой страницы.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
@@ -2400,7 +2400,7 @@
         "type": "object",
         "required": ["key","code","name","scale"],
         "properties": {
-          "key": {"type":"string","pattern":"^u[a-f0-9]{32}$"},
+          "key": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"},
           "name": {"type":"string"},
           "code": {"type":"string"},
           "scale": {"type":"integer","minimum":0,"maximum":18},
@@ -2425,11 +2425,12 @@
       },
       "DebtMark": {
         "type": "object",
-        "required": ["at","through","side","changed","amounts"],
+        "required": ["at","through","side","previous","changed","amounts"],
         "properties": {
           "at": {"type":"string","format":"date-time"},
           "through": {"type":"string","format":"date-time"},
           "side": {"type":"string","enum":["own","peer"]},
+          "previous": {"type":"boolean","description":"Подтверждение из прежней связи"},
           "changed": {"type":"boolean"},
           "amounts": {"type":"array","items":{"$ref":"#/components/schemas/DebtUnit"}},
           "own": {"type":"array","items":{"$ref":"#/components/schemas/DebtUnit"}},
@@ -2438,11 +2439,12 @@
       },
       "Settlement": {
         "type": "object",
-        "required": ["accountId","timezone","through","equal","since","local","checked","stale","notes","balances","marks","links"],
+        "required": ["accountId","timezone","through","equal","since","local","checked","stale","scope","notes","balances","marks","links"],
         "properties": {
           "accountId": {"type":"string"},
           "timezone": {"type":"string"},
-          "through": {"type":"string","format":"date-time"},
+          "scope": {"type":"string","enum":["history","notes","balances"]},
+          "through": {"type":["string","null"],"format":"date-time","description":"Момент сравнения. В режиме balances его задаёт другая сторона. До первой загрузки возможен null."},
           "equal": {"type":["boolean","null"],"description":"null до первой успешной загрузки"},
           "since": {"type":["string","null"],"format":"date-time","description":"Начало текущего расхождения. При расхождении с начальных остатков и при совпадении равно null."},
           "local": {"type":"boolean"},

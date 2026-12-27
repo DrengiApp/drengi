@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mutual Balance Protocol v2",
+  "oneOf": [{"$ref":"#/$defs/request"},{"$ref":"#/$defs/success"},{"$ref":"#/$defs/error"}],
+  "$defs": {
+    "origin": {"type":"string","pattern":"^https://(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"},
+    "scope": {"enum":["history","notes","balances"]},
+    "versions": {"type":"array","minItems":1,"maxItems":16,"uniqueItems":true,"items":{"type":"integer","minimum":1,"maximum":65535}},
+    "grant": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "revision": {"type":"string","pattern":"^[!-~]{1,128}$"},
+    "key": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"},
+    "instrument": {"type":["string","null"],"pattern":"^(?:iso:[A-Z]{3}|(?!iso:)[!-~]{1,256})$"},
+    "scale": {"type":"integer","minimum":0,"maximum":18},
+    "minor": {"type":"string","pattern":"^-?[1-9][0-9]{0,39}$"},
+    "opening": {"type":"string","pattern":"^(?:0|-?[1-9][0-9]{0,39})$"},
+    "moment": {"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$","format":"date-time"},
+    "wall": {"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"},
+    "pair": {"type":"object","additionalProperties":false,"required":["own","peer"],"properties":{"own":{"$ref":"#/$defs/key"},"peer":{"$ref":"#/$defs/key"}}},
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key","code","name","scale","instrument","opening"],
+      "properties": {
+        "key": {"$ref":"#/$defs/key"},
+        "code": {"type":"string","maxLength":64,"pattern":"^[^\u0000]*$"},
+        "name": {"type":"string","maxLength":160,"pattern":"^[^\u0000]*$"},
+        "scale": {"$ref":"#/$defs/scale"},
+        "instrument": {"$ref":"#/$defs/instrument"},
+        "opening": {"$ref":"#/$defs/opening"}
+      }
+    },
+    "balance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key","scale","instrument","minor"],
+      "properties": {
+        "key": {"$ref":"#/$defs/key"},
+        "code": {"type":"string","maxLength":64,"pattern":"^[^\u0000]*$"},
+        "name": {"type":"string","maxLength":160,"pattern":"^[^\u0000]*$"},
+        "scale": {"$ref":"#/$defs/scale"},
+        "instrument": {"$ref":"#/$defs/instrument"},
+        "minor": {"$ref":"#/$defs/minor"}
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset","moment","wall","minor"],
+      "properties": {"asset":{"$ref":"#/$defs/key"},"moment":{"$ref":"#/$defs/moment"},"wall":{"$ref":"#/$defs/wall"},"minor":{"$ref":"#/$defs/minor"}}
+    },
+    "notedRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset","moment","wall","minor","note"],
+      "properties": {
+        "asset": {"$ref":"#/$defs/key"},
+        "moment": {"$ref":"#/$defs/moment"},
+        "wall": {"$ref":"#/$defs/wall"},
+        "minor": {"$ref":"#/$defs/minor"},
+        "note": {"type":"string","maxLength":32767,"pattern":"^[^\u0000]*$"}
+      }
+    },
+    "amount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key","code","name","scale","minor"],
+      "properties": {
+        "key": {"$ref":"#/$defs/key"},
+        "code": {"type":"string","maxLength":64,"pattern":"^[^\u0000]*$"},
+        "name": {"type":"string","maxLength":160,"pattern":"^[^\u0000]*$"},
+        "scale": {"$ref":"#/$defs/scale"},
+        "minor": {"$ref":"#/$defs/minor"}
+      }
+    },
+    "mark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at","through","previous","amounts"],
+      "properties": {"at":{"$ref":"#/$defs/moment"},"through":{"$ref":"#/$defs/moment"},"previous":{"type":"boolean"},"amounts":{"type":"array","items":{"$ref":"#/$defs/amount"}}}
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assets","rows","marks","pairs"],
+      "properties": {
+        "assets": {"type":"array","items":{"$ref":"#/$defs/asset"}},
+        "rows": {"type":"array","items":{"$ref":"#/$defs/row"}},
+        "marks": {"type":"array","items":{"$ref":"#/$defs/mark"}},
+        "pairs": {"type":"array","items":{"$ref":"#/$defs/pair"}}
+      }
+    },
+    "notedData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assets","rows","marks","pairs"],
+      "properties": {
+        "assets": {"type":"array","items":{"$ref":"#/$defs/asset"}},
+        "rows": {"type":"array","items":{"$ref":"#/$defs/notedRow"}},
+        "marks": {"type":"array","items":{"$ref":"#/$defs/mark"}},
+        "pairs": {"type":"array","items":{"$ref":"#/$defs/pair"}}
+      }
+    },
+    "join": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action","origin","versions","scope","grant"],
+      "properties": {
+        "action": {"const":"join"},
+        "origin": {"$ref":"#/$defs/origin"},
+        "versions": {"$ref":"#/$defs/versions"},
+        "scope": {"$ref":"#/$defs/scope"},
+        "grant": {"$ref":"#/$defs/grant"}
+      }
+    },
+    "bind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action","origin","version","scope","grant"],
+      "properties": {"action":{"const":"bind"},"origin":{"$ref":"#/$defs/origin"},"version":{"const":2},"scope":{"$ref":"#/$defs/scope"},"grant":{"$ref":"#/$defs/grant"}}
+    },
+    "read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action","origin","version","scope"],
+      "properties": {
+        "action": {"const":"read"},
+        "origin": {"$ref":"#/$defs/origin"},
+        "version": {"const":2},
+        "scope": {"enum":["history","notes"]},
+        "revision": {"$ref":"#/$defs/revision"}
+      }
+    },
+    "readBalances": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action","origin","version","scope"],
+      "properties": {"action":{"const":"read"},"origin":{"$ref":"#/$defs/origin"},"version":{"const":2},"scope":{"const":"balances"}}
+    },
+    "accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","version","scope"],
+      "properties": {"origin":{"$ref":"#/$defs/origin"},"version":{"const":2},"scope":{"$ref":"#/$defs/scope"}}
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","version","scope","kind","data"],
+      "properties": {
+        "origin": {"$ref":"#/$defs/origin"},
+        "version": {"const":2},
+        "scope": {"const":"history"},
+        "kind": {"const":"snapshot"},
+        "revision": {"$ref":"#/$defs/revision"},
+        "data": {"$ref":"#/$defs/data"}
+      }
+    },
+    "notedSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","version","scope","kind","data"],
+      "properties": {
+        "origin": {"$ref":"#/$defs/origin"},
+        "version": {"const":2},
+        "scope": {"const":"notes"},
+        "kind": {"const":"snapshot"},
+        "revision": {"$ref":"#/$defs/revision"},
+        "data": {"$ref":"#/$defs/notedData"}
+      }
+    },
+    "unchanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","version","scope","kind","revision"],
+      "properties": {
+        "origin": {"$ref":"#/$defs/origin"},
+        "version": {"const":2},
+        "scope": {"enum":["history","notes"]},
+        "kind": {"const":"unchanged"},
+        "revision": {"$ref":"#/$defs/revision"}
+      }
+    },
+    "balances": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","version","scope","kind","asOf","balances","pairs"],
+      "properties": {
+        "origin": {"$ref":"#/$defs/origin"},
+        "version": {"const":2},
+        "scope": {"const":"balances"},
+        "kind": {"const":"balances"},
+        "asOf": {"$ref":"#/$defs/moment"},
+        "balances": {"type":"array","items":{"$ref":"#/$defs/balance"}},
+        "pairs": {"type":"array","items":{"$ref":"#/$defs/pair"}}
+      }
+    },
+    "unsupported": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","retryable","error","versions"],
+      "properties": {"origin":{"$ref":"#/$defs/origin"},"retryable":{"const":false},"error":{"const":"unsupported_version"},"versions":{"$ref":"#/$defs/versions"}}
+    },
+    "temporary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","error","retryable"],
+      "properties": {"origin":{"$ref":"#/$defs/origin"},"error":{"enum":["pairing_pending","unavailable"]},"retryable":{"const":true}}
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","retryable","error"],
+      "properties": {
+        "origin": {"$ref":"#/$defs/origin"},
+        "retryable": {"const":false},
+        "error": {"enum":["unauthorized","scope_mismatch","grant_conflict","invalid_message","invalid_amount","too_large"]},
+        "field": {"type":"string"}
+      }
+    },
+    "gone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin","retryable","error"],
+      "properties": {"origin":{"$ref":"#/$defs/origin"},"retryable":{"const":false},"error":{"const":"link_gone"}}
+    },
+    "request": {"oneOf":[{"$ref":"#/$defs/join"},{"$ref":"#/$defs/bind"},{"$ref":"#/$defs/read"},{"$ref":"#/$defs/readBalances"}]},
+    "success": {"oneOf":[{"$ref":"#/$defs/accepted"},{"$ref":"#/$defs/snapshot"},{"$ref":"#/$defs/notedSnapshot"},{"$ref":"#/$defs/unchanged"},{"$ref":"#/$defs/balances"}]},
+    "error": {"oneOf":[{"$ref":"#/$defs/unsupported"},{"$ref":"#/$defs/temporary"},{"$ref":"#/$defs/failure"},{"$ref":"#/$defs/gone"}]}
+  }
+}
