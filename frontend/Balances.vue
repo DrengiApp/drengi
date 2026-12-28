@@ -43,9 +43,13 @@ const sum=(rows:MoneyRow[])=>{
   const totals=sums(rows)
   return state.value!.assets.filter(c=>Object.hasOwn(totals,c.id)).map(c=>({asset:c.id,minor:String(totals[c.id])}))
 }
-type Node={key:string;label:string;level:number;icon?:string;account?:Item;balances:MoneyRow[];folded?:boolean;incomplete?:boolean}
+type Node={key:string;label:string;children?:Node[];icon?:string;account?:Item;balances:MoneyRow[];folded?:boolean;incomplete?:boolean}
 const view=computed(()=>{
-  const tree:Node[]=[],included:MoneyRow[]=[]
+  const tree:(Node & {guides:boolean[]})[]=[],included:MoneyRow[]=[]
+  function append(node:Node,guides:boolean[]=[]){
+    tree.push({...node,guides})
+    node.children?.forEach((child,i,siblings)=>append(child,[...guides,i<siblings.length-1]))
+  }
   const objects=state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (options.archive||!archivedBy.value.has(o.id)))
   if(prefs.favoriteAccounts.length)objects.sort(favoriteOrder(prefs.favoriteAccounts,new Set(objects.map(o=>o.id))))
   const children=Map.groupBy(objects,o=>o.parent)
@@ -89,17 +93,17 @@ const view=computed(()=>{
     const excluded=section==='excluded'
     const folded=excluded?!include.value:!account.value&&!q.value&&prefs.folded.includes(section)
     const counted=!excluded||!folded
-    function branch(parent:string|null, level:number){
+    function branch(parent:string|null){
       const nodes:Node[]=[],values:MoneyRow[]=[]
       let incomplete=false
       for(const o of children.get(parent)||[]){
         const key=section+':'+o.id
         if(o.kind==='folder'){
-          const below=branch(o.id,level+1)
+          const below=branch(o.id)
           if(!below.nodes.length)continue
           const folded=!account.value&&!q.value&&prefs.folded.includes(key)
-          nodes.push({key,level,label:o.name,icon:o.icon,folded,balances:folded?sum(below.values):[],incomplete:folded&&below.incomplete})
-          if(!folded)nodes.push(...below.nodes)
+          nodes.push({key,label:o.name,icon:o.icon,folded,children:folded?undefined:below.nodes,
+            balances:folded?sum(below.values):[],incomplete:folded&&below.incomplete})
           values.push(...below.values)
           if(below.incomplete)incomplete=true
           continue
@@ -108,19 +112,21 @@ const view=computed(()=>{
         if(balances===undefined)continue
         // Ordinary folded folders still count. One debt can appear on both sides.
         if(counted)ids.add(o.id)
-        nodes.push({key,level,label:o.name,account:o,balances:balances||[],incomplete:!balances})
+        nodes.push({key,label:o.name,account:o,balances:balances||[],incomplete:!balances})
         if(balances)values.push(...balances)
         else incomplete=true
       }
       return {nodes,values,incomplete}
     }
-    const block=branch(null,title?1:0)
+    const block=branch(null)
     if(!block.nodes.length)continue
-    if(title)tree.push({key:section,label:title,level:0,folded,balances:folded&&!excluded?sum(block.values):[],incomplete:folded&&!excluded&&block.incomplete})
-    if(!folded)tree.push(...block.nodes)
+    if(title)append({key:section,label:title,folded,children:folded?undefined:block.nodes,
+      balances:folded&&!excluded?sum(block.values):[],incomplete:folded&&!excluded&&block.incomplete})
+    else if(!folded)for(const node of block.nodes)append(node)
     if(counted)included.push(...block.values)
   }
-  return {tree,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
+  const levels=tree.reduce((max,o)=>Math.max(max,o.guides.length),1)
+  return {tree,levels,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
     asset:missing.size===1?[...missing][0]:undefined}
 })
 function open(id:string){return destination('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
@@ -165,15 +171,16 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
       <button class="chip" v-if="!prefs.balanceFilters&&q" @click="search=''">{{search}}<Icon name="close"/></button>
       <button v-if="view.missing" class="link incomplete" @click="go('catalog',{tab:'asset',from:asof,asset:view.asset})">Нет курса · {{view.missing}}</button>
     </div>
-    <div class="balance-body">
+    <div class="balance-body" :style="{'--levels':view.levels}">
       <Notice :error="error"/>
       <p v-if="!view.tree.length && !error" class="empty">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
-      <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.level}">
+      <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.guides.length}">
+        <span v-if="o.guides.length" class="twigs" aria-hidden="true"><i v-for="(trunk,k) in o.guides" :key="k" :class="{trunk}"></i></span>
         <button v-if="o.account&&discrepancy(o.account.id)" class="debt-flag" :class="{stale:linked[o.account.id].stale}"
           :aria-label="(linked[o.account.id].asOf?'Остатки расходились при сверке':'Остатки расходятся сейчас')+' · '+o.label"
           :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
           @click="go('settlements',{account:o.account.id})">≠</button>
-        <component :is="o.account?'a':'button'" :class="o.account?'balance-row':['group-row',{root:!o.level}]" :aria-expanded="o.account?undefined:!o.folded"
+        <component :is="o.account?'a':'button'" :class="o.account?'balance-row':['group-row',{root:!o.guides.length}]" :aria-expanded="o.account?undefined:!o.folded"
           :title="o.account?'Открыть выписку · '+path(o.account.id):undefined"
           :disabled="!!(q||account)&&!o.account&&o.key!=='excluded'"
           v-bind="o.account?open(o.account.id):{onClick:()=>fold(o.key)}">

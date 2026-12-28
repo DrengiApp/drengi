@@ -1265,6 +1265,9 @@ async function test(browser) {
   assert.equal(await balancePicker.innerText(),'€')
   assert.equal(await friend.count(),2)
   const oldEUR=await total()
+  const deposit=ui('.balance-row').filter({hasText:'Депозит'})
+  const labelX=row=>row.locator('.folder-label span,.account-label span').evaluate(label=>label.getBoundingClientRect().x)
+  assert.ok(await labelX(deposit)-await labelX(group('Мои счета'))>=16,'Child account is indented past the folder label')
   await group('Мои счета').click()
   assert.ok(await group('Мои счета').locator('.money').count()>=3)
   assert.ok(await group('Мои счета').evaluate(row=>{
@@ -1344,6 +1347,8 @@ async function test(browser) {
   assert.match(debtCsv[2],/^Иван,-60\.30,\$/)
   await field('Найти счёт').fill('Депозит')
   assert.equal(await ui('.balance-row').count(),1)
+  assert.equal(await ui('.branch .twigs i').count(),1)
+  assert.equal(await ui('.branch .twigs .trunk').count(),0,'The line ends at the last visible account')
   assert.equal(await total(),await firstBalance())
   await field('Найти счёт').fill('')
   await group('Мои счета').click()
