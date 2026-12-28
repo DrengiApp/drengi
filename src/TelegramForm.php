@@ -127,17 +127,64 @@ final class TelegramForm
         return in_array($d['kind'],['transfer','exchange'],true);
     }
 
+    private function changeKind(array $draft, string $kind): array
+    {
+        // Always map the original sides. An intermediate, incomplete choice must not replace them.
+        $old = $draft['original']??$draft;
+        $keep = array_intersect_key($draft,array_flip(['when','zone','fold','linked','addedLinks','unlinked','incomingCount']));
+        if (!isset($draft['fold'])) unset($old['fold']);
+        if ($kind===$old['kind']) return array_replace($old,$keep);
+        $d = $keep+['original'=>$old]+array_intersect_key($old,array_flip([
+            'op','version','web','ids','account','asset','amount','note','tags',
+        ]))+$this->fresh($kind);
+        if (self::paired($old)) {
+            if (self::paired($d)) {
+                $d = ['kind'=>$kind,'toAccount'=>$kind==='transfer'?'':$old['account'],
+                    'toAsset'=>$old['toAsset']??'','received'=>$old['toAsset']===null?'':$old['received']]+$keep+$old+['original'=>$old];
+            } else {
+                Problem::check($draft['fee']==='','В чате нельзя перенести комиссию в отдельную позицию. Открой операцию на сайте или явно убери комиссию.');
+                $credit = [];
+                foreach (['note','tags'] as $field) $credit[$field]=$old['different'][$field][1]??$old[$field];
+                $d = TagNotes::joined($old,$credit)+$d;
+                $d['ids'] = [$old['ids'][(int)($kind==='income')]];
+                if ($kind==='income') {
+                    $d['account'] = $old['kind']==='transfer' ? $old['toAccount'] : $old['account'];
+                    $d['asset'] = $old['toAsset']??$old['asset'];
+                    $d['amount'] = $old['toAsset']===null ? $old['amount'] : $old['received'];
+                }
+            }
+        } elseif ($old['kind']==='income' && self::paired($d)) {
+            $d['ids'] = [null,$old['ids'][0]];
+            if ($kind==='transfer') {
+                $d['toAccount'] = $old['account'];
+                $d['account'] = '';
+            } else {
+                $d['toAsset'] = $old['asset'];
+                $d['received'] = $old['amount'];
+                $d['asset'] = $d['amount'] = '';
+            }
+        }
+        return $d;
+    }
+
     public function revise(?array $draft, array $patch): array
     {
         $kind = $patch['kind']??$draft['kind']??'';
-        if (!$draft || $draft['kind']!==$kind) {
-            Problem::check(!isset($draft['op']),'У сохранённой операции нельзя менять вид.');
+        if (isset($draft['op']) && $draft['kind']!==$kind) {
+            $draft = $this->changeKind($draft,$kind);
+        } elseif (!$draft || $draft['kind']!==$kind) {
             $keep = $draft ? array_intersect_key($draft,array_flip(['when','account','asset','amount','note','tags','linked','addedLinks'])) : [];
             $draft = $keep+$this->fresh($kind,true);
             if (!$keep && isset($patch['account']) && !isset($patch['asset'])) {
                 $draft['asset'] = $this->currency($patch['account'],true);
             }
             $draft['recent'] = !$keep && ($this->budget['recent']??null)===$draft['asset'];
+        }
+        if ($kind==='transfer' && ($draft['original']['kind']??null)==='income' && $draft['toAsset']===null
+            && isset($patch['asset']) && $patch['asset']!==$draft['asset'] && !isset($patch['toAsset'])) {
+            $draft['toAsset']=$draft['asset'];
+            $draft['received']=$draft['amount'];
+            $draft['amount']='';
         }
         if (isset($patch['asset'])) $draft['recent'] = false;
         if (array_key_exists('when',$patch) && $patch['when']!==$draft['when']) unset($draft['fold']);
@@ -212,7 +259,7 @@ final class TelegramForm
     public function open(string $op): array
     {
         $operation = $this->read->operation($op,false);
-        $lines = $operation['lines'];
+        $lines = PostingRules::ordered($operation['lines']);
         $first = $lines[0];
         $paired = self::paired($first);
         Problem::check(isset(self::KINDS[$first['kind']]) && ($paired ? in_array(count($lines),[2,3],true) : count($lines)===1),

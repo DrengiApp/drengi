@@ -281,31 +281,67 @@ final class Editor
         return trim($text);
     }
 
+    /** Keep each surviving posting's identity. A newly created opposite side inherits its author and clock. */
+    private function conversion(array $before, array $items): ?int
+    {
+        $from = $before[0]['kind'];
+        $to = $items[0]['kind']??'';
+        if ($from===$to) return null;
+        Problem::check(!$this->db->fetchOne('SELECT 1 FROM receipts WHERE op=? AND NOT completed',[$before[0]['op']]),
+            'Сначала заверши разбор чека. До этого операция должна оставаться расходом.',409);
+        $wasPair = in_array($from,['transfer','exchange'],true);
+        $pair = in_array($to,['transfer','exchange'],true);
+        if ($wasPair && $pair) {
+            Problem::check(($items[0]['id']??null)===$before[0]['id'] && ($items[1]['id']??null)===$before[1]['id'],
+                'При смене перевода на обмен или обратно сохрани обе стороны.');
+        } elseif ($wasPair) {
+            $side = (int)($to==='income');
+            Problem::check(($items[0]['id']??null)===$before[$side]['id']
+                && !in_array($before[1-$side]['id'],array_column($items,'id'),true),
+                'Для расхода сохрани списание, для дохода — зачисление. Убери вторую сторону.');
+        } elseif ($pair) {
+            Problem::check(count($before)===1,'В перевод или обмен можно превратить только одиночный расход или доход.');
+            $side = (int)($from==='income');
+            Problem::check(($items[$side]['id']??null)===$before[0]['id'],
+                'Сохрани расход на стороне списания, а доход — на стороне зачисления.');
+            return 1-$side;
+        } else {
+            Problem::check((bool)array_intersect(array_column($before,'id'),array_column($items,'id')),
+                'Для смены вида сохрани исходную позицию.');
+        }
+        return null;
+    }
+
     private function validate(array $data, array $before, callable $createTag, ?ApiTransaction $prepareLines=null): array
     {
         $items = $data['lines'] ?? [];
+        $before = PostingRules::ordered($before);
         // Map partial updates only after replay and version checks, while the book is locked.
         if ($prepareLines) $items = $prepareLines($items,$before);
         $limit = $this->purchaseAuthor!==null ? 1000 : max(150,count($before));
         // Splitting an imported expense also preserves an unknown (NULL) author.
         $author = $this->purchaseAuthor!==null && $before ? $before[0]['author'] : ($this->purchaseAuthor??$this->member);
         Problem::check(is_array($items) && array_is_list($items) && count($items)>=1 && count($items)<=$limit, 'Нужны позиции операции.');
+        $opposite = $before ? $this->conversion($before,$items) : null;
         $existing = array_column($before,null,'id');
         $refs = $this->db->fetchAllKeyValue('SELECT id,kind FROM objects');
         $notes = new TagNotes(TagNotes::names($this->db));
         $defaults = [];
         $assets = $this->db->fetchFirstColumn('SELECT id FROM assets');
         $out = [];
-        foreach ($items as $item) {
+        foreach ($items as $index=>$item) {
             $old = null;
             if (!empty($item['id'])) {
                 $old = $existing[$item['id']] ?? null;
                 Problem::check((bool)$old, 'Строка операции изменилась.',409);
                 unset($existing[$item['id']]);
+            } elseif ($index===$opposite) {
+                $old = $before[0];
+                $old['original'] = null;
             }
             $kind = $item['kind'] ?? '';
             $account = $item['account'] ?? '';
-            $ref = array_key_exists('ref',$item) ? $item['ref'] : ($old['ref']??null);
+            $ref = array_key_exists('ref',$item) ? $item['ref'] : (($old['kind']??null)===$kind ? $old['ref'] : null);
             if (($ref===null || $ref==='') && ($kind==='expense' || $kind==='income')) {
                 $type = $kind==='expense' ? 'category' : 'source';
                 if ($kind==='expense' && in_array($items[0]['kind']??null,['transfer','exchange'],true)) {
@@ -340,11 +376,17 @@ final class Editor
             if (isset($item['previousNote'])) {
                 Problem::check($old && $old['note']===$item['previousNote'],'Тег переименовали. Открой операцию заново.',409);
             }
-            if (isset($old['mentions']) && !($item['manualTags']??false)) {
+            $joined = $index===0 && in_array($old['kind']??null,['transfer','exchange'],true)
+                && in_array($kind,['expense','income'],true);
+            if (($joined || isset($old['mentions'])) && !($item['manualTags']??false)) {
                 // Older clients and partial API edits submit the union, including derived tags.
                 $removed=array_diff($old['tags'],$tags);
-                if ($removed && $old['note']===$note) $note=TagNotes::detach($old,$removed,$notes->names,false)['note'];
-                $tags=array_values(array_diff($tags,array_diff($old['tags'],TagNotes::manual($old))));
+                if ($removed && isset($old['mentions']) && $old['note']===$note) $note=TagNotes::detach($old,$removed,$notes->names,false)['note'];
+                // A mention on either side stays a mention unless also assigned manually on one side.
+                $derived = $joined
+                    ? array_diff([...$before[0]['tags'],...$before[1]['tags']],TagNotes::manual($before[0]),TagNotes::manual($before[1]))
+                    : array_diff($old['tags'],TagNotes::manual($old));
+                $tags=array_values(array_diff($tags,$derived));
             }
             $mentions=null;
             if (str_contains($note,'[') && (!$old || $note!==$old['note'] || isset($old['mentions']))) {
@@ -359,10 +401,6 @@ final class Editor
             ];
         }
         $kind = $out[0]['kind'];
-        if ($before) {
-            $oldKind = current(array_intersect(['transfer','exchange','expense','income'],array_column($before,'kind')));
-            Problem::check($kind===$oldKind, 'Нельзя изменить вид операции.');
-        }
         PostingRules::operation($out);
         if (!in_array($kind,['transfer','exchange'],true)) {
             Problem::check(count(array_unique(array_map(fn($item)=>substr($item['when'],0,10),$items)))===1

@@ -21,13 +21,13 @@ final class ApiTransaction
         foreach ($items as $item) {
             if (!$before || ($item['add']??null)===true) {
                 if ($before) unset($item['add']);
-                $added[] = $this->line($item,[],$before[0]??null);
+                $added[] = $item;
                 continue;
             }
             $id = $item['id']??null;
             Problem::check(is_string($id) && isset($rows[$id]) && !isset($seen[$id]),
                 'Укажи id каждой изменяемой позиции один раз. Для новой позиции передай add=true.');
-            $seen[$id] = true;
+            $seen[$id] = $item;
             unset($item['id']);
             if ($item===['remove'=>true]) {
                 unset($rows[$id]);
@@ -35,24 +35,41 @@ final class ApiTransaction
                 $rows[$id] = $this->line($item,$rows[$id]);
             }
         }
-        $lines = array_merge(array_values($rows),$added);
-        // An imported transfer can list the credit or the fee before the debit.
-        if ($before && array_intersect(['transfer','exchange'],array_column($before,'kind'))) {
-            $order = static fn($l)=>$l['kind']==='expense'?2:(int)($l['minor']>0);
-            usort($lines,static fn($a,$b)=>$order($a)<=>$order($b));
+        $lines = array_values($rows);
+        $first = $lines[0]??null;
+        $wasPair = $before && in_array($before[0]['kind'],['transfer','exchange'],true);
+        if ($wasPair && $first && in_array($first['kind'],['expense','income'],true)) {
+            $patch = $seen[$first['id']]??[];
+            $both = TagNotes::joined($before[0],$before[1]);
+            if (!array_key_exists('note',$patch)) $lines[0]['note'] = $both['note'];
+            if (!isset($patch['tagIds'])) $lines[0]['tags'] = $both['tags'];
         }
-        return $lines;
+        foreach ($added as $item) {
+            $defaults = [];
+            // The missing side of a conversion inherits the retained side, regardless of patch order.
+            if (!$wasPair && $first && in_array($first['kind'],['transfer','exchange'],true)
+                && ($item['type']??null)===$first['kind']) {
+                $defaults = array_intersect_key($first,array_flip(['kind','account','asset','when','wall','moment','zone','note','tags']));
+                $defaults['minor'] = $first['minor']<0 ? substr($first['minor'],1) : '-'.$first['minor'];
+            }
+            $lines[] = $this->line($item,$defaults,$before[0]??null);
+        }
+        return $before ? PostingRules::ordered($lines) : $lines;
     }
 
     private function line(array $item, array $row, ?array $first=null): array
     {
-        $kind = $row['kind']??$item['type']??null;
+        $kind = array_key_exists('type',$item) ? $item['type'] : ($row['kind']??null);
         Problem::check(in_array($kind,['expense','income','transfer','exchange'],true),'Проверь тип позиции.');
+        if ($row && $row['kind']!==$kind) {
+            $row['ref'] = null;
+            if ($kind==='income') $row['minor'] = ltrim($row['minor'],'-');
+            if ($kind==='expense') $row['minor'] = '-'.ltrim($row['minor'],'-');
+        }
         $fields = ['accountId'=>'account','assetId'=>'asset','note'=>'note','minor'=>'minor'];
         if ($kind==='expense') $fields['categoryId'] = 'ref';
         if ($kind==='income') $fields['sourceId'] = 'ref';
-        $allowed = [...array_keys($fields),'occurredAt','tagIds','amount'];
-        if (!$row) $allowed[] = 'type';
+        $allowed = [...array_keys($fields),'type','occurredAt','tagIds','amount'];
         Problem::check($item && !array_diff(array_keys($item),$allowed),'Неизвестное или недоступное поле позиции.');
         Problem::check(!array_key_exists('amount',$item) || !array_key_exists('minor',$item),'Выбери amount или minor.');
         if (!$row || (isset($item['assetId']) && $item['assetId']!==$row['asset'])) {

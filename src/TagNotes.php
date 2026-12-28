@@ -118,6 +118,14 @@ final class TagNotes
         return $row['mentions']['manual']??$row['tags'];
     }
 
+    /** Collapsing a pair must keep annotations added to just one side. */
+    public static function joined(array $from, array $to): array
+    {
+        $notes = array_filter([$from['note'],$to['note']],static fn($s)=>$s!=='');
+        return ['note'=>implode("\n",array_unique($notes)),
+            'tags'=>array_values(array_unique([...$from['tags'],...$to['tags']]))];
+    }
+
     public static function translate(array &$row, callable $map): void
     {
         $row['tags']=array_map($map,$row['tags']);

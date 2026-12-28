@@ -271,6 +271,8 @@ final class TelegramDialog
                 return $this->show(TelegramScreen::settings($form,$this->books),$new);
             case 'create':
                 return $this->editor($form->fresh($arg));
+            case 'kind':
+                return $this->editor($form->revise($d,['kind'=>$arg]));
             case 'edit':
                 $this->state['receipt'] = $arg;
                 return $this->editor($form->open($receipt['op']),true,'Редактирование');

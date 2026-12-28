@@ -216,7 +216,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
       </div>
       <div class="between wrap">
         <a v-if="row.op" class="link" v-bind="operation({...card,op:row.op})">
-          <Icon name="list" :size="16"/>Расход в журнале
+          <Icon name="list" :size="16"/>Операция в журнале
           <Money v-if="original" :asset="original.asset" :n="original.minor"/>
         </a>
         <small v-else>{{row.completed?'Без списания':'Деньги пока не списаны'}}</small>
@@ -391,7 +391,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
     <button class="primary" @click="set(newer);ask=undefined">Загрузить</button>
   </Modal>
   <Modal v-if="ask==='delete'" title="Удалить чек?" @close="ask=undefined">
-    <p>Чек и его вложения будут удалены. Расход в журнале и сохранённые правила останутся.</p>
+    <p>Чек и его вложения будут удалены. Операция в журнале и сохранённые правила останутся.</p>
     <button class="danger" @click="change('delete')">Удалить чек</button>
   </Modal>
   <Modal v-if="ask==='retry'" title="Распознать чек заново?" @close="ask=undefined">

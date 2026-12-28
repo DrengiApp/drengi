@@ -273,6 +273,19 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame($original['op'],$review['matches'][0]['op']);
         $row = $this->inbox->change(['id'=>$id,'version'=>$review['receipt']['revision'],'action'=>'link',
             'op'=>$original['op'],'opVersion'=>$original['version']])['receipt'];
+        $convert = function () use ($original) {
+            $op=$this->read->operation($original['op'],false);
+            foreach ($op['lines'] as &$item) {
+                $item=['kind'=>'income','ref'=>null,'minor'=>substr($item['minor'],1)]+$item;
+            }
+            return (new Editor($this->db,'Europe/Berlin'))->run('save',['request'=>$this->id()]+$op);
+        };
+        try {
+            $convert();
+            self::fail('Смена вида прервала разбор чека.');
+        } catch (Problem $e) {
+            self::assertStringContainsString('разбор чека',$e->getMessage());
+        }
         $this->db->fetchOne("SELECT set_config('drengi.member','u2',true)");
         $other = new Receipts($this->db,'UTC','u2','Участник');
         self::assertSame([],$other->listing(['mine'=>true])['rows']);
@@ -282,6 +295,11 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame([['t1'],['t1']],array_column($lines,'tags'));
         self::assertStringContainsString('Закупка',$lines[0]['note']);
         self::assertSame('u2',$this->db->fetchOne('SELECT actor_id FROM history ORDER BY version DESC LIMIT 1'));
+        self::assertSame($original['op'],$convert()['op']);
+        self::assertSame($original['op'],$other->show($id)['receipt']['op']);
+        $lines = $this->read->lines($original['op']);
+        self::assertSame(['income','income'],array_column($lines,'kind'));
+        self::assertSame(['me','me'],array_column($lines,'author'));
         $other->change(['action'=>'delete','id'=>$id,'version'=>$result['revision']]);
         self::assertSame($lines,$this->read->lines($original['op']));
     }

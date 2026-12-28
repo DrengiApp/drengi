@@ -291,6 +291,26 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const detached=await call('edit_transaction',{requestId:randomUUID(),id:credited.id,expectedVersion:credited.version,related:[moved.links.web]})
   const detachedAgain=await call('edit_transaction',{requestId:randomUUID(),id:credited.id,expectedVersion:detached.version,removeRelated:[moved.links.web]})
   assert.equal(detachedAgain.transaction.related[0].incoming,true)
+  const receiptLine={amount:'2.40',sourceId,tagIds:[tag],note:'Проверка вида'}
+  const deposit=await call('create_income',{...common,requestId:randomUUID(),items:[receiptLine],related:[credited.links.web]})
+  const retype={id:deposit.transactionId,expectedVersion:deposit.version,requestId:randomUUID(),
+    lines:[{id:deposit.transaction.lines[0].id,type:'transfer'},{add:true,type:'transfer',accountId:'cash'}]}
+  const paired=await call('edit_transaction',retype)
+  assert.equal((await call('edit_transaction',retype)).replayed,true)
+  assert.equal(paired.links.web,deposit.links.web)
+  assert.equal(paired.transaction.related[0].transactionId,credited.id)
+  const convertedPair=await call('get_transaction',{id:deposit.transactionId,timeDetails:true})
+  assert.deepEqual(convertedPair.lines.map(l=>[l.role,l.accountId,l.amount]),[['from','cash','-2.40'],['to',accountId,'2.40']])
+  for(const line of convertedPair.lines){
+    assert.deepEqual([line.recordedZone,line.occurredAt,line.tagIds,line.note],[timezone,'2026-10-25T00:30:00Z',[tag],receiptLine.note])
+  }
+  const cost=await call('edit_transaction',{id:convertedPair.id,expectedVersion:convertedPair.version,requestId:randomUUID(),
+    lines:[{id:convertedPair.lines[0].id,type:'expense',categoryId},{id:convertedPair.lines[1].id,remove:true}]})
+  assert.equal(cost.transaction.lines[0].categoryId,categoryId)
+  const gain=await call('edit_transaction',{id:convertedPair.id,expectedVersion:cost.version,requestId:randomUUID(),
+    lines:[{id:cost.transaction.lines[0].id,type:'income',sourceId}]})
+  assert.deepEqual([gain.transaction.lines[0].amount,gain.transaction.lines[0].sourceId],['2.40',sourceId])
+  await call('void_transaction',{requestId:randomUUID(),id:convertedPair.id,expectedVersion:gain.version,reason:'Проверка смены вида'})
   assert.deepEqual(moved.transaction.lines.map(l=>l.amount),['-10.00','10.00','-0.01'])
   assert.equal(moved.transaction.lines[2].categoryId,category.id)
   await browser('settings',{request:randomUUID(),feeCategory:'fee',previous:null})

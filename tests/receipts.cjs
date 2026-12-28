@@ -162,7 +162,7 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
   await card.getByText('Рынок',{exact:true}).click()
   const operation=response('operation')
   const receiptUrl=pg.url()
-  await dialog('Чек').getByRole('link',{name:/Расход в журнале/}).click()
+  await dialog('Чек').getByRole('link',{name:/Операция в журнале/}).click()
   const group=await (await operation).json()
   assert.equal(group.receipt,receipt.id)
   assert.deepEqual(group.lines.map(v=>v.minor),['-950','-570'])

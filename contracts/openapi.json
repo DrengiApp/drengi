@@ -2704,6 +2704,7 @@
             "type": "object",
             "properties": {
               "id": {"type":"string","pattern":"^[1-9][0-9]*$"},
+              "type": {"type":"string","enum":["expense","income","transfer","exchange"],"description":"Новый вид существующей позиции. Смена вида сбрасывает прежнюю статью. При переходе между расходом и доходом знак суммы меняется автоматически."},
               "occurredAt": {"$ref":"#/components/schemas/TransactionTime"},
               "accountId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
               "assetId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
@@ -2734,14 +2735,18 @@
               "note": {"type":"string","maxLength":1500},
               "tagIds": {"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},"maxItems":50}
             },
-            "required": ["add","type","accountId","assetId","occurredAt"],
+            "required": ["add","type"],
             "additionalProperties": false,
-            "oneOf": [{"required":["amount"]},{"required":["minor"]}],
+            "not": {"required":["amount","minor"]},
+            "anyOf": [
+              {"required":["accountId","assetId","occurredAt"],"oneOf":[{"required":["amount"]},{"required":["minor"]}]},
+              {"properties":{"type":{"enum":["transfer","exchange"]}}}
+            ],
             "allOf": [
               {"if":{"required":["categoryId"]},"then":{"properties":{"type":{"const":"expense"}}}},
               {"if":{"required":["sourceId"]},"then":{"properties":{"type":{"const":"income"}}}}
             ],
-            "description": "При добавлении позиции действуют те же правила выбора статьи, что и при создании операции."
+            "description": "Обычная новая позиция требует полей создания. При превращении одиночного расхода или дохода в перевод или обмен новая сторона наследует время, автора, комментарий, теги, валюту и сумму с обратным знаком. Укажи второй счёт для перевода, при другой валюте — assetId и сумму."
           },
           {
             "type": "object",
@@ -2767,6 +2772,7 @@
       },
       "UpdateTransaction": {
         "type": "object",
+        "description": "Для смены вида укажи type у сохраняемых позиций. Расход соответствует списанию, доход — зачислению. Добавь недостающую сторону через add или явно убери лишнюю через remove. Между переводом и обменом измени обе стороны. Комиссия остаётся расходом. Незавершённый разбор чека блокирует смену вида.",
         "allOf": [{"$ref":"#/components/schemas/TransactionClock"}],
         "properties": {
           "receipt": {"$ref":"#/components/schemas/ReceiptAttachment"},

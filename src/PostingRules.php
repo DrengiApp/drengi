@@ -23,6 +23,16 @@ final readonly class PostingRules
         $this->assets = $assets;
     }
 
+    /** Imported pairs can start with the credit or the fee. Keep ordinary split positions in their original order. */
+    public static function ordered(array $lines): array
+    {
+        if (array_intersect(['transfer','exchange'],array_column($lines,'kind'))) {
+            $order = static fn($l)=>$l['kind']==='expense'?2:(int)($l['minor']>0);
+            usort($lines,static fn($a,$b)=>$order($a)<=>$order($b));
+        }
+        return $lines;
+    }
+
     public static function operation(array $out): void
     {
         $kind = $out[0]['kind'];

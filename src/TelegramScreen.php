@@ -192,6 +192,7 @@ final class TelegramScreen
             $entities[] = self::entity('bold','',explode("\n",$lead,2)[0]);
         }
         $rows[] = '💼 '.self::title($form->budget);
+        if (isset($d['original'])) $rows[] = self::kind($d['original']['kind']).' → '.self::kind($kind);
         $rows[] = self::kind($kind).': '.self::money($form,$d['amount'],$d['asset']);
         $rows[] = ($kind==='transfer' ? '📤 Откуда' : '💳 Счёт').': '.self::clean($f['account'] ?: '—');
         if (TelegramForm::paired($d)) {
@@ -247,6 +248,13 @@ final class TelegramScreen
             [[self::ICONS[$kind].' Сумма: '.self::amount($form,$d['amount'],$d['asset']),'input','amount'],
                 ['🪙 Валюта: '.$form->assetName($d['asset']),'choose','asset']],
         ];
+        if (isset($d['op'])) {
+            $kinds = [];
+            foreach (TelegramForm::KINDS as $key=>$name) {
+                if ($key!==$kind) $kinds[] = ['→ '.$name,'kind',$key];
+            }
+            array_unshift($rows,$kinds);
+        }
         if (TelegramForm::paired($d)) {
             if ($kind==='transfer') $rows[] = [['📥 Куда: '.self::clean($f['toAccount'] ?: 'выбрать',44),'choose','toAccount']];
             $row = [['💵 Получить: '.$form->assetName($d['toAsset']??$d['asset']),'choose','toAsset']];

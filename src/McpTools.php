@@ -241,14 +241,18 @@ final class McpTools
         $edit = $request+['id'=>$id,'expectedVersion'=>['type'=>'string','pattern'=>'^(0|[1-9][0-9]*)$']];
         if ($can('transactions:update')) {
             $datedType=['type'=>'string','enum'=>['expense','income','transfer','exchange']];
-            $patch = self::object(['id'=>$id,'type'=>$datedType,
+            $patch = self::object(['id'=>$id,'type'=>$datedType+['description'=>'Set on existing line IDs to change kind. Expense maps to debit, income to credit. '
+                .'For expense ↔ income omit amount to flip its sign. Provide categoryId or sourceId for the new kind or get the default. '
+                .'To convert one item into a transfer, set its type and append {add:true,type:"transfer",accountId:"other"}. '
+                .'The other side inherits time, author, tags, note and opposite amount. For another currency give assetId and signed amount.'],
                 'add'=>['type'=>'boolean','const'=>true],'remove'=>['type'=>'boolean','const'=>true],
                 'occurredAt'=>$when,'categoryId'=>$id,'sourceId'=>$id,
                 'amount'=>['type'=>'string','pattern'=>'^-?(0|[1-9][0-9]{0,18})([.][0-9]{1,18})?$']]+$account+$notes);
             yield self::tool('edit_transaction','Исправить операцию',
                 'Read get_transaction first. Pass changed lines by line id, with signed amounts (negative for expense, debit or fee). '
                 .'Supply lines, receipt, related or removeRelated. Attach receipt only to a single expense without a receipt. '
-                .'Omitted fields stay unchanged. Use id and remove:true to drop a line or add:true to append one with the same defaults as creation.',
+                .'Use lines[].type to change kind in place. For transfer ↔ exchange change both sides. Use add:true to append or id and remove:true to drop a line. '
+                .'To collapse a pair, keep the debit for expense or credit for income and explicitly remove the other. Fees remain expenses. Never discard a fee without approval.',
                 $edit+$recording+$links+$attachment+['removeRelated'=>['description'=>'Only these outgoing web URLs will be unlinked.']+$links['related'],
                     'lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion'],$saved,true,$receiptId);
             $filter=self::object(self::FILTERS+self::EXACT+['from'=>self::DATE,'to'=>self::DATE,

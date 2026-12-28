@@ -453,7 +453,8 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   assert.equal(frozen.counts.locked,1)
   assert.equal(frozen.items[0].lines.length,3)
   assert.equal((await send(revise,applyTime,{...transferClock,previewToken:frozen.previewToken},409)).error.code,'account_reconciled')
-  for(const [action,body] of [[create,payment],[move.actions.update,patch('Комиссия')],[reverse.actions.void,voidMove]]){
+  const collapse={expectedVersion:move.version,lines:[{id:move.lines[0].id,type:'expense'},{id:move.lines[1].id,remove:true}]}
+  for(const [action,body] of [[create,payment],[move.actions.update,patch('Комиссия')],[move.actions.update,collapse],[reverse.actions.void,voidMove]]){
     assert.equal((await send(editor,action,body,409)).error.code,'account_reconciled')
   }
   assert.deepEqual((await read(editor,locked)).items,[])
@@ -468,6 +469,37 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const noFee=await send(revise,move.actions.update,{expectedVersion:changed.version,lines:[{id:changed.lines[2].id,remove:true}]})
   assert.equal((await read(editor,sent.links.transaction)).lines.length,2)
   await send(undo,reverse.actions.void,{...voidMove,expectedVersion:noFee.version})
+  // An update-only key can turn another author's expense into a pair and back without recreating it.
+  const initial=await send(bot,create,payload,201)
+  const readConversion=()=>read(revise,links.transactions+'/'+initial.transactionId+'?timeDetails=true')
+  const expense=await readConversion()
+  const convert={expectedVersion:expense.version,lines:[
+    {add:true,type:'transfer',accountId:'card'},{id:expense.lines[0].id,type:'transfer'}]}
+  await send(revise,expense.actions.update,{...convert,lines:convert.lines.slice(1)},422)
+  await send(revise,expense.actions.update,{...convert,lines:[{...convert.lines[0],assetId:'usd'},convert.lines[1]]},422)
+  await send(revise,expense.actions.update,{...convert,lines:[{...convert.lines[0],accountId:'cash'},convert.lines[1]]},422)
+  const key=randomUUID()
+  const converted=await send(revise,expense.actions.update,convert,200,key)
+  assert.equal(converted.action,'edit')
+  assert.equal((await send(revise,expense.actions.update,convert,200,key)).replayed,true)
+  assert.equal((await send(revise,expense.actions.update,convert,409)).error.code,'version_conflict')
+  const paired=await readConversion()
+  assert.equal(paired.links.web,expense.links.web)
+  assert.deepEqual(paired.lines.map(l=>[l.accountId,l.amount,l.categoryId]),[['cash','-12.50',null],['card','12.50',null]])
+  for(const side of paired.lines)for(const field of ['authorId','note','occurredAt','wall','recordedZone','recordedOffset']){
+    assert.equal(side[field],expense.lines[0][field])
+  }
+  const exchange={expectedVersion:paired.version,lines:[{id:paired.lines[0].id,type:'exchange'},
+    {id:paired.lines[1].id,type:'exchange',accountId:'cash',assetId:'usd',amount:'14.00',note:'Вторая сторона'}]}
+  await send(revise,paired.actions.update,exchange)
+  const bought=await readConversion()
+  assert.equal(bought.type,'exchange')
+  await send(revise,bought.actions.update,{expectedVersion:bought.version,lines:[
+    {id:bought.lines[0].id,remove:true},{id:bought.lines[1].id,type:'income'}]})
+  const incoming=await readConversion()
+  assert.deepEqual(incoming.lines.map(l=>[l.type,l.amount,l.sourceId,l.note,l.authorId]),
+    [['income','14.00',defaultSource,'Суп\nВторая сторона',bot.owner]])
+  await send(undo,(await read(undo,incoming.links.self)).actions.void,{expectedVersion:incoming.version,reason:'Проверка смены вида'})
   const fresh=await send(editor,create,{lines:[{...line,occurredAt:'2021-10-25T05:10:15Z'}]},201)
   const selection={from:'2021-10-25',to:'2021-10-25',account:'cash',category:'food',type:'expense'}
   const time={timezone:'Europe/Sofia',rules:[{filter:selection,...setZone}]}

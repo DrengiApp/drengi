@@ -19,6 +19,11 @@ const origin=props.operation
 const editing=!!origin && !props.copy
 const openedZone=zone.value
 const mode=origin?ref<Kind>(kindOf(origin.lines) as Kind):entryKind
+const initial=mode.value
+const wasPair=initial==='transfer'||initial==='exchange'
+const changing=computed(()=>editing&&mode.value!==initial)
+const visited=new Set([initial])
+const dropFee=ref(false)
 const date=ref(editing?origin!.lines[0].when.slice(0,10):day.value)
 const chosen=computed<string>({
   get:()=>origin?date.value:day.value,
@@ -125,13 +130,16 @@ async function changeNote(part:Part,note:string){
 }
 const first=computed(()=>d.value.parts[0])
 const paired=computed(()=>mode.value==='transfer'||mode.value==='exchange')
-const fee=computed(()=>{
-  const f=d.value.commission, source=first.value
+function feeOf(row:ReturnType<typeof draft>){
+  const f=row.commission, source=row.parts[0]
   const account=f.account||source.account
   const asset=f.asset||(account!==source.account&&preferred(account))||source.asset
   const category=state.value?.book.fee_category
   return {...f,account,asset,ref:f.ref||(category&&!archivedBy.value.has(category)?category:defaultRef('expense'))}
-})
+}
+const fee=computed(()=>feeOf(d.value))
+const lostFee=computed(()=>changing.value&&mode.value==='income'&&wasPair?drafts[initial].commission.old:undefined)
+const cannotPair=computed(()=>editing&&!wasPair&&(origin!.lines.length>1||drafts[initial].parts.length>1))
 const split=computed(()=>d.value.parts.length>1)
 const expanded=ref<Part>()
 const article=computed(()=>mode.value==='income'?'Источник':'Категория')
@@ -273,7 +281,64 @@ function applyDate(){
   closeDate()
   return true
 }
-function switchKind(k:Kind){ mode.value=k;calc.value=false;focus() }
+// Each kind keeps its own draft. Returning to the original restores its articles and both sides intact.
+function changeKind(k:Kind){
+  const source=drafts[initial], target=drafts[k]
+  const copy=(p:Part)=>({...p,tags:p.tags.slice()})
+  const base=copy(source.parts[0])
+  target.related=source.related
+  if(k==='transfer'||k==='exchange'){
+    target.parts=[base]
+    target.dest=''
+    target.second=''
+    if(wasPair){
+      target.incoming=source.incoming
+      target.hasFee=source.hasFee
+      target.commission=copy(source.commission)
+      target.previousFee=source.previousFee
+      if(source.convert){
+        target.convert=true
+        target.second=source.second
+        target.received=source.received
+      }
+    }else if(initial==='income'){
+      target.incoming=base.old
+      if(k==='transfer'){
+        target.dest=base.account
+        base.account=''
+      }else{
+        target.second=base.asset
+        target.received=base.n
+        base.asset=base.n=''
+      }
+    }
+  }else if(wasPair){
+    const credit=source.incoming!
+    if(k==='income'){
+      base.old=credit
+      if(initial==='transfer')base.account=source.dest
+      if(source.convert){base.n=source.received;base.asset=source.second}
+    }
+    const debit=source.parts[0].old!
+    if(base.note===debit.note)base.note=[...new Set([base.note,credit.note].filter(Boolean))].join('\n')
+    if(JSON.stringify(base.tags)===JSON.stringify(manualTags(debit)))base.tags=[...new Set([...base.tags,...manualTags(credit)])]
+    base.ref=defaultRef(k)
+    target.parts=[base]
+    if(k==='expense'&&source.hasFee)target.parts.push(copy(feeOf(source)))
+  }else{
+    target.parts=source.parts.map(p=>({...copy(p),ref:defaultRef(k)}))
+  }
+}
+function switchKind(k:Kind){
+  if(editing&&!visited.has(k)){
+    changeKind(k)
+    visited.add(k)
+  }
+  mode.value=k
+  expanded.value=undefined
+  calc.value=false
+  focus()
+}
 function pickAccount(p:Part,id:string){
   p.account=id
   if(!p.manual)p.asset=preferred(id)||mainAsset.value
@@ -307,6 +372,19 @@ function removePart(i:number){
   }
 }
 function toggleConvert(){
+  if(changing.value&&initial==='income'){
+    const f=first.value,row=d.value
+    if(row.convert){
+      row.second=f.asset
+      row.received=f.n
+      f.asset=f.n=''
+      focus('.amount-input')
+    }else{
+      f.asset=row.second
+      f.n=row.received
+    }
+    return
+  }
   if(!d.value.convert)return
   const target=preferred(d.value.dest)
   const u=first.value.asset
@@ -367,7 +445,7 @@ function prepare(){
   if(o.parts.some(p=>!units.value[p.asset]) || (o.convert&&!units.value[o.second]) || (o.hasFee&&!units.value[fee.value.asset]))
     throw Error('Выбери валюту.')
   const value=(p:Part)=>amount(p.n,units.value[p.asset].scale)
-  const one=(p:Part,kind:Kind,n:bigint,asset=p.asset,account=p.account,old=p.old)=>({
+  const one=(p:Part,kind:Kind,n:bigint,asset=p.asset,account=p.account,old:Line|null|undefined=p.old)=>({
     id:editing?old?.id:undefined,when:stamp(p),fold:foldFor(p),kind,account,asset,minor:String(n),
     ref:kind==='expense'||kind==='income'?p.ref:null,note:p.note,tags:p.tags,manualTags:true,
     previousNote:editing&&old?.mentions?old.note:undefined})
@@ -375,7 +453,8 @@ function prepare(){
   if(k==='transfer' && base.account===o.dest)throw Error('Выбери разные счета.')
   if(o.convert && base.asset===o.second) throw Error('Выбери две разные валюты.')
   const a=value(base), b=o.convert?amount(o.received,units.value[o.second].scale):a
-  const rows=[one(base,k,-a),one(base,k,b,o.convert?o.second:base.asset,k==='transfer'?o.dest:base.account,o.incoming)]
+  const rows=[one(base,k,-a,base.asset,base.account,base.old?.kind==='income'?null:base.old),
+    one(base,k,b,o.convert?o.second:base.asset,k==='transfer'?o.dest:base.account,o.incoming??null)]
   // A filtered bulk edit can affect just one side. Keep that difference on unrelated edits.
   if(o.incoming&&base.old){
     if(base.note===base.old.note)rows[1].note=o.incoming.note
@@ -434,6 +513,7 @@ function tagProblem(row:ReturnType<typeof prepare>[number],old?:Line){
 // Кнопка, Enter и быстрый ввод из справочника используют одни и те же готовые строки.
 const prepared=computed(()=>{
   const o=d.value
+  if(lostFee.value&&!dropFee.value)return
   if(warning.value?.account||typedDate.value?.when===''||o.parts.some(p=>unfinished(p.n))||
     (o.convert&&unfinished(o.received))||(o.hasFee&&unfinished(o.commission.n)))return
   if(editing&&zone.value!==openedZone)return {problem:'Часовой пояс изменился. Открой операцию заново, чтобы проверить время.'}
@@ -491,13 +571,23 @@ async function submit(once=false){
 
 <template>
   <section class="composer" :class="{panel:!origin}" @pointerdown.capture="activity" @keydown.capture="activity" @beforeinput.capture="activity">
-    <nav v-if="!origin" class="modes" aria-label="Вид операции">
-      <button v-for="(name,k) in kinds" :key="k" type="button" :aria-pressed="mode===k" :disabled="saving" @click="switchKind(k)">
-        <Icon :name="k"/>{{name}}
+    <nav v-if="!props.copy" class="modes" aria-label="Вид операции">
+      <button v-for="(name,k) in kinds" :key="k" type="button" :aria-pressed="mode===k"
+        :disabled="saving || (editing && k!==initial && (origin?.receiptPending || (cannotPair && (k==='transfer'||k==='exchange'))))" @click="switchKind(k)">
+        <Icon :name="k"/>{{editing?(k==='exchange'?'Обмен':singular[k]):name}}
       </button>
     </nav>
     <form ref="form" autocomplete="off" @submit.prevent="submit()">
       <fieldset :disabled="saving" :style="split?{'--digits':digits+'ch'}:undefined" :class="{'long-amounts':split&&digits>9}">
+        <p v-if="editing&&origin?.receiptPending" class="muted micro">Сменить вид можно после завершения разбора чека.</p>
+        <p v-else-if="cannotPair" class="muted micro">Для перевода или обмена нужна одна позиция. При смене расхода на доход и обратно сохранятся все позиции.</p>
+        <p v-if="changing" class="muted micro" role="status">
+          {{singular[initial]}} → {{singular[mode]}}.
+          <template v-if="mode==='transfer'&&(!first.account||!d.dest)">Выбери счёт {{!first.account?'списания':'зачисления'}}.</template>
+          <template v-else-if="mode==='exchange'&&initial==='transfer'">Для обеих сторон выбран счёт списания.</template>
+          <template v-else-if="wasPair&&!paired">Останется {{mode==='expense'?'списание':'зачисление'}}. Комментарии и теги обеих сторон объединены.</template>
+          <template v-if="wasPair&&mode==='expense'&&d.parts.some(p=>p.old?.kind==='expense')">Комиссия сохранена отдельной позицией.</template>
+        </p>
         <div class="between form-date">
           <template v-if="dateText===null">
             <DateNav v-model="chosen" :off-time="offTime" @now="goNow()"/>
@@ -636,6 +726,10 @@ async function submit(once=false){
             <LineTags icon v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
           </div>
         </div>
+        <label v-if="lostFee" class="warn">
+          <span><input type="checkbox" required v-model="dropFee">
+            Убрать комиссию <Money :n="lostFee.minor" :asset="lostFee.asset" absolute/> из операции. В доходе её сохранить нельзя.</span>
+        </label>
         <div v-if="error||prepared?.problem||warning" class="warn" role="alert">
           <span v-if="warning?.account">{{warning.text}} <button type="button" class="unlock" aria-haspopup="dialog" @click="emit('reconcile',warning.account)">сними блокировку</button>.</span>
           <template v-else>

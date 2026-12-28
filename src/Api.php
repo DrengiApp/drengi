@@ -525,8 +525,8 @@ final class Api
             'history' => $r->history($p),
             'removalCheck' => CatalogTree::removal($db,$p),
             'linkTarget' => (new OperationLinks($db,$zone))->preview($p['note']??null,$p['op']??''),
-            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false,($p['locate']??false)===true)+[
-                'receipt'=>$db->fetchOne('SELECT id FROM receipts WHERE op=?',[$p['op']])?:null],
+            'operation' => $r->operation($p['op']??'',($p['includeHistory']??true)!==false,($p['locate']??false)===true)
+                +($db->fetchAssociative('SELECT id AS receipt, NOT completed AS "receiptPending" FROM receipts WHERE op=?',[$p['op']])?:['receipt'=>null]),
             'bulkPreview' => (new BulkEdit($db,$zone,$this->digest($request),$viewer['member']))->preview($p),
             'timePreview' => (new TimeEdit($db,$zone,$session,$viewer['member']))->preview($p['plan']??null),
             'save','void','saveOpenings','add','settings','asset','move','remove','bulk','timeChange','icon' => $edit($action,$p),

@@ -40,7 +40,7 @@ export type History = {changes:Change[];changeCount:number;offset?:number}
 export type RelatedOperation = {budgetId:string;transactionId:string;incoming:boolean;links:{web:string};budgetName:string;
   kind:Kind;account:string|null;article:string|null;note:string|null;when:string;minor:string|null;asset:{code:string;name:string;scale:number}}
 export type JournalLocation = {day:string;offset:number}
-export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null;links?:{web:string};related?:RelatedOperation[];journal?:JournalLocation}
+export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null;receiptPending?:boolean;links?:{web:string};related?:RelatedOperation[];journal?:JournalLocation}
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
   exclude?:boolean;ai?:boolean;page?:number;pages?:number[];sourceLines?:number[];origin?:number;overlap?:boolean;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;

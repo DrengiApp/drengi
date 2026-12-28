@@ -426,6 +426,27 @@ final class TelegramDialogTest extends TestCase
         self::assertSame(0,$this->calls);
     }
 
+    public function testChangingKindNeedsConfirmationOfTheCurrentDraft(): void
+    {
+        $this->consent('personal',true,false);
+        $id=$this->send('/start');
+        foreach (['Расход','Сумма:'] as $label) $this->tap($id,$label);
+        $this->send('7');
+        $this->tap($id,'Применить');
+        $original=$this->chat->receipt($id);
+        $edit=$this->tap($id,'Редактировать');
+        $stale=$this->key($edit,'Применить');
+        $this->tap($edit,'→ Доход');
+        self::assertStringContainsString('Доход',$this->messages[$edit]['text']);
+        $this->send($stale);
+        self::assertSame($original,$this->chat->receipt($id));
+        $this->tap($edit,'Применить');
+        self::assertSame($original['op'],$this->chat->receipt($id)['op']);
+        $line=(new Reports($this->db,'Europe/Berlin'))->lines($original['op'])[0];
+        self::assertSame(['income','700'],[$line['kind'],$line['minor']]);
+        self::assertSame(0,$this->calls);
+    }
+
     public function testDeleteUsesSavedValuesAndRequiresAnExplicitCurrentButton(): void
     {
         $id = $this->send('20 замороженное');

@@ -119,6 +119,42 @@ final class TelegramFormTest extends TestCase
         }
     }
 
+    public function testEveryKindChangeKeepsTheOperationAndTheMatchingSide(): void
+    {
+        $form=$this->form;
+        foreach (TelegramForm::KINDS as $from=>$_) foreach (TelegramForm::KINDS as $to=>$name) {
+            if ($from===$to) continue;
+            $draft=['when'=>'2025-10-26 02:30:45','fold'=>1,'amount'=>'7','note'=>'Дорога','tags'=>['t1']]
+                +$form->fresh($from);
+            if ($from==='transfer') $draft['toAccount']='cash';
+            if ($from==='exchange') $draft=['toAsset'=>'usd','received'=>'8']+$draft;
+            $op=$form->save($draft)['op'];
+            $original=$form->open($op);
+            $rows=$this->read->lines($op);
+            $next=$form->revise($original,['kind'=>$to]);
+            self::assertEquals($original,$form->revise($next,['kind'=>$from]));
+            if ($to==='transfer') {
+                $field=$from==='income'?'account':'toAccount';
+                self::assertSame('',$next[$field]);
+                $next=$form->revise($next,[$field=>'cash']);
+            } elseif ($to==='exchange') {
+                $next=$form->revise($next,$from==='income' ? ['asset'=>'usd','amount'=>'8'] : ['toAsset'=>'usd','received'=>'8']);
+            }
+            $form->validate($next);
+            self::assertSame($op,$form->save($next)['op']);
+            $saved=$form->open($op);
+            self::assertSame([$to,$original['web']],[$saved['kind'],$saved['web']]);
+            $after=$this->read->lines($op);
+            $prior=$rows[(int)($to==='income' && count($rows)===2)];
+            $kept=$after[(int)($from==='income' && count($after)===2)];
+            self::assertSame([$prior['account'],$prior['asset'],ltrim($prior['minor'],'-')],
+                [$kept['account'],$kept['asset'],ltrim($kept['minor'],'-')],"$from → $to");
+            foreach ($after as $line) {
+                foreach (['author','wall','moment','zone','note','tags'] as $key) self::assertSame($prior[$key],$line[$key],"$from → $to · $key");
+            }
+        }
+    }
+
     public function testCannotDeleteTransferWhenFeeAccountHasBeenReconciled(): void
     {
         $draft = ['amount'=>'25','toAccount'=>'cash','fee'=>'1','feeAccount'=>'reserve']+$this->form->fresh('transfer');
@@ -131,6 +167,23 @@ final class TelegramFormTest extends TestCase
             self::assertSame('account_reconciled',$e->fields['code']);
         }
         self::assertCount(3,$this->read->lines($result['op']));
+    }
+
+    public function testIncomeBecomesCreditAndFeeCannotDisappearByChangingKind(): void
+    {
+        $form=$this->form;
+        $original=$form->save(['amount'=>'25']+$form->fresh('income'));
+        $draft=$form->revise($form->open($original['op']),['kind'=>'transfer','account'=>'cash','asset'=>'usd']);
+        self::assertSame(['','bank','eur','25'],[$draft['amount'],$draft['toAccount'],$draft['toAsset'],$draft['received']]);
+        $form->save($form->revise($draft,['amount'=>'27','fee'=>'1','feeNote'=>'Комиссия банка']));
+        $pair=$form->open($original['op']);
+        $exchange=$form->revise($pair,['kind'=>'exchange']);
+        $form->save($exchange);
+        $current=$form->open($original['op']);
+        self::assertSame('Комиссия банка',$current['feeNote']);
+        self::assertSame(['-2700','2500','-100'],array_column($this->read->lines($original['op']),'minor'));
+        $this->expectExceptionMessage('комиссию');
+        $form->revise($current,['kind'=>'income']);
     }
 
     public function testNeverSilentlyReplacesASplit(): void

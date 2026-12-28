@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts, Api, Budgets, BulkEdit, Clock, Database, Editor, Icons, Problem, Rates, Reports, Selection};
+use Drengi\{Accounts, Api, ApiTransaction, Budgets, BulkEdit, Clock, Database, Editor, Icons, Problem, Rates, Reports, Selection};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -203,6 +203,35 @@ final class LedgerTest extends TestCase
         $this->write($second+['reason'=>'Дубль'],'void');
         self::assertCount(0,$this->read->lines($key));
         self::assertSame(3,$this->read->history(['op'=>$key])['changeCount']);
+    }
+
+    public function testConversionKeepsArchiveIdentityAndAnnotationsWithoutDuplicatingTheOriginal(): void
+    {
+        $this->db->executeStatement("INSERT INTO entries(book,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+            VALUES('personal','atm','legacy','2020-03-01 10:00:27','2020-03-01 10:00:27+04','archive',
+                'expense','bank','food','eur',-400,'Карта','{t1}',NULL)");
+        $edit = function (array $lines) {
+            return (new Editor($this->db,'Europe/Berlin'))->run('save',['op'=>'atm','version'=>$this->read->version('atm'),
+                'request'=>$this->db->fetchOne('SELECT gen_random_uuid()'),'lines'=>$lines],
+                prepareLines:new ApiTransaction($this->db,'Europe/Berlin'));
+        };
+        $old=$this->read->lines('atm')[0];
+        $edit([['id'=>$old['id'],'type'=>'transfer'],['add'=>true,'type'=>'transfer','accountId'=>'cash',
+            'note'=>'Кошелёк [Зимняя поездка]','tagIds'=>[]]]);
+        [$from,$to]=$this->read->lines('atm');
+        self::assertSame(['legacy',null],[$from['original'],$to['original']]);
+        foreach (['wall','moment','zone','author'] as $key) {
+            self::assertSame([$old[$key],$old[$key]],[$from[$key],$to[$key]]);
+        }
+        $this->reject(['op'=>'atm','version'=>$this->read->version('atm'),'lines'=>[
+            ['kind'=>'expense','ref'=>'food']+$from,['kind'=>'expense','minor'=>'-400','ref'=>'food']+$to]]);
+        $edit([['id'=>$from['id'],'type'=>'expense','categoryId'=>'food'],['id'=>$to['id'],'remove'=>true]]);
+        $expense=$this->read->lines('atm')[0];
+        self::assertSame("Карта\nКошелёк [Зимняя поездка]",$expense['note']);
+        self::assertSame(['t1','t2'],$expense['tags']);
+        self::assertSame(['t1'],$expense['mentions']['manual']);
+        foreach (['original','wall','moment','zone','author','account','minor','asset'] as $key) self::assertSame($old[$key],$expense[$key]);
+        self::assertSame(['edit','edit'],array_column($this->read->history(['op'=>'atm'])['changes'],'action'));
     }
 
     public function testArchiveOperationZeroHasItsOwnHistory(): void
