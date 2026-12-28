@@ -57,6 +57,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
         <RateMode v-if="target" v-model="current"/>
       </div>
       <div class="flex wrap">
+        <a v-if="query" class="link" v-bind="destination('journal',selection)">В журнал<Icon name="next" :size="15"/></a>
         <a v-if="account" class="link muted" aria-haspopup="dialog" v-bind="details({openings:true})"><Icon name="wallet" :size="16"/>Начальные остатки</a>
         <a v-if="account" class="link muted" aria-haspopup="dialog" v-bind="details({item:account.id})"><Icon name="settings" :size="16"/>Сверка и настройки</a>
         <TableExport view="statement" :query="query" :data="data" :loading="loading" :error="filters.error||error"/>
@@ -102,7 +103,6 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
       </p>
       <div v-if="data.total" class="between">
         <button class="link muted" @click="f.asc=!f.asc"><Icon name="history" :size="16"/>{{f.asc?'Сначала старые':'Сначала новые'}}</button>
-        <a class="link" v-bind="destination('journal',selection)">В журнал<Icon name="next" :size="15"/></a>
       </div>
       <div v-if="data.total" class="stmt-row headings"><span>Дата и время</span><span>Операция</span><span>Движение</span><span>Остаток</span></div>
       <div class="stmt-row" v-for="r of data.rows" :key="r.id" :id="prefix+'-'+r.id" v-bind="rowLinks">
