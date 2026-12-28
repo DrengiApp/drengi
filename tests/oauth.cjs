@@ -110,6 +110,11 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   assert.equal(await pg.locator(':focus').innerText(),'Отклонить')
   assert.equal(await duration.inputValue(),'180d')
   await pg.getByLabel('Справочники без остатков').check()
+  const create=pg.getByRole('checkbox',{name:'Создавать операции'})
+  await create.check()
+  await pg.getByText(/запросить данные у налоговой и использовать ИИ, если он разрешён/).waitFor()
+  await layout(pg)
+  await create.uncheck()
   const catalog=pg.getByRole('group',{name:'Справочники',exact:true})
   const labels=['Добавлять','Редактировать','Удалять']
   assert.deepEqual((await catalog.locator('label').allTextContents()).map(text=>text.trim()),labels)
@@ -153,7 +158,7 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   await client(resource,issued.refresh_token).rpc('tools/list',{},401)
   for(const path of ['api/v1','api/v1/budgets/'+book])assert.equal((await fetch(base+path,{headers:mcp.headers})).status,401)
   const tools=await mcp.list()
-  assert.ok(tools.includes('create_catalog_item')&&!tools.includes('create_expense'))
+  assert.ok(tools.includes('create_catalog_item')&&!tools.includes('create_expense')&&!tools.includes('create_receipt'))
   const schema=(await mcp.rpc('tools/list')).result.tools
   for(const name of ['rename_account','create_icon','edit_icon','set_account_icon','delete_icon']){
     const tool=schema.find(t=>t.name===name)
@@ -243,6 +248,13 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,400])
   await client(resource,(await concurrent.find(r=>r.ok).json()).access_token).rpc('tools/list',{},401)
   assert.deepEqual(await keys(),[])
+  const uploader=client(resource,(await token(await approve({},{scope:'catalog',writes:['create']}))).access_token)
+  const uploadTools=await uploader.list()
+  assert.ok(uploadTools.includes('create_receipt')&&!uploadTools.includes('get_receipt_status')&&!uploadTools.includes('edit_transaction'))
+  const upload=await uploader.call('create_receipt',{requestId:randomUUID(),source:'Чай 2 EUR'})
+  assert.equal((await uploader.call('request_status',{requestId:upload.requestId})).receiptId,upload.receiptId)
+  await api(pg,'revokeApiKey',{...context,book,id:(await keys())[0].id})
+  await uploader.rpc('tools/list',{},401)
   for(const method of ['client_secret_basic','client_secret_post']){
     const creds=await register({token_endpoint_auth_method:method})
     const approval=await approve({client_id:creds.client_id},{duration:'until_revoked'})

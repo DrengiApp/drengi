@@ -26,7 +26,7 @@ function resetRights(){
       <input type="radio" name="scope" :id="id+value" v-model="scope" :value="value" @change="resetRights">
       {{label}}
     </label>
-    <small v-if="scope==='ledger'">Включая взаиморасчёты и встречные выписки с доступными примечаниями.</small>
+    <small v-if="scope==='ledger'">Включая статусы чеков, взаиморасчёты и встречные выписки с доступными примечаниями.</small>
   </fieldset>
   <template v-if="scope!=='identity'">
     <fieldset class="scopes rights" :disabled="busy">
@@ -39,6 +39,11 @@ function resetRights(){
       </template>
       <small v-if="writes.includes('update')||writes.includes('void')">Права действуют и для операций других участников.</small>
       <small v-else-if="scope!=='ledger'">Для правки и отмены нужен доступ ко всему учёту.</small>
+      <small v-if="writes.includes('create')||writes.includes('update')" aria-live="polite">
+        <template v-if="writes.includes('create')">Можно отправлять чеки отдельно или с новым расходом. По отдельному чеку Дреньги могут сами записать расход. </template>
+        <template v-if="writes.includes('update')">Можно прикладывать чеки к уже записанным расходам. </template>
+        При разборе Дреньги могут запросить данные у налоговой и использовать ИИ, если он разрешён.
+      </small>
     </fieldset>
     <fieldset class="scopes rights" :disabled="busy">
       <legend>Справочники</legend>
