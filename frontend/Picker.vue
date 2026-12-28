@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
 import {archivedBy,canFavorite,clean,excludedFolder,favoriteIds,icon,items,mainAsset,prefs,toggleFold,type Choice,type FavoriteKind} from './model'
-import {treeRows,type TreeRow} from './tree'
+import {treeLevels,treeRows,type TreeRow} from './tree'
+import AccountTreeIcon from './AccountTreeIcon.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -23,6 +24,7 @@ const hidden=(o:Choice)=>o.hidden&&!p.showAll&&!selection.value?.includes(o.id)
 const hiddenCount=computed(()=>matches.value.filter(hidden).length)
 const keyboard=ref(false)
 const tree=computed(()=>p.options.some(o=>'parent' in o && items.value[o.id]?.kind!=='author'))
+const accountTree=computed(()=>tree.value && p.options.some(o=>['account','folder'].includes(items.value[o.id]?.kind)))
 const catalogs=computed<FavoriteKind[]>(()=>{
   if(p.showAll)return []
   if(!tree.value)return p.options[0]&&'main' in p.options[0]?['asset']:[]
@@ -161,7 +163,7 @@ function pick(row?:TreeRow, keyboard=false){
        role="combobox" aria-expanded="true" :aria-haspopup="tree?'tree':'listbox'" :aria-controls="id" :aria-activedescendant="rows[current]&&(keyboard||chosen.includes(rows[current].id))?id+'-'+current:undefined" placeholder="Начни вводить название" v-model="text"
        @input="all=false;position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"
        @keydown.enter.stop.prevent="!$event.isComposing && pick(rows[current],true)"/></div>
-    <div class="pick-list" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
+    <div class="pick-list" :style="{'--levels':treeLevels(rows)}" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
       <component v-for="(r,i) of rows" :is="stars?'div':'button'" :type="stars?undefined:'button'" class="pick-value"
         :key="r.id" :id="id+'-'+i" :class="{cursor:keyboard&&i===current}" :disabled="r.disabled"
         :aria-labelledby="stars?id+'-name-'+i+(r.hidden?' '+id+'-archive-'+i:''):undefined"
@@ -174,8 +176,8 @@ function pick(row?:TreeRow, keyboard=false){
           </span>
           <span v-else class="tree-handle" aria-hidden="true"></span>
         </template>
-        <img v-if="icon(r.icon)" :src="icon(r.icon)" alt="">
-        <Icon v-else-if="r.folder||r.id===excludedFolder.id" :name="r.id===excludedFolder.id?'mask':'folder'" :size="17"/>
+        <AccountTreeIcon v-if="accountTree||r.id===excludedFolder.id" :row="r"/>
+        <img v-else-if="icon(r.icon)" :src="icon(r.icon)" alt="">
         <span class="choice-name" :id="stars?id+'-name-'+i:undefined">{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
         <small v-if="r.hidden" class="pill" :id="id+'-archive-'+i">Архив</small>
         <Icon v-if="chosen.includes(r.id)" name="check" class="accent"/>

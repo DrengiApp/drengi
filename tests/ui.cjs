@@ -379,11 +379,24 @@ async function test(browser) {
   const accountPicker=ui('.composer .picker[aria-label^="Счёт ·"]')
   const star=(path,ids,key='favoriteAccounts')=>savePreference(key,ids,()=>click('Избранное · '+path))
   const treeNames=()=>pg.getByRole('treeitem').allInnerTexts()
+  const checkIndent=async rows=>{
+    const names=await rows.evaluateAll(nodes=>nodes.map(row=>[
+      row.querySelectorAll('.twigs i').length,row.querySelector('.choice-name,.row-info strong').getBoundingClientRect().x
+    ]))
+    const left=[]
+    for(const [level,x] of names){
+      left[level]??=x
+      assert.equal(x,left[level],'Names at the same level align regardless of icons')
+      if(level)assert.ok(x-left[level-1]>=16,'Children start to the right of the parent')
+    }
+    assert.ok(left.length>1,'The fixture has nested rows')
+  }
   const balances=()=>ui('.grand .money').allInnerTexts()
   await ui('.grand .money').first().waitFor()
   const sumsBefore=await balances()
   await accountPicker.click()
   const originalTree=await treeNames()
+  await checkIndent(pg.getByRole('treeitem'))
   await star('Крипта / Биржа',['coins'])
   await star('Крипта / Стеллар',['coins','stellar'])
   await star('Семья',['coins','stellar','joint'])
@@ -403,6 +416,7 @@ async function test(browser) {
   await pg.keyboard.press('Escape')
   await nav('Справочники')
   assert.equal(await ui('.catalog-item strong').first().innerText(),'Мои счета')
+  await checkIndent(ui('.catalog-item'))
   await star('Крипта / Биржа',['stellar','joint','coins'])
   await pg.setViewportSize({width:320,height:790})
   assert.equal(await ui('#catalog-cash strong').evaluate(el=>{
@@ -420,6 +434,7 @@ async function test(browser) {
   assert.equal(await ui(':focus').getAttribute('aria-label'),'Выше · Семья')
   await savePreference('favoriteAccounts',['joint','coins','stellar'],()=>click('Ниже · Крипта / Стеллар'))
   assert.deepEqual(await pg.locator('.favorite-list .choice-name').allInnerTexts(),['Семья','Крипта','Биржа','Стеллар'])
+  await checkIndent(ui('.favorite-list>.flex'))
   const showShortcuts=field('Показывать избранные счета в форме ввода')
   assert.ok(await showShortcuts.isChecked())
   await savePreference('showAccountShortcuts',false,()=>showShortcuts.uncheck())
@@ -1493,6 +1508,7 @@ async function test(browser) {
   await treeItem('Все счета').click()
   await click('Категория или источник · Все статьи')
   const articles=await tree()
+  await checkIndent(pg.getByRole('treeitem'))
   assert.deepEqual(articles.slice(0,5),['1 Все статьи','1 Категории расходов','2 Без категории','2 Продукты','3 Молоко'])
   assert.equal(articles[articles.indexOf('1 Источники доходов')+1],'2 Без источника')
   await star('Кафе и рестораны',['cafe'],'favoriteCategories')

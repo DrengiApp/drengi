@@ -4,6 +4,10 @@ import {accounts,excludedFolder,favoriteAccounts,items,state,type Choice,type It
 type Guide={id:string;trunk:boolean}
 export type TreeRow=Choice & {guides?:Guide[];branch?:boolean;folded?:boolean;group?:boolean;folder?:boolean}
 
+export function treeLevels(rows:{guides?:unknown[]}[]){
+  return rows.reduce((max,r)=>Math.max(max,r.guides?.length||0),1)
+}
+
 const sections=[
   excludedFolder, {id:':debt',name:'Долги'},
   {id:':category',name:'Категории расходов'}, {id:':source',name:'Источники доходов'}

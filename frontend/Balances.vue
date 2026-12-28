@@ -5,7 +5,7 @@ import {archivedBy,asof,day,viewToday as today,formatDay,iso,monthStart,clean,ic
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {discrepancy,linked} from './debts'
-import {favoriteOrder} from './tree'
+import {favoriteOrder,treeLevels} from './tree'
 import {convert,sums} from './money'
 import Money from './Money.vue'
 import Picker from './Picker.vue'
@@ -125,8 +125,7 @@ const view=computed(()=>{
     else if(!folded)for(const node of block.nodes)append(node)
     if(counted)included.push(...block.values)
   }
-  const levels=tree.reduce((max,o)=>Math.max(max,o.guides.length),1)
-  return {tree,levels,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
+  return {tree,levels:treeLevels(tree),total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
     asset:missing.size===1?[...missing][0]:undefined}
 })
 function open(id:string){return destination('statement',{account:id,from:monthStart(asof.value),to:asof.value})}

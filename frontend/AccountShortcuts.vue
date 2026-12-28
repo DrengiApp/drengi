@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import {favoriteAccounts,icon,label as nameOf,path} from './model'
-import {activeAccountTree,type TreeRow} from './tree'
+import {activeAccountTree,treeLevels,type TreeRow} from './tree'
+import AccountTreeIcon from './AccountTreeIcon.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 
@@ -13,9 +14,8 @@ const shortcuts=computed(()=>{
   return activeAccountTree.value.filter(r=>favorites.has(r.id) && (props.other===undefined || r.id!==props.other && r.id!==props.account))
 })
 const choices=computed(()=>activeAccountTree.value.flatMap(r=>{
-  const i=r.guides?.findIndex(g=>g.id===folder.value)??-1
-  if(r.folder||i<0)return []
-  return [{...r,hint:r.guides?.slice(i+1).map(g=>nameOf(g.id)).join(' / ')}]
+  const guides=r.guides||[],i=guides.findIndex(g=>g.id===folder.value)
+  return i<0?[]:[{...r,guides:guides.slice(i+1)}]
 }))
 function choose(r:TreeRow){
   if(r.folder){folder.value=r.id;return}
@@ -36,13 +36,14 @@ function choose(r:TreeRow){
       </span>
     </button>
     <Modal v-if="folder" :title="nameOf(folder)" class="shortcut-folder" @close="folder=''">
-      <div class="pick-list">
-        <button v-for="r of choices" :key="r.id" type="button" class="pick-value" :disabled="other===r.id" :aria-pressed="account===r.id"
-          :autofocus="account===r.id" @click="choose(r)">
-          <img v-if="icon(r.icon)" :src="icon(r.icon)" alt="">
-          <span class="choice-name">{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
+      <div class="pick-list" :style="{'--levels':treeLevels(choices)}">
+        <component v-for="r of choices" :key="r.id" :is="r.folder?'div':'button'" :class="r.folder?'folder':'pick-value'"
+          v-bind="r.folder?{}:{type:'button',disabled:other===r.id,'aria-pressed':account===r.id,autofocus:account===r.id,onClick:()=>choose(r)}">
+          <span class="twigs" aria-hidden="true"><i v-for="g of r.guides" :key="g.id" :class="{trunk:g.trunk}"></i></span>
+          <AccountTreeIcon :row="r"/>
+          <span class="choice-name">{{r.name}}</span>
           <Icon v-if="account===r.id" name="check" :size="16"/>
-        </button>
+        </component>
       </div>
     </Modal>
   </div>

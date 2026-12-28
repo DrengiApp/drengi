@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,ref} from 'vue'
-import {accounts,archivedBy,canFavorite,favoriteFields,favoriteIds,favoriteName,icon,items,prefs,state,toggleFavorite,units,type Choice,type FavoriteKind} from './model'
-import {treeRows,type TreeRow} from './tree'
+import {accounts,archivedBy,canFavorite,favoriteFields,favoriteIds,favoriteName,items,prefs,state,toggleFavorite,units,type Choice,type FavoriteKind} from './model'
+import {treeLevels,treeRows,type TreeRow} from './tree'
+import AccountTreeIcon from './AccountTreeIcon.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -50,11 +51,11 @@ function move(row:TreeRow,step:number,event:MouseEvent){
     </div>
     <h3>{{headings[kind]}}</h3>
     <label v-if="kind==='account'" class="inline"><input type="checkbox" v-model="prefs.showAccountShortcuts">Показывать избранные счета в форме ввода</label>
-    <div v-if="rows.length" class="favorite-list">
-      <div v-for="r of rows" :key="r.id" class="flex" :class="{folder:r.folder}">
+    <div v-if="rows.length" class="favorite-list" :style="{'--levels':treeLevels(rows)}">
+      <div v-for="r of rows" :key="r.id" class="flex wrap" :style="{'--depth':r.guides?.length||0}"
+        :class="{folder:r.folder||r.branch,sortable:siblings(r).length>1}">
         <span class="twigs" aria-hidden="true"><i v-for="g of r.guides" :key="g.id" :class="{trunk:g.trunk}"></i></span>
-        <img v-if="icon(r.icon)" :src="icon(r.icon)" alt="">
-        <Icon v-else-if="kind==='account'" :name="r.folder?'folder':'wallet'" :size="17"/>
+        <AccountTreeIcon v-if="kind==='account'" :row="r"/>
         <span class="choice-name">{{kind==='asset'?name(r):r.name}} <small v-if="kind==='asset'?r.hidden:archivedBy.has(r.id)">Архив</small></span>
         <template v-if="siblings(r).length>1">
           <button type="button" class="iconbtn" :aria-label="'Выше · '+name(r)" :aria-disabled="siblings(r)[0]===r" @click="move(r,-1,$event)"><Icon name="up"/></button>

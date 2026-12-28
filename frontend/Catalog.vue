@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,reactive,ref,shallowRef,watch} from 'vue'
-import {api,archivedBy,assetKind,bootstrap,changes,clean,cutLabel,excludedFolder,icon,instruments,items,list,parentsFor,path,placement,prefs,requestKey,state,toast,today,toggleFold,unitOptions,units,type Choice,type Filters,type Go,type Item} from './model'
+import {api,archivedBy,assetKind,bootstrap,changes,clean,cutLabel,excludedFolder,instruments,items,list,parentsFor,path,placement,prefs,requestKey,state,toast,today,toggleFold,unitOptions,units,type Choice,type Filters,type Go,type Item} from './model'
 import {initial,card,closeCard,details,destination,protect,showCard,useView} from './navigation'
 import Account from './Account.vue'
 import FavoriteButton from './FavoriteButton.vue'
@@ -10,7 +10,8 @@ import IconGallery from './IconGallery.vue'
 import {useOrder} from './order'
 import Currency from './Currency.vue'
 import Picker from './Picker.vue'
-import {treeRows,type TreeRow} from './tree'
+import {treeLevels,treeRows,type TreeRow} from './tree'
+import AccountTreeIcon from './AccountTreeIcon.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -114,7 +115,7 @@ async function save(){
 }
 </script>
 <template>
-  <section class="catalog panel">
+  <section class="catalog panel" :style="{'--levels':treeLevels(rows)}">
     <div class="between section-title">
       <h2>Справочники</h2>
       <div class="flex"><IconGallery v-if="tab==='account'" manage/>
@@ -140,14 +141,11 @@ async function save(){
       @dragstart="order.start(r.id,$event)" @dragover="order.over($event,r.id)"
       @drop.prevent="order.place(r.id)" @dragend="order.end()">
       <span v-if="r.guides?.length" class="twigs" aria-hidden="true"><i v-for="g of r.guides" :key="g.id" :class="{trunk:g.trunk}"></i></span>
-      <button v-if="r.branch&&!q" class="iconbtn fold" :aria-label="r.name" :aria-expanded="!r.folded" @click="toggleFold(prefs.catalogFolded,r.id)">
+      <button v-if="r.branch" :disabled="!!q" class="iconbtn fold" :aria-label="r.name" :aria-expanded="!r.folded" @click="toggleFold(prefs.catalogFolded,r.id)">
         <Icon :name="r.folded?'next':'down'" :size="16"/>
       </button>
       <span v-else-if="hasBranches" class="tree-mark" aria-hidden="true"></span>
-      <template v-if="tab==='account'">
-        <img v-if="icon(r.icon)" :src="icon(r.icon)" alt="" draggable="false">
-        <Icon v-else :name="r.id===excludedFolder.id?'mask':r.folder?'folder':'wallet'"/>
-      </template>
+      <AccountTreeIcon v-if="tab==='account'" :row="r"/>
       <div class="catalog-main">
         <div class="row-info">
           <strong>{{r.name}} <span class="pill" v-if="r.hidden">Архив</span><small v-if="tab==='asset'&&units[r.id]?.main"> · Основная</small></strong>

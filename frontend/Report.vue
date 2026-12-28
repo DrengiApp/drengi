@@ -6,6 +6,7 @@ import {initialPeriod} from './periods'
 import {exceptionLabels,useFilters} from './useFilters'
 import {useData} from './useData'
 import {share,ratio} from './money'
+import {treeLevels} from './tree'
 import RateMode from './RateMode.vue'
 import Filters from './Filters.vue'
 import BulkActions from './BulkActions.vue'
@@ -113,7 +114,7 @@ const breakdown=computed(()=>{
       from=addDays(to,1)
     }
   }
-  return {totals,parts,bars,max,levels:parts.reduce((v,p)=>Math.max(v,p.guides.length),1)}
+  return {totals,parts,bars,max,levels:treeLevels(parts)}
 })
 const current=computed(()=>breakdown.value.bars.find(b=>b.k===selected.value)||
   breakdown.value.bars.findLast(b=>b.expense||b.income))
