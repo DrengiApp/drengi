@@ -175,10 +175,6 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
       <p v-if="!view.tree.length && !error" class="empty">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
       <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.guides.length}">
         <span v-if="o.guides.length" class="twigs" aria-hidden="true"><i v-for="(trunk,k) in o.guides" :key="k" :class="{trunk}"></i></span>
-        <button v-if="o.account&&discrepancy(o.account.id)" class="debt-flag" :class="{stale:linked[o.account.id].stale}"
-          :aria-label="(linked[o.account.id].asOf?'Остатки расходились при сверке':'Остатки расходятся сейчас')+' · '+o.label"
-          :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
-          @click="go('settlements',{account:o.account.id})">≠</button>
         <component :is="o.account?'a':'button'" :class="o.account?'balance-row':['group-row',{root:!o.guides.length}]" :aria-expanded="o.account?undefined:!o.folded"
           :title="o.account?'Открыть выписку · '+path(o.account.id):undefined"
           :disabled="!!(q||account)&&!o.account&&o.key!=='excluded'"
@@ -199,6 +195,10 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
             <small v-else-if="!o.balances.length">{{o.account&&discrepancy(o.account.id)?'0':'—'}}</small>
           </span>
         </component>
+        <button v-if="o.account&&discrepancy(o.account.id)" class="debt-flag" :class="{stale:linked[o.account.id].stale}"
+          :aria-label="(linked[o.account.id].asOf?'Остатки расходились при сверке':'Остатки расходятся сейчас')+' · '+o.label"
+          :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
+          @click="go('settlements',{account:o.account.id})">≠</button>
       </div>
       <div v-if="target&&(view.total.length||view.missing)" class="grand converted">
         <div class="between">

@@ -64,6 +64,17 @@ module.exports=async function settlements(ctx,base){
   assert.ok(!pg.url().includes('debt='))
   const link=(await b.call('debtList')).links[0]
   assert.equal(link.equal,false)
+  await pg.goto(a.url+'#balances')
+  const debtRow=pg.locator('.branch').filter({has:button('Остатки расходятся сейчас · Петя')})
+  const amount=debtRow.locator('.money').first()
+  await amount.waitFor()
+  assert.ok(await debtRow.evaluate(row=>{
+    const box=selector=>row.querySelector(selector).getBoundingClientRect()
+    const flag=box('.debt-flag')
+    return box('.account-label').right<=flag.left && flag.right<=box('.balances-nums').left
+  }),'One settlement button sits between the account name and its balances')
+  await amount.click()
+  await pg.locator('.statement .debt-strip').waitFor()
   await pg.goto(b.url+'#balances')
   await click('Остатки расходятся сейчас · Вася')
   await pg.locator('.debt-matrix').waitFor()
