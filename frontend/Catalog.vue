@@ -165,7 +165,7 @@ async function save(){
       </div>
       <FavoriteButton v-if="!r.group" :kind="tab" :id="r.id"/>
       <span v-if="!r.group&&!movable(r)" class="iconbtn favorite" inert></span>
-      <a v-if="!r.group" class="iconbtn" title="Настроить" draggable="false" v-bind="details({item:r.id})"
+      <a v-if="!r.group" class="iconbtn" title="Настроить" v-bind="details({item:r.id})"
         :aria-label="'Настроить '+rowName(r)"><Icon name="settings"/></a>
       <button v-if="movable(r)" class="iconbtn grip" :disabled="order.busy"
         :aria-label="'Переместить '+rowName(r)" title="Переместить" @click="order.start(r.id)"><Icon name="grip"/></button>

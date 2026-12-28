@@ -201,8 +201,13 @@ export function link(to:Page,f?:Partial<Filters>){
   return address(to,selection(to,f),to==='catalog'&&f?.asset?{item:f.asset}:{})
 }
 export const cardUrl=(layer:Card)=>address(page.value,current.value,layer)
+function selectingText(event:MouseEvent){
+  if(!event.detail||event.button)return false
+  const selection=window.getSelection()
+  return selection&&!selection.isCollapsed&&selection.containsNode(event.currentTarget as Node,true)
+}
 export function follow(event:MouseEvent,action:()=>void){
-  if((event.currentTarget as HTMLElement)?.getAttribute('aria-disabled')==='true'){event.preventDefault();return}
+  if((event.currentTarget as HTMLElement)?.getAttribute('aria-disabled')==='true'||selectingText(event)){event.preventDefault();return}
   if(event.button||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
   event.preventDefault()
   action()
@@ -212,7 +217,7 @@ export function destination(to:Page,f?:Partial<Filters>){
 }
 // Notes have their own links, and amounts must still receive pointer events for privacy mode.
 function openRow(event:MouseEvent){
-  if(event.button>1||event.defaultPrevented||(event.target as Element).closest('a,button'))return
+  if(event.button>1||event.defaultPrevented||selectingText(event)||(event.target as Element).closest('a,button'))return
   const anchor=(event.currentTarget as HTMLElement).querySelector<HTMLAnchorElement>('a.op-title')!
   if(event.button===1||event.ctrlKey||event.metaKey||event.shiftKey)window.open(anchor.href,'_blank','noopener')
   else anchor.click()
@@ -220,5 +225,5 @@ function openRow(event:MouseEvent){
 export const rowLinks={onClick:openRow,onAuxclick:openRow}
 
 export function details(layer:Card){
-  return {href:cardUrl(layer),onClick:(e:MouseEvent)=>follow(e,()=>showCard(layer))}
+  return {href:cardUrl(layer),draggable:false,onClick:(e:MouseEvent)=>follow(e,()=>showCard(layer))}
 }
