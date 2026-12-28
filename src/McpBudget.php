@@ -34,6 +34,7 @@ final class McpBudget
             'breakdown'=>$this->breakdown($args,$profile),
             'get_transaction'=>$this->transaction($this->api->read('transaction',$args['id'],
                 !empty($args['timeDetails'])?['timeDetails'=>'true']:[]))+['timezone'=>$this->zone],
+            'get_receipt_status'=>self::webLinkOnly($this->api->read('receipt',$args['receiptId'],[])),
             'search_transactions','statement','peer_statement'=>$this->page($tool,$args),
             'settlement'=>$this->settlement($args),
             'preview_time_change'=>$this->timePreview($args),
@@ -61,7 +62,7 @@ final class McpBudget
 
     private static function webLinkOnly(array $data): array
     {
-        if (isset($data['links']['web'])) $data['links']=['web'=>$data['links']['web']];
+        if (isset($data['links']['web'])) $data['links']=array_intersect_key($data['links'],['web'=>1,'receiptWeb'=>1]);
         else unset($data['links']);
         return $data;
     }
@@ -78,6 +79,7 @@ final class McpBudget
     {
         $request = $args['requestId'];
         unset($args['requestId']);
+        if ($tool==='create_receipt') return self::webLinkOnly($this->api->mcpWrite('receipts',null,$request,$args));
         if ($tool==='apply_time_change') return self::webLinkOnly($this->api->mcpWrite('timeChange',null,$request,$args));
         if ($tool==='create_catalog_item') {
             $catalog = $args['catalog'];
@@ -108,7 +110,7 @@ final class McpBudget
             unset($args['id']);
             $saved = $this->api->mcpWrite($resource,$id,$request,$args,$resource==='transaction'?'PATCH':'POST');
         } else {
-            $fields = ['lines'=>self::createLines($tool,$args)]+array_intersect_key($args,array_flip(['reason','timezone','related']));
+            $fields = ['lines'=>self::createLines($tool,$args)]+array_intersect_key($args,array_flip(['reason','timezone','related','receipt']));
             $saved = $this->api->mcpWrite('transactions',null,$request,$fields);
         }
         // A replay can refer to an operation edited or cancelled later. Keep the historical receipt intact.

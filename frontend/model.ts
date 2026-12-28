@@ -26,7 +26,7 @@ export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;r
 export type Line = {op:string;id:string;relatedCount?:number;when:string;wall:string;moment:string;zone:string;minor:string;
   mentions?:{parts:string[];manual:string[]}|null;tagNames?:Record<string,string>;
   asset:string;kind:Kind|'opening';note:string;account:string;ref:string|null;author:string;tags:string[];matched?:boolean;running?:string;converted?:string|null;peer?:string}
-export type Change = {version:number;op:string;timeEdit?:boolean;action:'create'|'edit'|'void'|'merge'|'assign'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
+export type Change = {version:number;op:string;timeEdit?:boolean;action:'create'|'edit'|'void'|'merge'|'assign'|'receipt'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
 export type TimeStatus='change'|'same'|'conflict'|'locked'
 export type RecordedClock={wall:string;occurredAt:string;localTime:string;recordedZone:string|null;recordedOffset:string|null;calculatedOffset:boolean}
 type Crossing='year'|'month'|'day'

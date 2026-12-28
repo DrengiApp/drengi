@@ -132,6 +132,13 @@ final readonly class Receipts
 
     public function add(array $p, array $files=[], string $fallback=''): array
     {
+        $queued = $this->enqueue($p,ReceiptFiles::prepare($files),$fallback);
+        return $this->show($queued['id'])+['duplicate'=>$queued['duplicate']];
+    }
+
+    /** Accept only ReceiptFiles::prepare output. API writers need no access to the review screen. */
+    public function enqueue(array $p, array $files, string $fallback=''): array
+    {
         $id = $p['request']??'';
         $source = $p['source']??'';
         $op = $p['op']??null;
@@ -139,7 +146,6 @@ final readonly class Receipts
             && mb_strlen($source)<=32000 && (trim($source)!=='' || $files) && !str_contains($source,"\0")
             && ($op===null || is_string($op)),'Пришли текст чека или ссылку из QR-кода.');
         $source = trim($source);
-        $files = ReceiptFiles::prepare($files);
         $purchase = $p['purchase']??null;
         if ($purchase!==null) {
             Problem::check(!$op && is_array($purchase) && ($purchase['line']['kind']??'')==='expense',
@@ -156,7 +162,7 @@ final readonly class Receipts
             Problem::check($known['id']!==$id || $upload===$known['upload'],
                 'Идентификатор загрузки уже использован.',409);
             Problem::check(!$op || $known['op']===$op,'Этот чек уже есть в бюджете. Проверь привязку.',409);
-            return $this->show($known['id'])+['duplicate'=>true];
+            return ['id'=>$known['id'],'duplicate'=>true];
         }
 
         $data = ['upload'=>$upload,'zone'=>$this->zone,'account'=>$p['account']??'','asset'=>$p['asset']??'',
@@ -180,7 +186,7 @@ final readonly class Receipts
         $this->db->executeStatement('INSERT INTO receipts(id,buyer,source,fiscal,digest,op,op_version,data,due,queued_by)
             VALUES(?,?,?,?,?,?,?,?,now(),?)',[$id,$buyer,$source,$fiscal,$digest,$op,$version,json_encode($data,JSON_THROW_ON_ERROR),$this->member]);
         (new ReceiptFiles($this->db))->save($id,$files);
-        return $this->show($id)+['duplicate'=>false];
+        return ['id'=>$id,'duplicate'=>false];
     }
 
     public function rule(array $p): array

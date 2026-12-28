@@ -77,6 +77,48 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame(1,$this->db->fetchOne('SELECT count(*) FROM history'));
     }
 
+    public function testApiQrQueueAndExpenseUseOneDebitAndStableWriteResults(): void
+    {
+        $api = new Drengi\ApiV1($this->db,Drengi\Api::origin(),[
+            'id'=>$this->id(),'member'=>'me','profile'=>'Demo','scope'=>'ledger','writes'=>['create','update'],
+            'catalogWrites'=>[],'timezone'=>'Europe/Berlin','bookId'=>'personal','generation'=>$this->id(),
+        ]);
+        $source = 'https://mapr.tax.gov.me/ic/#/verify?tin=00000000&iic='.str_repeat('a',32)
+            .'&crtd=2026-03-01T10:20:30+01:00&prc=5';
+        $upload = ['source'=>$source,'accountId'=>'bank','assetId'=>'eur'];
+        $request = $this->id();
+        $saved = $api->mcpWrite('receipts',null,$request,$upload);
+        $id = $saved['receiptId'];
+        self::assertTrue($api->read('receipt',$id,[])['pending']);
+        self::assertArrayNotHasKey('transactionId',$saved);
+        $row = $this->process($id)['receipt'];
+        $status = $api->read('receipt',$id,[]);
+        self::assertSame([false,false,3,'',$row['op']],array_map(fn($k)=>$status[$k],
+            ['pending','completed','itemCount','issue','transactionId']));
+        self::assertSame(['-500'],array_column($this->read->lines($row['op']),'minor'));
+        self::assertSame($id,$api->read('transaction',$row['op'],[])['receiptId']);
+        self::assertTrue($api->mcpWrite('receipts',null,$request,$upload)['replayed']);
+        self::assertArrayNotHasKey('transactionId',$api->read('request',$request,[]));
+        $this->inbox->change(['action'=>'confirm']+$this->confirm($row));
+        self::assertTrue($api->read('receipt',$id,[])['completed']);
+
+        $purchase = ['lines'=>[['type'=>'expense','accountId'=>'bank','assetId'=>'eur','amount'=>'-5',
+            'occurredAt'=>'2026-03-02T10:20:30+01:00']],'receipt'=>['source'=>str_replace(
+                [str_repeat('a',32),'03-01'],[str_repeat('b',32),'03-02'],$source)]];
+        $request = $this->id();
+        $saved = $api->mcpWrite('transactions',null,$request,$purchase);
+        $row = $this->process($saved['receiptId'])['receipt'];
+        self::assertSame($saved['transactionId'],$row['op']);
+        self::assertSame((string)$row['op_version'],$saved['version']);
+        self::assertSame('',$row['issue']);
+        self::assertSame(['-500'],array_column($this->read->lines($row['op']),'minor'));
+        $this->inbox->change(['action'=>'delete','id'=>$row['id'],'version'=>$row['revision']]);
+        self::assertSame(array_replace($saved,['replayed'=>true]),$api->mcpWrite('transactions',null,$request,$purchase));
+        self::assertSame($row['id'],$api->read('request',$request,[])['receiptId']);
+        self::assertSame(0,$this->inbox->count());
+        self::assertSame(2,$this->db->fetchOne("SELECT count(*) FROM history WHERE action='create'"));
+    }
+
     public function testOneDebitUntilAllItemsAreReviewedAndRulesApplyNextTime(): void
     {
         $id = $this->add()['receipt']['id'];

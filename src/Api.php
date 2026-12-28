@@ -74,7 +74,7 @@ final class Api
             Problem::check($resource!=='missing','Ресурс не найден.',404);
             $method = $request->getRealMethod();
             $methods = ApiV1::writes($resource);
-            $allowed = [...(in_array($resource,['void','timePreview','timeChange'],true)?[]:['GET','HEAD']),...array_keys($methods)];
+            $allowed = [...(in_array($resource,['void','timePreview','timeChange','receipts'],true)?[]:['GET','HEAD']),...array_keys($methods)];
             Problem::check(in_array($method,$allowed,true),'Метод недоступен для этого ресурса.',405);
             $write = $methods[$method]??null;
             if ($resource==='openapi') {
@@ -89,7 +89,7 @@ final class Api
             },$write!==null && $resource!=='timePreview');
             if ($write==='transactions:create' || $write==='catalog:create') {
                 $links = $result['links'];
-                return self::json($result,201,['Location'=>$links['resource']??$links['transaction']??$links['self']]);
+                return self::json($result,201,['Location'=>$links['resource']??$links['transaction']??$links['receipt']??$links['self']]);
             }
             if (isset($result['actions']['delete'])) return self::json($result,200,['ETag'=>$result['actions']['delete']['ifMatch']]);
             return self::json($result);

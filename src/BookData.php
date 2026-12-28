@@ -153,7 +153,7 @@ class BookData
             Clock::day($row['day']??'');
             if ($table==='manual_rates' || isset($row['factor'])) RateRules::price($row['eur']??$row['factor']??'');
         } elseif ($table==='history') {
-            Problem::check(in_array($row['action']??null,['create','void','edit','settings','add','asset','move','remove','merge','bulk','icon','timezone','assign'],true)
+            Problem::check(in_array($row['action']??null,['create','void','edit','settings','add','asset','move','remove','merge','bulk','icon','timezone','assign','receipt'],true)
                 && is_string($row['actor']??null) && is_string($row['reason']??null), 'Неизвестная запись истории.');
             if ($row['action']==='assign') {
                 foreach ([$row['prior']??null,$row['result']??null] as $item) {

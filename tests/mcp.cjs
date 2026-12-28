@@ -47,7 +47,7 @@ module.exports=async function testMcp(base,member,token,browser){
   assert.equal((await fetch(url,{method:'POST',headers:{...headers,Origin:'https://invalid.example'}})).status,403)
   await client(base+'mcp/personal',token).rpc('tools/list',{},401)
   const tools=(await rpc('tools/list')).result.tools
-  assert.deepEqual(tools.map(t=>t.name),['get_budget','find_catalog','list_icons','get_icon','balances','summary','breakdown','search_transactions','get_transaction','statement','settlement','peer_statement'])
+  assert.deepEqual(tools.map(t=>t.name),['get_budget','find_catalog','list_icons','get_icon','balances','summary','breakdown','search_transactions','get_transaction','get_receipt_status','statement','settlement','peer_statement'])
   assert.ok(tools.every(t=>t.annotations.readOnlyHint && !t.annotations.openWorldHint && t.outputSchema.required.includes('budget')))
   assert.equal((await rpc('tools/call',{name:'create_expense'})).error.code,-32602)
   assert.equal((await rpc('tools/call',{name:'get_budget',arguments:{book:'other'}})).error.code,-32602)
@@ -135,12 +135,12 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   for(const name of ['create_expense','create_income','create_transfer','create_exchange','edit_transaction']){
     assert.match(tools.find(t=>t.name===name).inputSchema.properties.timezone.description,priority)
   }
-  assert.equal(tools.length,23)
+  assert.equal(tools.length,25)
   assert.deepEqual(tools.filter(t=>t.annotations.destructiveHint).map(t=>t.name),['edit_transaction','apply_time_change','void_transaction'])
   assert.ok(tools.find(t=>t.name==='preview_time_change').annotations.readOnlyHint)
   assert.ok(tools.every(t=>t.annotations.readOnlyHint || t.annotations.idempotentHint && t.inputSchema.required.includes('requestId')))
   const restricted=await connect({scope:'catalog',writes:['create']})
-  assert.deepEqual(await restricted.list(),['get_budget','find_catalog','list_icons','get_icon','create_expense','create_income','create_transfer','create_exchange','request_status'])
+  assert.deepEqual(await restricted.list(),['get_budget','find_catalog','list_icons','get_icon','create_receipt','create_expense','create_income','create_transfer','create_exchange','request_status'])
   assert.equal((await restricted.rpc('tools/call',{name:'create_catalog_item'})).error.code,-32602)
   const add=async(catalog,name,more={})=>{
     const args={catalog,name,requestId:randomUUID(),...more}
@@ -349,10 +349,44 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const updated=await call('get_transaction',{id:detail.id,timeDetails:true})
   assert.ok(updated.lines.every(l=>l.recordedZone===timezone && l.occurredAt==='2026-12-24T15:41:17Z'))
   await call('void_transaction',{requestId:randomUUID(),id:detail.id,expectedVersion:updated.version,reason:'Проверка пояса'})
+  const receiptUrl=await receiptWrites({call,restricted,accountId,common,check,picture})
   await browser('renameBook',{name,previous:name,previousTimezone:'Europe/Sofia',defaultTimezone:null})
   await writer.revoke()
   await restricted.revoke()
   console.log('OK MCP: five catalogs, create-only rights, receipts, atomic transfers, edits, cancellations, replay and conflicts')
+  return receiptUrl
+}
+
+async function receiptWrites({call,restricted,accountId,common,check,picture}){
+  const source='Чай 2.40'
+  // Only transactions:create lifts the normal 256 KiB limit for this connection.
+  const image=Buffer.concat([Buffer.from(picture.content[1].data,'base64'),Buffer.alloc(280000)])
+  const upload={requestId:randomUUID(),source,accountId,assetId:'eur',pages:['data:image/png;base64,'+image.toString('base64')]}
+  const queued=await restricted.call('create_receipt',upload)
+  assert.ok(queued.receiptId&&!queued.transactionId&&!JSON.stringify(queued).includes(source))
+  assert.equal((await restricted.call('create_receipt',upload)).replayed,true)
+  assert.equal((await restricted.call('request_status',{requestId:upload.requestId})).receiptId,queued.receiptId)
+  assert.equal((await call('get_receipt_status',{receiptId:queued.receiptId})).links.web,queued.links.web)
+  await restricted.call('create_receipt',{...upload,source:'Чай 1'},'idempotency_conflict')
+  await call('create_receipt',{requestId:randomUUID()},'invalid_parameter')
+  const receipt={pages:['data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n%%EOF').toString('base64')]}
+  const single={...common,items:[{amount:'2.40'}],requestId:randomUUID()}
+  await call('create_expense',{...check,requestId:randomUUID(),receipt},'invalid_parameter')
+  const purchase=await call('create_expense',{...single,receipt})
+  assert.equal(purchase.receiptId,purchase.transaction.receiptId)
+  assert.equal(purchase.links.receiptWeb,purchase.transaction.links.receiptWeb)
+  assert.equal((await call('get_receipt_status',{receiptId:purchase.receiptId})).transactionId,purchase.transactionId)
+  assert.equal((await call('create_expense',{...single,receipt})).replayed,true)
+  await call('create_expense',{...single,requestId:randomUUID(),receipt},'write_conflict')
+  const expense=await call('create_expense',{...single,requestId:randomUUID()})
+  const attach={requestId:randomUUID(),id:expense.transactionId,expectedVersion:expense.version,receipt:{source}}
+  const attached=await call('edit_transaction',attach)
+  assert.equal((await call('get_transaction',{id:expense.transactionId})).receiptId,attached.receiptId)
+  assert.equal((await call('edit_transaction',attach)).replayed,true)
+  assert.equal((await call('request_status',{requestId:attach.requestId})).links.receiptWeb,attached.links.receiptWeb)
+  for(const record of [purchase,attached])await call('void_transaction',{
+    requestId:randomUUID(),id:record.transactionId,expectedVersion:record.version,reason:'Проверка чеков'})
+  return queued.links.web
 }
 
 async function iconWrites({writer,updater,remover,add,account,picture,browser}){

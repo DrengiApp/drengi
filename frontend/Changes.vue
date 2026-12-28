@@ -7,7 +7,7 @@ const emit=defineEmits<{open:[id:number]}>()
 const names={create:'Добавлена операция',edit:'Операция изменена',void:'Операция удалена',settings:'Настройки счёта',
   move:'Положение в справочнике',timezone:'Прежний часовой пояс',icon:'Галерея иконок',asset:'Настройки валюты',
   add:'Дополнен справочник',remove:'Удалено из справочника',merge:'Объединение в справочнике',bulk:'Массовая правка',
-  assign:'Привязка профиля'}
+  assign:'Привязка профиля',receipt:'Чек отправлен на разбор'}
 function action(row:Change){
   if(row.timeEdit)return 'Правка времени'
   const lines=row.result||row.prior

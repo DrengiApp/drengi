@@ -184,13 +184,15 @@ final class BookArchiveTest extends TestCase
             server:['CONTENT_TYPE'=>'application/json','HTTP_IDEMPOTENCY_KEY'=>$catalogId],
             content:json_encode(['name'=>'Копилка','allowed'=>['eur'],'preferredAssetId'=>'eur'])));
         self::assertSame($first['id'],$db->fetchOne('SELECT api_key_id FROM history WHERE request=?',[$catalogId]));
+        $receiptRequest = $db->fetchOne('SELECT gen_random_uuid()');
+        $receipt = $api->mcpWrite('receipts',null,$receiptRequest,['source'=>'Кафе 1 EUR']);
         file_put_contents($this->path,$this->archive->export());
         $zip = new ZipArchive();
         self::assertTrue($zip->open($this->path));
         for ($i=0;$i<$zip->numFiles;$i++) {
             self::assertFalse(str_contains($zip->getNameIndex($i),'api_keys'));
             $file = $zip->getFromIndex($i);
-            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid,$catalogId,'family-first','family-next'] as $private) {
+            foreach ([$first['token'],hash('sha256',$first['token']),$first['id'],'Integration',$uuid,$catalogId,$receiptRequest,'family-first','family-next'] as $private) {
                 self::assertFalse(str_contains($file,$private));
             }
         }
@@ -199,6 +201,8 @@ final class BookArchiveTest extends TestCase
         self::assertSame('personal',$db->fetchOne("SELECT resolve_book('family-first')"));
         self::assertSame([],$keys->listing('me',$identity)['keys']);
         self::assertSame('eur',$db->fetchOne('SELECT preferred FROM objects WHERE id=?',[$account['resourceId']]));
+        self::assertSame('Кафе 1 EUR',$db->fetchOne('SELECT source FROM receipts WHERE id=? AND due IS NULL',[$receipt['receiptId']]));
+        self::assertSame(1,$db->fetchOne("SELECT count(*) FROM history WHERE action='receipt' AND receipt_id IS NULL"));
         $issue();
         $this->load($this->load(undo:true)['confirm'],true);
         self::assertSame(['personal','family-first','family-next'],$db->fetchFirstColumn('SELECT address FROM book_addresses ORDER BY slot'));

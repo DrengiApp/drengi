@@ -1241,6 +1241,60 @@
         }
       }
     },
+    "/api/v1/budgets/{budget}/receipts": {
+      "post": {
+        "operationId": "createReceipt",
+        "summary": "Передать один чек на разбор без отдельной операции",
+        "description": "Требуется transactions:create. Обработка в фоне может создать расход по настройкам отправителя. Не создавай его повторно. Для нового или существующего расхода передай receipt при создании или правке операции.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"$ref":"#/components/parameters/idempotencyKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema":{"$ref":"#/components/schemas/CreateReceipt"}},
+            "multipart/form-data": {"schema":{
+              "type":"object","required":["pages[]"],"additionalProperties":false,
+              "properties":{
+                "pages[]":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","format":"binary"},"description":"Повтори поле для каждой страницы. JPEG, PNG, WebP или PDF до 16 МиБ каждый, до 40 МиБ вместе."},
+                "source":{"$ref":"#/components/schemas/ReceiptSource"},
+                "accountId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+                "assetId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
+                "reason":{"type":"string","maxLength":500}
+              }
+            }}
+          }
+        },
+        "responses": {
+          "201": {
+            "description":"Чек принят в очередь. Распознавание может ещё идти.",
+            "headers":{"Location":{"description":"Статус чека или подтверждение при отсутствии доступа к журналу","schema":{"type":"string","format":"uri"}}},
+            "content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReceiptSubmission"}}}
+          },
+          "400": {"$ref":"#/components/responses/Error400"},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "409": {"$ref":"#/components/responses/Error409"},
+          "415": {"$ref":"#/components/responses/Error415"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
+    "/api/v1/budgets/{budget}/receipts/{id}": {
+      "get": {
+        "operationId": "getReceiptStatus",
+        "summary": "Проверить состояние чека и наличие расхода",
+        "description": "Требуется transactions:read. Исходные файлы, QR и текст покупки не возвращаются.",
+        "parameters": [{"$ref":"#/components/parameters/budget"},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {
+          "200": {"description":"Текущее состояние чека","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReceiptStatus"}}}},
+          "401": {"$ref":"#/components/responses/Error401"},
+          "403": {"$ref":"#/components/responses/Error403"},
+          "404": {"$ref":"#/components/responses/Error404"},
+          "422": {"$ref":"#/components/responses/Error422"},
+          "500": {"$ref":"#/components/responses/Error500"}
+        }
+      }
+    },
     "/api/v1/budgets/{budget}/transactions": {
       "get": {
         "operationId": "listTransactions",
@@ -1747,7 +1801,9 @@
           "summary": {"type":"string","format":"uri"},
           "transactions": {"type":"string","format":"uri"},
           "transaction": {"type":"string","format":"uri"},
-          "web": {"type":"string","format":"uri","description":"Открывает выборку в веб-интерфейсе или отдельную операцию в журнале. Требует доступа к бюджету."},
+          "receipt": {"type":"string","format":"uri","description":"Текущий статус чека при доступе к журналу."},
+          "receiptWeb": {"type":"string","format":"uri","description":"Открыть чек из операции. Требует доступа к бюджету."},
+          "web": {"type":"string","format":"uri","description":"Открывает выборку, операцию или отдельный чек. Требует доступа к бюджету."},
           "statement": {"type":"string","format":"uri"},
           "settlement": {"type":"string","format":"uri"},
           "peerStatement": {"type":"string","format":"uri"},
@@ -1897,6 +1953,7 @@
             "minProperties": 1,
             "properties": {
               "createTransaction": {"$ref":"#/components/schemas/Action"},
+              "createReceipt": {"$ref":"#/components/schemas/Action"},
               "createAccount": {"$ref":"#/components/schemas/Action"},
               "createIcon": {"$ref":"#/components/schemas/Action"},
               "createAsset": {"$ref":"#/components/schemas/Action"},
@@ -2247,6 +2304,7 @@
           "type": {"type":"string","enum":["expense","income","transfer","exchange","opening"]},
           "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/TransactionLine"}},
+          "receiptId": {"type":"string","format":"uuid","description":"В карточке операции, если к ней прикреплён чек."},
           "related": {"type":"array","items":{"$ref":"#/components/schemas/RelatedTransaction"}},
           "links": {"$ref":"#/components/schemas/Links"},
           "actions": {
@@ -2547,12 +2605,55 @@
         "required": ["method","href"],
         "properties": {"method":{"type":"string","enum":["POST","PATCH"]},"href":{"type":"string","format":"uri"}}
       },
+      "ReceiptSource": {
+        "type":"string","maxLength":32000,
+        "description":"Содержимое QR-кода целиком либо текст покупки. Произвольные ссылки не скачиваются."
+      },
+      "ReceiptPages": {
+        "type":"array","minItems":1,"maxItems":20,
+        "items":{"type":"string","pattern":"^data:(image/(jpeg|png|webp)|application/pdf);base64,"},
+        "description":"Файлы в порядке страниц. До 16 МиБ на файл и 40 МиБ на чек, фото до 32 Мп. Тело запроса с операцией до 8 МиБ, отдельного чека до 72 МиБ."
+      },
+      "ReceiptAttachment": {
+        "type":"object","additionalProperties":false,
+        "description":"Чек к одному расходу с одной позицией. Передай непустой source, pages либо оба поля. Повтор фискального кода или файлов отклоняет весь запрос.",
+        "properties":{"source":{"$ref":"#/components/schemas/ReceiptSource"},"pages":{"$ref":"#/components/schemas/ReceiptPages"}},
+        "anyOf":[{"required":["source"],"properties":{"source":{"pattern":"\\S"}}},{"required":["pages"]}]
+      },
+      "CreateReceipt": {
+        "type":"object","additionalProperties":false,
+        "properties":{
+          "source":{"$ref":"#/components/schemas/ReceiptSource"},
+          "pages":{"$ref":"#/components/schemas/ReceiptPages"},
+          "accountId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$","description":"Счёт списания"},
+          "assetId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$","description":"Валюта списания"},
+          "reason":{"type":"string","maxLength":500}
+        },
+        "anyOf":[{"required":["source"],"properties":{"source":{"pattern":"\\S"}}},{"required":["pages"]}]
+      },
+      "ReceiptSubmission": {
+        "type":"object","required":["requestId","action","receiptId","version","links"],
+        "properties":{
+          "requestId":{"type":"string","format":"uuid"},"action":{"const":"receipt"},
+          "receiptId":{"type":"string","format":"uuid"},"version":{"type":"string","pattern":"^[0-9]+$"},
+          "links":{"$ref":"#/components/schemas/Links"},"replayed":{"type":"boolean"}
+        }
+      },
+      "ReceiptStatus": {
+        "type":"object","required":["receiptId","pending","completed","issue","itemCount","links"],
+        "properties":{
+          "receiptId":{"type":"string","format":"uuid"},"pending":{"type":"boolean","description":"Ожидает распознавания или обрабатывается"},
+          "completed":{"type":"boolean","description":"Разбор подтверждён"},"issue":{"type":"string"},"itemCount":{"type":"integer","minimum":0},
+          "transactionId":{"type":"string","description":"Есть связанная операция в журнале"},"links":{"$ref":"#/components/schemas/Links"}
+        }
+      },
       "Receipt": {
         "type": "object",
         "required": ["requestId","action","transactionId","version","links"],
         "properties": {
           "requestId": {"type":"string","format":"uuid"},
           "action": {"type":"string","enum":["create","edit","void"]},
+          "receiptId": {"type":"string","format":"uuid","description":"Чек, приложенный этим запросом."},
           "transactionId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,160}$"},
           "version": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "links": {"$ref":"#/components/schemas/Links"},
@@ -2652,8 +2753,10 @@
       },
       "CreateTransaction": {
         "type": "object",
-        "allOf": [{"$ref":"#/components/schemas/TransactionClock"}],
+        "allOf": [{"$ref":"#/components/schemas/TransactionClock"},
+          {"if":{"required":["receipt"]},"then":{"properties":{"lines":{"maxItems":1,"items":{"properties":{"type":{"const":"expense"}}}}}}}],
         "properties": {
+          "receipt": {"$ref":"#/components/schemas/ReceiptAttachment"},
           "timezone": {"$ref":"#/components/schemas/RecordingZone"},
           "related": {"$ref":"#/components/schemas/OutgoingLinks"},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/NewLine"},"minItems":1,"maxItems":150},
@@ -2666,6 +2769,7 @@
         "type": "object",
         "allOf": [{"$ref":"#/components/schemas/TransactionClock"}],
         "properties": {
+          "receipt": {"$ref":"#/components/schemas/ReceiptAttachment"},
           "timezone": {"$ref":"#/components/schemas/RecordingZone"},
           "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "related": {"$ref":"#/components/schemas/OutgoingLinks"},
@@ -2674,7 +2778,7 @@
           "reason": {"type":"string","maxLength":500}
         },
         "required": ["expectedVersion"],
-        "anyOf": [{"required":["lines"]},{"required":["related"],"properties":{"related":{"minItems":1}}},{"required":["removeRelated"],"properties":{"removeRelated":{"minItems":1}}}],
+        "anyOf": [{"required":["lines"]},{"required":["receipt"]},{"required":["related"],"properties":{"related":{"minItems":1}}},{"required":["removeRelated"],"properties":{"removeRelated":{"minItems":1}}}],
         "additionalProperties": false
       },
       "VoidTransaction": {
@@ -2726,7 +2830,7 @@
         "if": {"properties":{"action":{"const":"merge"}}},
         "then": {"required":["targetId"]}
       },
-      "WriteReceipt": {"oneOf":[{"$ref":"#/components/schemas/Receipt"},{"$ref":"#/components/schemas/CatalogReceipt"},{"$ref":"#/components/schemas/TimeReceipt"}]},
+      "WriteReceipt": {"oneOf":[{"$ref":"#/components/schemas/Receipt"},{"$ref":"#/components/schemas/ReceiptSubmission"},{"$ref":"#/components/schemas/CatalogReceipt"},{"$ref":"#/components/schemas/TimeReceipt"}]},
       "CreateCatalogEntry": {
         "type": "object",
         "required": ["name"],

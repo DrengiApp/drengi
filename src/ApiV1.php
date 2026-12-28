@@ -26,6 +26,7 @@ final class ApiV1
         'summary'=>self::BUDGET.'/summary',
         'timePreview'=>self::BUDGET.'/time-changes/preview', 'timeChange'=>self::BUDGET.'/time-changes',
         'transactions'=>self::BUDGET.'/transactions', 'transaction'=>self::BUDGET.'/transactions/{id}',
+        'receipts'=>self::BUDGET.'/receipts', 'receipt'=>self::BUDGET.'/receipts/{id}',
         'void'=>self::BUDGET.'/transactions/{id}/void', 'request'=>self::BUDGET.'/requests/{id}',
         'statement'=>self::BUDGET.'/accounts/{id}/statement', 'changes'=>self::BUDGET.'/changes',
         'settlement'=>self::BUDGET.'/accounts/{id}/settlement',
@@ -36,7 +37,7 @@ final class ApiV1
         'budget:read'=>['root','budgets','budget'],
         'catalog:read'=>['accounts','account','icons','icon','assets','asset','instruments','categories','category','sources','source','tags','tag'],
         'balances:read'=>['balances','rates'],
-        'transactions:read'=>['transactions','transaction','statement','authors','changes','summary','settlement','peerStatement'],
+        'transactions:read'=>['transactions','transaction','receipt','statement','authors','changes','summary','settlement','peerStatement'],
     ];
 
     private array $permissions;
@@ -70,7 +71,7 @@ final class ApiV1
         if (in_array($resource,ApiCatalog::RESOURCES,true)) return ['PATCH'=>'catalog:update','DELETE'=>'catalog:delete'];
         if (str_ends_with($resource,'Merge')) return ['POST'=>self::MERGE];
         return match ($resource) {
-            'transactions'=>['POST'=>'transactions:create'],
+            'transactions','receipts'=>['POST'=>'transactions:create'],
             'transaction'=>['PATCH'=>'transactions:update'],
             'timePreview','timeChange'=>['POST'=>'transactions:update'],
             'void'=>['POST'=>'transactions:void'],
@@ -123,6 +124,7 @@ final class ApiV1
         $data = $budget+$profile+['links'=>$links];
         if (in_array('create',$i['writes'],true)) {
             $data['actions']['createTransaction'] = ['method'=>'POST','href'=>$this->url('transactions')];
+            $data['actions']['createReceipt'] = ['method'=>'POST','href'=>$this->url('receipts')];
         }
         if (in_array('create',$i['catalogWrites'],true)) {
             foreach (ApiCatalog::RESOURCES as $collection=>$item) {
@@ -187,10 +189,16 @@ final class ApiV1
             'transactions','statement','peerStatement'=>$this->page($resource,$id,$q),
             'settlement'=>$this->settlement($id,$q),
             'transaction'=>$this->transaction($this->reports->operation($id,false),($q['timeDetails']??'')==='true'),
-            'request'=>$this->receipt($id),
+            'receipt'=>$this->receiptStatus($id),
+            'request'=>$this->writeResult($id),
             'changes'=>$this->changes($q),
         };
         if ($resource==='icon') return $result;
+        if ($resource==='transaction' && ($receipt=$this->db->fetchOne('SELECT id FROM receipts WHERE op=?',[$id]))) {
+            $result['receiptId']=$receipt;
+            $result['links']['receipt']=$this->url('receipt',$receipt);
+            $result['links']['receiptWeb']=$this->receiptWeb($receipt);
+        }
         $result['links'] = ['self'=>$this->url($resource,$id,$q),'budget'=>$this->url('budget')]+($result['links']??[]);
         return $result;
     }
@@ -354,17 +362,43 @@ final class ApiV1
         return $target;
     }
 
-    /** A receipt describes the committed change, even after a later edit or cancellation. */
-    private function receipt(string $request): array
+    private function receiptWeb(string $id): string
+    {
+        return Selection::url($this->identity['bookId'],$this->identity['generation'],'receipts',['receipt'=>$id]);
+    }
+
+    private function receiptStatus(string $id): array
+    {
+        Problem::check((bool)preg_match(Editor::REQUEST_ID,$id),'Чек не найден.',404);
+        $actor = $this->identity;
+        $row = (new Receipts($this->db,$this->zone,$actor['member'],$actor['profile']))->show($id)['receipt'];
+        $result = ['receiptId'=>$id,'pending'=>$row['pending'],'completed'=>$row['completed'],
+            'issue'=>$row['issue'],'itemCount'=>count($row['data']['items']),'links'=>['web'=>$this->receiptWeb($id)]];
+        if ($row['op']!==null && $this->db->fetchOne('SELECT 1 FROM entries WHERE op=?',[$row['op']])) {
+            $result['transactionId']=$row['op'];
+            $result['links']['transaction']=$this->url('transaction',$row['op']);
+        }
+        return $result;
+    }
+
+    /** A write result describes the committed change, even after a later edit or deletion. */
+    private function writeResult(string $request): array
     {
         $request = strtolower($request);
         $row = preg_match(Editor::REQUEST_ID,$request) ? $this->db->fetchAssociative(
-            "SELECT op,version,result->>'operations' AS operations,".self::CATALOG_TARGET."
+            "SELECT op,version,receipt_id,result->>'operations' AS operations,".self::CATALOG_TARGET."
                 FROM history WHERE request=? AND api_key_id=? AND fingerprint<>''",
             [$request,$this->identity['id']]) : false;
         Problem::check((bool)$row,'Запрос не найден.',404);
         $links = ['self'=>$this->url('request',$request),'budget'=>$this->url('budget')];
         $receipt = ['requestId'=>$request,'version'=>(string)$row['version']];
+        if ($row['receipt_id']!==null) {
+            $receipt['receiptId']=$row['receipt_id'];
+            if (in_array('receipt',$this->allowed,true)) $links['receipt']=$this->url('receipt',$row['receipt_id']);
+            $web=$this->receiptWeb($row['receipt_id']);
+            if ($row['action']==='receipt') return $receipt+['action'=>'receipt','links'=>$links+['web'=>$web]];
+            $links['receiptWeb']=$web;
+        }
         if ($row['action']==='bulk' && str_starts_with($row['op'],'time-')) {
             return $receipt+['action'=>'timeChange','operations'=>(int)$row['operations'],'links'=>$links];
         }
@@ -396,6 +430,7 @@ final class ApiV1
         $right = $this->writeAccess($resource,$request->getRealMethod(),$token);
         Problem::check(!$request->query->count(),'Запрос записи не принимает параметры URL.');
         $data = ['request'=>$token];
+        $uploads = [];
         $icon = $resource==='icons' || $resource==='icon';
         if ($right==='catalog:delete') {
             Problem::check($request->getContent()==='' && !$request->request->count() && !$request->files->count(),
@@ -407,8 +442,17 @@ final class ApiV1
                 throw new Problem('Передай ETag элемента в If-Match.',428,['code'=>'precondition_required']);
             }
             $body = new \stdClass();
-        } elseif ($icon && preg_match('~^multipart/form-data\s*(?:;|$)~i',$request->headers->get('Content-Type',''))) {
-            $body = Icons::upload($request->files->all(),$request->request->all());
+        } elseif (($icon || $resource==='receipts') && preg_match('~^multipart/form-data\s*(?:;|$)~i',$request->headers->get('Content-Type',''))) {
+            $fields = $request->request->all();
+            $files = $request->files->all();
+            if ($icon) {
+                $body = Icons::upload($files,$fields);
+            } else {
+                $uploads = $files['pages']??null;
+                Problem::check(count($files)===1 && is_array($uploads) && array_is_list($uploads) && $uploads,
+                    'Передай файлы чека в pages[].');
+                $body = (object)$fields;
+            }
         } else {
             Problem::check($request->getContentTypeFormat()==='json',$icon
                 ? 'Передай JSON с Content-Type: application/json или файл в multipart/form-data.'
@@ -420,7 +464,7 @@ final class ApiV1
             }
             Problem::check($body instanceof \stdClass,'Передай объект JSON.');
         }
-        return $this->apply($resource,$id,$right,$data,$body,'API');
+        return $this->apply($resource,$id,$right,$data,$body,'API',$uploads);
     }
 
     public function mcpWrite(string $resource, ?string $id, string $request, array $fields, string $method='POST'): array
@@ -428,10 +472,12 @@ final class ApiV1
         $request = strtolower($request);
         $right = $this->writeAccess($resource,$method,$request);
         if (isset($fields['lines'])) $fields['lines'] = array_map(static fn($row)=>(object)$row,$fields['lines']);
+        if (isset($fields['receipt']) && is_array($fields['receipt'])) $fields['receipt'] = (object)$fields['receipt'];
         return $this->apply($resource,$id,$right,compact('request'),(object)$fields,'MCP');
     }
 
-    private function apply(string $resource, ?string $id, string|array $right, array $data, \stdClass $body, string $channel): array
+    private function apply(string $resource, ?string $id, string|array $right, array $data, \stdClass $body, string $channel,
+                           array $uploads=[]): array
     {
         $merge = $right===self::MERGE;
         $catalog = $merge || str_starts_with($right,'catalog:');
@@ -451,6 +497,14 @@ final class ApiV1
             unset($body->reason);
         }
         $actor = $this->identity;
+        $standalone = $resource==='receipts';
+        $receipt = $receiptId = null;
+        if ($standalone || (in_array($resource,['transactions','transaction'],true) && property_exists($body,'receipt'))) {
+            $receipt = new ApiReceipt($standalone ? $body : $body->receipt,$standalone,$uploads);
+            $data['receipt'] = $receipt->fingerprintData();
+            $receiptId = $this->db->fetchOne('SELECT gen_random_uuid()');
+            unset($body->receipt);
+        }
         $time=$resource==='timeChange' || $resource==='timePreview';
         $key=$time?$this->previewKey('time'):($merge?$this->previewKey('merge'):'');
         if ($time) {
@@ -467,7 +521,9 @@ final class ApiV1
         }
         $editor = new Editor($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel,$key,
             createTags:in_array('create',$actor['catalogWrites'],true),linkAccess:$actor['scope']==='ledger');
-        if ($time) {
+        if ($standalone) {
+            $saved = $editor->run('receipt',$data,$actor['id'],receiptId:$receiptId);
+        } elseif ($time) {
             $saved=$editor->run('timeChange',$data,$actor['id']);
         } elseif ($catalog) {
             $fields = (array)$body;
@@ -483,10 +539,10 @@ final class ApiV1
                 Problem::check($resource==='transaction','Связь можно снять при редактировании.');
                 $data['removeRelated']=$body->removeRelated;
             }
-            $linksOnly=$resource==='transaction' && (!empty($data['related']) || !empty($data['removeRelated'])) && !property_exists($body,'lines');
-            $lines = $linksOnly ? [] : ($body->lines??null);
+            $keepLines=$resource==='transaction' && ($receiptId!==null || !empty($data['related']) || !empty($data['removeRelated'])) && !property_exists($body,'lines');
+            $lines = $keepLines ? [] : ($body->lines??null);
             $data['lines']=[];
-            Problem::check(is_array($lines) && ($linksOnly || count($lines)>=1) && count($lines)<=150,'Передай от 1 до 150 позиций.');
+            Problem::check(is_array($lines) && ($keepLines || count($lines)>=1) && count($lines)<=150,'Передай от 1 до 150 позиций.');
             foreach ($lines as $line) {
                 Problem::check($line instanceof \stdClass,'Позиция должна быть объектом.');
                 $item = (array)$line;
@@ -498,9 +554,13 @@ final class ApiV1
                     'Передай timezone вместе с occurredAt.');
                 $data['timezone'] = Clock::zone($body->timezone)->getName();
             }
-            $saved = $editor->run('save',$data,$actor['id'],new ApiTransaction($this->db,$this->zone,$data['timezone']??null));
+            $saved = $editor->run('save',$data,$actor['id'],new ApiTransaction($this->db,$this->zone,$data['timezone']??null),$receiptId);
         }
-        return $this->receipt($data['request'])+['replayed'=>$saved['replayed']];
+        if ($receipt && !$saved['replayed']) {
+            $inbox = new Receipts($this->db,$this->zone,$actor['member'],$actor['profile'].' · '.$channel);
+            $receipt->enqueue($this->db,$inbox,$receiptId,$standalone ? null : $saved);
+        }
+        return $this->writeResult($data['request'])+['replayed'=>$saved['replayed']];
     }
 
     private function today(): string

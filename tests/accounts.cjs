@@ -1610,7 +1610,21 @@ async function test(browser){
     (action,data)=>api(owner,action,{...counterpart,identity:id,...data}))
   const mcpBook=await api(owner,'createBook',{identity:id,name:'Ассистент',profile:'Автор'})
   const mcpContext=context(await catalog(owner,mcpBook.book))
-  await require('./mcp.cjs').writes(base,mcpContext,(action,data)=>api(owner,action,{...mcpContext,identity:id,...data}))
+  const receiptUrl=await require('./mcp.cjs').writes(base,mcpContext,(action,data)=>api(owner,action,{...mcpContext,identity:id,...data}))
+  const receiptTab=await owner.context().newPage()
+  receiptTab.setDefaultTimeout(6500)
+  await receiptTab.setViewportSize({width:320,height:740})
+  await receiptTab.goto(receiptUrl)
+  await receiptTab.getByRole('dialog',{name:'Разбор чека'}).waitFor()
+  await layout(receiptTab)
+  await receiptTab.goto(base+'?book='+mcpBook.book+'#history')
+  await receiptTab.getByText('Чек отправлен на разбор',{exact:true}).waitFor()
+  for(const [theme,width] of [['dark',320],['light',1024]]){
+    await receiptTab.setViewportSize({width,height:740})
+    await receiptTab.evaluate(value=>document.documentElement.dataset.theme=value,theme)
+    await layout(receiptTab)
+  }
+  await receiptTab.close()
   await operationLinks(owner,bob,home,member,mcpContext,familyKey,async url=>{
     const pg=await page(390)
     await pg.goto(url)

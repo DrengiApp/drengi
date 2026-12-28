@@ -19,7 +19,8 @@ final class Editor
     }
 
     /** Called inside Database::inBook's write transaction. No partial transfer or receipt. */
-    public function run(string $action, array $data, ?string $apiKeyId=null, ?ApiTransaction $prepareLines=null): array
+    public function run(string $action, array $data, ?string $apiKeyId=null, ?ApiTransaction $prepareLines=null,
+                        ?string $receiptId=null): array
     {
         $token = $data['request'] ?? '';
         Problem::check(is_string($token) && preg_match(self::REQUEST_ID,$token)===1,
@@ -37,6 +38,9 @@ final class Editor
         }
         $op = $data['op'] ?? '';
         $reason = self::text($data['reason']??'', 500);
+        if ($action==='receipt' && $apiKeyId!==null && $receiptId!==null) {
+            return $this->record('receipt-'.$receiptId,'receipt',null,null,$reason,$token,$fingerprint,$apiKeyId,$receiptId);
+        }
         if ($action==='saveOpenings' && $apiKeyId===null) {
             return $this->saveOpenings($data,$token,$fingerprint);
         }
@@ -120,8 +124,8 @@ final class Editor
             } else {
                 $links=new OperationLinks($this->db,$this->zone);
                 $targets=$links->extract($data,$before,$op,$this->linkAccess);
-                $linksOnly=$before && $data['lines']===[] && ($targets[0] || $targets[1]);
-                $after = $linksOnly ? $before : $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId),$prepareLines);
+                $keepLines=$before && $data['lines']===[] && ($targets[0] || $targets[1] || $receiptId!==null);
+                $after = $keepLines ? $before : $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId),$prepareLines);
                 $action = $before ? 'edit' : 'create';
             }
             (new PostingRules($this->db,$this->zone))->check($before, $after, ($data['once']??false) === true);
@@ -135,7 +139,7 @@ final class Editor
             $result = $after===$before ? $before : $this->replace($op,$before,$after);
             if ($after) $links->save($op,...$targets);
         }
-        return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId);
+        return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId,$receiptId);
     }
 
     private function original(array $data, ?string $apiKeyId=null): array
@@ -182,7 +186,7 @@ final class Editor
     }
 
     private function record(string $op, string $action, ?array $before, ?array $result, string $reason,
-                            ?string $token, string $fingerprint, ?string $apiKeyId=null): array
+                            ?string $token, string $fingerprint, ?string $apiKeyId=null, ?string $receiptId=null): array
     {
         if (in_array($action,['create','edit','void'],true)) {
             $names=TagNotes::names($this->db);
@@ -191,10 +195,10 @@ final class Editor
             if ($result) $result=array_map($snapshot,$result);
         }
         $version = $this->db->fetchOne(<<<'SQL'
-            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id)
-            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,coalesce(?::uuid,gen_random_uuid()),?,?) RETURNING version
+            INSERT INTO history(book,op,action,actor,actor_id,reason,prior,result,request,fingerprint,api_key_id,receipt_id)
+            VALUES(current_setting('drengi.book'),?,?,?,?,?,?,?,coalesce(?::uuid,gen_random_uuid()),?,?,?) RETURNING version
             SQL, [$op,$action,$this->actor,$this->member,$reason, $before ? json_encode($before,JSON_THROW_ON_ERROR) : null,
-            $result ? json_encode($result,JSON_THROW_ON_ERROR) : null,$token,$fingerprint,$apiKeyId]);
+            $result ? json_encode($result,JSON_THROW_ON_ERROR) : null,$token,$fingerprint,$apiKeyId,$receiptId]);
         return ['op'=>$op,'version'=>$version,'replayed'=>false];
     }
 

@@ -7,7 +7,7 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   const visited=new Set()
   function record(method,url){
     const path=new URL(url).pathname.replace(/\/$/,'').replace('/budgets/'+member.book,'/budgets/{budget}')
-      .replace(/\/(accounts|icons|assets|categories|sources|tags|transactions|requests)\/[^/]+/,'/$1/{id}')
+      .replace(/\/(accounts|icons|assets|categories|sources|tags|transactions|receipts|requests)\/[^/]+/,'/$1/{id}')
     visited.add(method+' '+(path.startsWith('/icons/')?'/icons/{token}.png':path))
   }
   async function get(url,status=200,options={headers},allow='GET, HEAD'){
@@ -300,7 +300,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
     const body=await res.json()
     assert.ok([status].flat().includes(res.status),action.method+' '+new URL(action.href).pathname+' '+res.status+' '+(body.error?.message||''))
     assert.ok(!JSON.stringify(body).includes(key.token))
-    if(res.status===201)assert.equal(res.headers.get('location'),body.links.resource||body.links.transaction||body.links.self)
+    if(res.status===201)assert.equal(res.headers.get('location'),body.links.resource||body.links.transaction||body.links.receipt||body.links.self)
     if(res.ok){
       if(!action.href.endsWith('/time-changes/preview'))assert.equal(body.requestId,request.toLowerCase())
       record(action.method,action.href)
@@ -570,11 +570,95 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const secondHour=await changeClock(firstHour,{occurredAt:fold+'+01:00'},city)
   assert.deepEqual(clockOf(secondHour),[fold,city,'2026-10-25T01:30:00Z'])
   await send(editor,secondHour.actions.void,{expectedVersion:secondHour.version,reason:'Проверка пояса'})
+  await purchaseReceipts({send,read,browser,access,bot,editor,token,create,payload})
   await owner('revokeApiKey',{id:bot.id})
   await send(bot,create,payload,401)
   await browser('revokeApiKey',{id:editor.id})
   await send(editor,create,payload,401)
   console.log('OK v1 scoped writes, actor, duplicate requests, receipts, guarded split edits, void and revocation')
+}
+
+async function purchaseReceipts({send,read,browser,access,bot,editor,token,create,payload}){
+  const upload=access.actions.createReceipt
+  assert.deepEqual(upload,{method:'POST',href:access.links.self+'/receipts'})
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const image='data:image/png;base64,'+png
+  const source='Покупка для разбора 12,50'
+  const input={source,accountId:'cash',assetId:'eur'}
+  await send({token},upload,input,403)
+  for(const data of [{},{source:null},{source:' '},{source:'a'.repeat(32001)},{pages:[]},{pages:[image,null]},
+    {pages:['data:image/jpeg;base64,'+png]},{pages:['data:image/png;base64,!!!']},{pages:['https://drengi.example.com/x.png']},
+    {pages:Array(21).fill(image)},{...input,op:'other'},{...input,accountId:'missing'},{...input,assetId:'missing'}]){
+    await send(bot,upload,data,422)
+  }
+  const key=randomUUID()
+  const [a,b]=await Promise.all([send(bot,upload,input,201,key),send(bot,upload,input,201,key)])
+  assert.deepEqual([a.replayed,b.replayed].sort(),[false,true])
+  assert.equal(a.action,'receipt')
+  assert.equal(a.receiptId,b.receiptId)
+  assert.ok(!a.links.receipt&&!a.transactionId&&!JSON.stringify(a).includes(source))
+  assert.equal(new URL(a.links.web).hash.split('?')[0],'#receipts')
+  assert.equal(new URLSearchParams(new URL(a.links.web).hash.split('?')[1]).get('receipt'),a.receiptId)
+  assert.equal((await read(bot,a.links.self)).receiptId,a.receiptId)
+  await read(editor,a.links.self,404)
+  const status=upload.href+'/'+a.receiptId
+  await read(bot,status,403)
+  const current=await read(editor,status)
+  assert.equal(current.receiptId,a.receiptId)
+  assert.equal(current.completed,false)
+  assert.equal(current.links.web,a.links.web)
+  assert.ok(!JSON.stringify(current).includes(source))
+  assert.equal((await send(bot,upload,{...input,source:'Другая покупка'},409,key)).error.code,'idempotency_conflict')
+  await send(bot,create,payload,409,key)
+  await send(editor,upload,input,409,key)
+  const form=new FormData()
+  form.append('pages[]',new Blob([Buffer.from(png,'base64')]),'one.png')
+  form.append('pages[]',new Blob([Buffer.from('%PDF-1.4\n%%EOF')]),'two.pdf')
+  const pages=await send(editor,upload,form,201)
+  const doc=(await browser('receipt',{id:pages.receiptId})).receipt
+  assert.deepEqual(doc.files.map(f=>f.mime),['image/png','application/pdf'])
+  assert.equal((await read(editor,pages.links.receipt)).receiptId,pages.receiptId)
+  const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n%%EOF').toString('base64')
+  assert.equal((await send(editor,upload,{pages:[image,pdf]},201,pages.requestId)).replayed,true)
+  await send(editor,upload,{pages:[pdf,image]},409,pages.requestId)
+  await send(bot,upload,form,409)
+  const tooMany=new FormData()
+  for(let i=0;i<21;i++)tooMany.append('pages[]',new Blob([Buffer.from(png,'base64')]),'page.png')
+  await send(bot,upload,tooMany,422)
+  const receipt={source,pages:['data:image/png;base64,'+Buffer.concat([Buffer.from(png,'base64'),Buffer.alloc(280000)]).toString('base64')]}
+  const body={...payload,receipt}
+  for(const bad of [{...body,receipt:{...receipt,accountId:'cash'}},{...body,receipt:null},
+    {...body,lines:[...payload.lines,...payload.lines]},{...body,lines:[{...payload.lines[0],type:'income',categoryId:undefined,amount:'1'}]}]){
+    await send(bot,create,bad,422)
+  }
+  const made=await send(bot,create,body,201)
+  assert.ok(made.receiptId&&made.links.receiptWeb&&!made.links.transaction&&!made.links.receipt)
+  const url=access.links.self+'/transactions/'+made.transactionId
+  const t=await read(editor,url)
+  assert.equal(t.receiptId,made.receiptId)
+  assert.equal(t.links.receiptWeb,made.links.receiptWeb)
+  assert.equal((await read(editor,t.links.receipt)).transactionId,t.id)
+  assert.equal((await send(bot,create,body,201,made.requestId)).receiptId,t.receiptId)
+  await send(bot,create,payload,409,made.requestId)
+  await send(bot,create,{...payload,receipt:{source}},409,made.requestId)
+  const failed=randomUUID()
+  await send(bot,create,body,409,failed)
+  await read(bot,access.links.self+'/requests/'+failed,404)
+  const second=await send(editor,create,payload,201)
+  const update=(await read(editor,second.links.transaction)).actions.update
+  const attach={expectedVersion:second.version,receipt:{source}}
+  await send(bot,update,attach,403)
+  await send(editor,update,{...attach,expectedVersion:'0'},409)
+  const linked=await send(editor,update,attach)
+  assert.equal(linked.transactionId,second.transactionId)
+  assert.equal((await send(editor,update,attach,200,linked.requestId)).replayed,true)
+  await send(editor,update,{...attach,expectedVersion:linked.version},409)
+  const after=await read(editor,linked.links.transaction)
+  assert.equal(after.version,linked.version)
+  assert.equal(after.receiptId,linked.receiptId)
+  assert.equal(after.lines[0].amount,'-12.50')
+  for(const tx of [t,after])await send(editor,tx.actions.void,{expectedVersion:tx.version,reason:'Проверка чеков'})
+  console.log('OK v1 receipt submission, file order, status, scope, replay and atomic attachment')
 }
 
 async function catalogs({read,send,record,browser,owner,editor,bot,member,links,token,tx,create,payload}){
