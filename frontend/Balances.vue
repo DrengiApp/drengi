@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {destination,initial,preference,relativeDay,useDay,useView} from './navigation'
 import {computed,reactive,ref} from 'vue'
-import {archivedBy,asof,day,viewToday as today,formatDay,iso,monthStart,clean,icon,path,prefs,state,toggleFold,units,
+import {archivedBy,asof,day,viewToday as today,formatDay,iso,monthStart,listSearch,icon,path,prefs,state,toggleFold,units,
   unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {discrepancy,linked} from './debts'
@@ -35,7 +35,7 @@ function fold(id:string){
 const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value})
 const account=ref(seed.balanceAccount)
 const search=ref(seed.search||'')
-const q=computed(()=>clean(search.value))
+const q=computed(()=>listSearch(search.value))
 const balanceUnit=computed(()=>displayAsset(options.balanceUnit))
 const target=computed(()=>options.balanceConvert?units.value[balanceUnit.value]:undefined)
 useView(()=>({balanceAccount:account.value,asof:balanceDay.value,search:search.value,
@@ -61,7 +61,7 @@ const view=computed(()=>{
   const accounts=new Map<string,MoneyRow[]|null>()
   const showZero=options.zeros||!!q.value||!!account.value
   for(const o of objects){
-    if(o.kind!=='account'||account.value&&o.id!==account.value||(o.debt&&!options.debts)||q.value&&!clean(path(o.id)).includes(q.value))continue
+    if(o.kind!=='account'||account.value&&o.id!==account.value||(o.debt&&!options.debts)||q.value&&!q.value.matches(path(o.id)))continue
     const list=(rows.get(o.id)||[]).filter(r=>BigInt(r.minor)!==0n||options.zeros&&(options.archive||!units.value[r.asset]?.hidden))
     if(!list.length&&!showZero&&!discrepancy(o.id))continue
     const section=o.excluded?'excluded':'money'

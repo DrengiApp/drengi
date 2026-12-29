@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,reactive,ref,shallowRef,watch} from 'vue'
-import {api,archivedBy,assetKind,bootstrap,changes,clean,cutLabel,excludedFolder,instruments,items,list,parentsFor,path,placement,prefs,requestKey,state,toast,today,toggleFold,unitOptions,units,type Choice,type Filters,type Go,type Item} from './model'
+import {api,archivedBy,assetKind,bootstrap,changes,listSearch,cutLabel,excludedFolder,instruments,items,list,parentsFor,path,placement,prefs,requestKey,state,toast,today,toggleFold,unitOptions,units,type Choice,type Filters,type Go,type Item} from './model'
 import {initial,card,closeCard,details,destination,protect,showCard,useView} from './navigation'
 import Account from './Account.vue'
 import FavoriteButton from './FavoriteButton.vue'
@@ -40,11 +40,11 @@ const parents=computed(()=>kind.value==='asset'?[]:parentsFor(kind.value,debt.va
 const unchanged=computed(()=>editing.value && name.value===editing.value.name && parent.value===(editing.value.parent||'')
   && description.value===(editing.value.description||'')
   && picture.value===(editing.value.icon||'') && hidden.value===!!editing.value.hidden)
-const q=computed(()=>clean(search.value))
+const q=computed(()=>listSearch(search.value))
 const candidates=computed<Choice[]>(()=>tab.value==='asset'
   ?unitOptions.value.map(a=>({...a,hint:[a.keywords,assetKind(a),'знаков — '+a.scale].filter(Boolean).join(' · ')}))
   :list(tab.value,tab.value==='account'))
-const matches=(o:Choice)=>clean(o.name+' '+(o.hint||'')).includes(q.value)
+const matches=(o:Choice)=>!q.value||q.value.matches(o.name+' '+(o.hint||''))
 const hiddenCount=computed(()=>candidates.value.filter(o=>o.hidden&&matches(o)).length)
 const rows=computed<TreeRow[]>(()=>{
   const results=candidates.value.filter(o=>(archive.value||!o.hidden)&&matches(o))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {clean,list,unitOptions,type Choice,type ImportChoice,type ImportField,type ImportItem} from './model'
+import {listSearch,list,unitOptions,type Choice,type ImportChoice,type ImportField,type ImportItem} from './model'
 import Picker from './Picker.vue'
 import Pager from './Pager.vue'
 
@@ -15,8 +15,10 @@ const count=(field:ImportField)=>counts.value.get(field)?.length||0
 const option=(item:ImportItem):ImportChoice=>choices.value[item.id]||{...item.draft,target:item.target}
 const target=(item:ImportItem)=>option(item).target
 const needs=(item:ImportItem)=>target(item).startsWith('@')&&target(item)!=='@skip'
-const visible=computed(()=>p.items.filter(i=>i.kind===kind.value&&(!unresolved.value||needs(i))&&
-  clean(i.path+' '+(i.code||'')).includes(clean(query.value))))
+const visible=computed(()=>{
+  const q=listSearch(query.value)
+  return p.items.filter(i=>i.kind===kind.value&&(!unresolved.value||needs(i))&&(!q||q.matches(i.path+' '+(i.code||''))))
+})
 const block=computed(()=>visible.value.slice(offset.value,offset.value+60))
 const options=computed<Choice[]>(()=>[
   {id:'@new',name:'Создать',hint:'Добавится при импорте выбранных операций'},

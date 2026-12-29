@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {telegramLabel,type InstallationRights} from './model'
+import {listSearch,telegramLabel,type InstallationRights} from './model'
 
 const props=defineProps<{users:InstallationRights['users']}>()
 const selected=defineModel<string[]>()
 const query=ref('')
 const people=computed(()=>props.users.map(user=>({...user,telegram:user.telegramProfile?telegramLabel(user.telegramProfile):''})))
 const matches=computed(()=>{
-  const text=query.value.trim().toLowerCase()
-  return people.value.filter(user=>user.login.toLowerCase().includes(text)||user.telegram.toLowerCase().includes(text))
+  const q=listSearch(query.value)
+  return q?people.value.filter(user=>q.matches(user.login)||q.matches(user.telegram)):people.value
 })
 </script>
 

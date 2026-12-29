@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
-import {archivedBy,canFavorite,clean,excludedFolder,favoriteIds,icon,items,mainAsset,prefs,toggleFold,type Choice,type FavoriteKind} from './model'
+import {archivedBy,canFavorite,listSearch,excludedFolder,favoriteIds,icon,items,mainAsset,prefs,toggleFold,type Choice,type FavoriteKind} from './model'
 import {treeLevels,treeRows,type TreeRow} from './tree'
 import AccountTreeIcon from './AccountTreeIcon.vue'
 import FavoriteButton from './FavoriteButton.vue'
@@ -17,9 +17,8 @@ const selected=computed(()=>p.options.find(o=>o.id===model.value))
 const caption=computed(()=>selected.value?.name||p.empty||p.placeholder||'Выбрать')
 const open=defineModel<boolean>('open',{default:false})
 const id=useId(), text=ref(''), current=ref(0), all=ref(false)
-const query=computed(()=>clean(text.value))
-const terms=(o:Choice)=>o.keywords||o.hint||''
-const matches=computed(()=>query.value?p.options.filter(o=>clean(o.name+' '+terms(o)).includes(query.value)):p.options)
+const query=computed(()=>listSearch(text.value))
+const matches=computed(()=>query.value?.ranked(p.options,o=>o.keywords||o.hint)??p.options)
 const hidden=(o:Choice)=>o.hidden&&!p.showAll&&!selection.value?.includes(o.id)
 const hiddenCount=computed(()=>matches.value.filter(hidden).length)
 const keyboard=ref(false)
@@ -38,20 +37,7 @@ const catalog=(r:TreeRow)=>catalogs.value.length===1?catalogs.value[0]:items.val
 const favorites=ref<string[]>([])
 const searchFolds=ref<string[]>([])
 const folds=computed(()=>query.value?searchFolds.value:prefs.pickerFolded)
-const visible=computed(()=>{
-  const rest=matches.value.filter(o=>all.value||!hidden(o))
-  const search=query.value
-  if(search) {
-    const score=(o:Choice)=>{
-      const names=clean(o.name).split(' · ')
-      if(names.includes(search))return 3
-      if(clean(terms(o)).split(' · ').includes(search))return 2
-      return names.some(t=>t.startsWith(search))?1:0
-    }
-    rest.sort((a,b)=>score(b)-score(a))
-  }
-  return rest
-})
+const visible=computed(()=>matches.value.filter(o=>all.value||!hidden(o)))
 const rows=computed<TreeRow[]>(()=>{
   const top:Choice[]=[]
   if(p.empty && !query.value)top.push({id:'',name:p.empty})

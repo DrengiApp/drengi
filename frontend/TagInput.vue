@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId} from 'vue'
-import {tagKey,tagsByName} from './model'
+import {listSearch,tagKey,tagsByName} from './model'
 
 const p=defineProps<{label:string;disabled?:boolean;quick?:boolean}>()
 const emit=defineEmits<{confirm:[]}>()
@@ -12,9 +12,9 @@ const matches=computed(()=>{
   const {name,start,end}=token.value
   const key=tagKey(name)
   const available=1500-text.value.length+end-start-2
-  const options=[...tagsByName.value].filter(([k,t])=>(!t.hidden||k===key)&&k.includes(key)&&t.name.length<=available)
-    .sort(([a],[b])=>Number(b===key)-Number(a===key)||Number(b.startsWith(key))-Number(a.startsWith(key)))
-    .slice(0,5).map(([,t])=>({name:t.name,hint:t.hidden?'Скрытый тег':''}))
+  const tags=[...tagsByName.value].filter(([k,t])=>(!t.hidden||k===key)&&t.name.length<=available).map(([,t])=>t)
+  const options=(listSearch(name,tagKey)?.ranked(tags)??tags).slice(0,5)
+    .map(t=>({name:t.name,hint:t.hidden?'Скрытый тег':''}))
   if(key&&!tagsByName.value.has(key)&&Array.from(name).length<=64&&name.length<=available)
     options.push({name,hint:'Создать при сохранении'})
   return options

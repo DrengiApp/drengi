@@ -326,6 +326,31 @@ export function updatesCatalog(data:object){
     [...row.note.matchAll(tagPattern)].some(([,name])=>!tagsByName.value.has(tagKey(name)))))
 }
 export const clean = (s:string) => s.toLocaleLowerCase('ru').replaceAll('ё','е').trim()
+
+const en="`qwertyuiop[]asdfghjkl;'zxcvbnm,."
+const ru='ёйцукенгшщзхъфывапролджэячсмитьбю'
+const keys=new Map(Array.from(en+ru+'~{}:"<>',(c,i)=>[c,(ru+en+'ёхъжэбю')[i]]))
+export function listSearch(input:string,normalize=clean){
+  const typed=normalize(input)
+  if(!typed)return
+  // Меняем раскладку до нормализации: ё и е находятся на разных клавишах.
+  const other=normalize(Array.from(input.toLowerCase(),c=>keys.get(c)??c).join(''))
+  const match=(key:string)=>key.includes(typed)?typed:other!==typed&&key.includes(other)?other:''
+  function ranked(options:Choice[],terms?:(o:Choice)=>string|undefined){
+    const hits=[]
+    for(const o of options){
+      const name=normalize(o.name), extra=normalize(terms?.(o)||'')
+      const q=match(name+' '+extra)
+      if(!q)continue
+      const names=name.split(' · ')
+      const score=names.includes(q)?3:extra.split(' · ').includes(q)?2:names.some(t=>t.startsWith(q))?1:0
+      hits.push({o,score:score+(q===typed?4:0)})
+    }
+    return hits.sort((a,b)=>b.score-a.score).map(r=>r.o)
+  }
+  return {matches:(s:string)=>!!match(normalize(s)),ranked}
+}
+
 export function path(id?:string|null): string {
   const chain = []
   for (let o = id && knownItem(id); o && chain.length<32; o=o.parent && knownItem(o.parent)) chain.unshift(o.name)

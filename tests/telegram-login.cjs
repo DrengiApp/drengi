@@ -374,7 +374,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await click('Пользователи')
   await page.getByText(/Другие пользователи ·/).click()
   const search=page.getByRole('searchbox',{name:'Поиск по логину или Telegram'})
-  for(const query of ['ирА','@ira_test','9876543210',login]){
+  for(const query of ['ирА','bhf','@ira_test','9876543210',login]){
     await search.fill(query)
     await page.getByText(login,{exact:true}).waitFor()
     assert.equal(await page.locator('.logins .flex').count(),1)
