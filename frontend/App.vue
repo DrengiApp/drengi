@@ -30,6 +30,14 @@ import History from './History.vue'
 import OperationDialog from './OperationDialog.vue'
 import Month from './Month.vue'
 
+// Match the sidebar breakpoints in style.css without reacting to keyboard height.
+function narrow(width:number){
+  const query=matchMedia(`(max-width:${width}px)`)
+  const matches=ref(query.matches)
+  query.onchange=e=>{matches.value=e.matches}
+  return matches
+}
+const hideMonth=narrow(1040), hideBalances=narrow(820)
 const installation=local?'Локально':location.host
 const localSettings=ref<Screen>()
 const settings=computed(()=>state.value?card.value.settings:localSettings.value)
@@ -168,7 +176,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
             <Icon :name="navIcons[k]" :size="19"/>{{name}}<span v-if="k==='receipts'&&receiptCount" class="receipt-count" :aria-label="receiptCount+' на разбор'">{{receiptCount}}</span>
           </a>
         </nav>
-        <Month v-if="prefs.month"/>
+        <Month v-if="prefs.month&&!hideMonth"/>
         <div class="local-info inline"><Icon name="lock" :size="13"/>{{installation}} · {{version.trim()}}</div>
       </aside>
       <main ref="content" id="main" tabindex="-1">
@@ -193,7 +201,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
           <History v-else-if="page==='history'" :key="visitId"/>
         </template>
       </main>
-      <Balances v-if="!routeError&&page==='home'" :key="visitId" :go="go"/>
+      <Balances v-if="!routeError&&page==='home'" :key="visitId" :go="go" :hidden="hideBalances"/>
     </div>
     <nav class="dock" aria-label="Навигация">
       <a v-for="k in dock" :key="k" :href="link(k)" :aria-disabled="saving" @click="follow($event,()=>go(k))" :aria-current="page===k?'page':undefined">

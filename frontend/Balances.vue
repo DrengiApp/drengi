@@ -13,7 +13,7 @@ import DateNav from './DateNav.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import TableExport from './TableExport.vue'
-defineProps<{go:Go;wide?:boolean}>()
+const props=defineProps<{go:Go;wide?:boolean;hidden?:boolean}>()
 const seed=initial.value
 const options=reactive({
   debts:preference('debts',seed.debts),archive:preference('archive',seed.archive),zeros:preference('zeros',seed.zeros),
@@ -31,7 +31,8 @@ function fold(id:string){
     excluded.value=undefined
   }else toggleFold(prefs.folded,id)
 }
-const {data,error,loading}=useData('balances',()=>({day:asof.value}))
+// Keep the sidebar's date and filters in the URL even while the panel is hidden.
+const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value})
 const account=ref(seed.balanceAccount)
 const search=ref(seed.search||'')
 const q=computed(()=>clean(search.value))
@@ -131,7 +132,7 @@ const view=computed(()=>{
 function open(id:string){return destination('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
 </script>
 <template>
-  <aside id="balances" class="panel balances" :aria-busy="loading">
+  <aside v-if="!hidden" id="balances" class="panel balances" :aria-busy="loading">
     <div class="balance-top">
       <div class="between balance-head">
         <h2>Остатки</h2>

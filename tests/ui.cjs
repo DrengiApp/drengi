@@ -49,8 +49,24 @@ async function mobileEntry(browser,storageState,startUrl){
   // Brave makes the running window visible again without navigating to start_url.
   await phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
   assert.equal(await current.innerText(),'Журнал')
+  const panels=[]
+  const record=request=>{
+    if([base+'api/balances',base+'api/report'].includes(request.url()))panels.push(request.url())
+  }
+  phone.on('request',record)
   await phone.goto(startUrl)
   await current.filter({hasText:'Ввод'}).waitFor()
+  await phone.locator('.journal[aria-busy=false]').waitFor()
+  assert.deepEqual(panels,[])
+  await phone.setViewportSize({width:900,height:800})
+  await phone.locator('.balances .grand').waitFor()
+  assert.deepEqual(panels,[base+'api/balances'])
+  await phone.setViewportSize({width:1200,height:800})
+  await phone.locator('.month-info').waitFor()
+  assert.deepEqual(panels,[base+'api/balances',base+'api/report'])
+  phone.off('request',record)
+  await phone.setViewportSize(viewport)
+  await phone.locator('.balances, .month-teaser').first().waitFor({state:'detached'})
   await phone.locator('.dock :is(button,a)').nth(1).tap()
   await current.filter({hasText:'Остатки'}).waitFor()
   for(const page of ['Остатки','Отчёты']){
