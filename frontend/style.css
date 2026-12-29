@@ -147,6 +147,7 @@ small, .note, h2, .change p {overflow-wrap:anywhere}
 .panel {background:var(--surface);border:1px solid var(--rule);border-radius:17px;padding:clamp(16px,1.56vw,25px);box-shadow:0 6px 18px var(--shade-light)}
 .gate {min-height:100dvh;display:grid;place-items:center;padding:calc(16px + var(--top)) calc(16px + var(--side)) calc(16px + var(--bottom))}
 .gate>.panel {width:min(430px,100%);display:grid;gap:18px;padding:26px}
+@media (scripting:none) {.gate [role=status] {display:none}}
 .gate h1 {margin-top:8px;color:var(--ink)}
 .setup-heading {border-top:1px solid var(--rule);padding-top:15px}
 .setup-actions .primary {flex:1}
