@@ -418,7 +418,10 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .choice-name small {display:block;margin-top:2px;font-weight:400}
 .pick-list [aria-selected=true],.shortcut-folder .pick-value[aria-pressed=true] {background:var(--soft);color:var(--mint-text);font-weight:600}
 .pick-list .cursor {outline:1px solid var(--mint-text);outline-offset:-2px}
-.pick-list [role=treeitem] {--step:min(22px,88px / var(--levels));--axis:16px;min-height:38px;gap:0;padding:0 9px 0 2px;font-size:.94rem}
+.pick-list [role=treeitem] {
+  --row:38px;--step:min(22px,88px / var(--levels));--axis:16px;min-height:var(--row);gap:0;padding:0 9px 0 2px;font-size:.94rem;
+  content-visibility:auto;contain-intrinsic-block-size:auto var(--row);
+}
 .pick-list [aria-expanded] {font-weight:620}
 .pick-list [aria-expanded]:not([aria-selected]) {color:var(--gold)}
 .tree-handle {position:relative;display:grid;place-items:center;width:32px;align-self:stretch;flex:none;color:var(--muted)}
@@ -437,7 +440,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .rank-line .twigs:has(+.rank-row) i:last-child:after {width:calc(var(--step) + 8px)}
 [role=treeitem] .choice-name {padding-block:6px}
 [role=treeitem] :is(img,.icon)+.choice-name,[role=treeitem] .pill {margin-inline:8px}
-@media (pointer:coarse) {.pick-list [role=treeitem] {min-height:44px;--step:min(18px,72px / var(--levels))}}
+@media (pointer:coarse) {.pick-list [role=treeitem] {--row:44px;--step:min(18px,72px / var(--levels))}}
 .modal .active {background:var(--soft)}
 .line-list {display:grid}
 .line {display:flex;align-items:start;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--rule)}
