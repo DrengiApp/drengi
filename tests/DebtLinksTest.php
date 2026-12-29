@@ -75,6 +75,22 @@ final class DebtLinksTest extends TestCase
         }
     }
 
+    public function testBusyPeerDoesNotConsumeInvitation(): void
+    {
+        $code=$this->command('personal','invite')['code'];
+        Database::inBook(Database::open(),'personal',function() use ($code) {
+            try {
+                $this->command('other','join',compact('code'));
+                self::fail('Expected a busy peer');
+            } catch (Problem $e) {
+                self::assertSame(409,$e->getCode());
+                self::assertStringContainsString('Встречный счёт занят',$e->getMessage());
+            }
+        },true);
+        $this->command('other','join',compact('code'));
+        self::assertTrue($this->compare('other')['equal']);
+    }
+
     public function testScopeEqualityStampAndIndependentHistory(): void
     {
         $this->rejected(fn()=>$this->command('personal','invite',['account'=>'bank']));

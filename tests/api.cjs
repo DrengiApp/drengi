@@ -221,8 +221,9 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   }
   await browser('saveOpenings',{account,request:randomUUID(),revision:saved.version,
     rows:records.map(r=>({id:r.lines[0].id,remove:true}))})
-  await writes({get,record,browser,owner,base,links,member,token,defaultCategory:categories[0].id,defaultSource:sources[0].id})
+  // Join before queuing receipts. The worker can otherwise hold the peer budget lock and cause a 409.
   await settlements({get,browser,owner,counterpart,base,links,member,token})
+  await writes({get,record,browser,owner,base,links,member,token,defaultCategory:categories[0].id,defaultSource:sources[0].id})
   const documented=Object.entries(spec.paths).flatMap(([path,methods])=>Object.keys(methods).map(m=>m.toUpperCase()+' '+path))
   assert.deepEqual([...visited].sort(),documented.sort())
   console.log('OK v1 discovery, contract, balances, summaries, fees, paired rows, snapshot paging and create/edit/void feed')
