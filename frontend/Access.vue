@@ -149,5 +149,15 @@ async function changeUser(){
       <p>Владелец локальной установки может открыть файл <strong>Drengi.html</strong> в этом браузере и задать логин и пароль в настройках аккаунта.</p>
       <small>Файл содержит личный ключ. Не пересылай его.</small>
     </details>
+    <section v-if="!signup" class="setup-heading about">
+      <h2>Что это?</h2>
+      <p class="muted">Дреньги — учёт денег для себя, семьи или команды. Записывай доходы и расходы, сверяй остатки и смотри, куда уходят деньги.</p>
+      <a class="link" href="https://about.drengi.app/" target="_blank" rel="noopener noreferrer">Подробнее о Дреньгах <span aria-hidden="true">↗</span></a>
+    </section>
   </template>
 </template>
+
+<style scoped>
+.about h2 {font-size:1rem}
+.about p {margin:6px 0;font-size:.92rem}
+</style>

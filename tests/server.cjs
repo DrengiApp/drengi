@@ -430,6 +430,7 @@ async function main(){
     await click('Закрыть доступ')
     await click('Закрыть доступ')
     await page.getByRole('heading',{name:'Вход в Дреньги'}).waitFor()
+    await page.getByRole('link',{name:'Подробнее о Дреньгах'}).waitFor()
     assert.equal((await page.context().cookies()).length,0)
     console.log('OK first login, settings, Secure cookie, single owner and sign out')
     server('stop')
