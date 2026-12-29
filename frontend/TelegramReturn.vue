@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {api,bookUrl,Failure,findBook,firstBookFields,openNewAccount,operationLink,viewLink,passwordRules} from './model'
+import {api,bookUrl,Failure,findBook,firstBookFields,openNewAccount,operationLink,viewLink,passwordRules,telegramConfirmation} from './model'
 import FirstBook from './FirstBook.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
@@ -83,6 +83,14 @@ async function exchange(){
   try{
     const result=await api('telegramExchange',{state,code})
     flow.value=result
+    if(result.step==='reauth'){
+      // Only the original tab can submit the pending form. Don't send credentials across tabs.
+      const channel=telegramConfirmation(state)
+      channel.postMessage('ready')
+      channel.close()
+      window.close()
+      return
+    }
     if(result.firstBook)budget.value.profile=result.name||'Я'
     profile.value=result.invite?.profile||''
     if(result.step==='choose')choose(result.canCreate)
@@ -150,6 +158,10 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
     <p v-if="!error" role="status">Проверяю вход через Telegram…</p>
     <Notice v-else :error="error"/>
     <button v-if="error" class="soft" @click="leave">Вернуться в Дреньги</button>
+  </template>
+  <template v-else-if="flow.step==='reauth'">
+    <h1>Telegram подтверждён</h1>
+    <p>Вернись на вкладку Дренег, где ты начал подтверждение. Эту вкладку можно закрыть.</p>
   </template>
   <template v-else>
     <div class="field">

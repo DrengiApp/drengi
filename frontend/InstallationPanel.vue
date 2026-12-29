@@ -102,7 +102,7 @@ void load()
 </script>
 <template>
   <Reauthenticate v-if="reauth" app-only @verified="load" @cancel="back">
-    Для управления установкой введи пароль и свежий код из приложения.
+    Для управления установкой подтверди вход и введи свежий код из приложения.
   </Reauthenticate>
   <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='users'" :busy="busy" @close="emit('close')">
     <template v-if="error && !config">

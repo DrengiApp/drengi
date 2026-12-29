@@ -143,7 +143,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await page.getByText('Режим регистрации сохранён').waitFor()
   await click('Назад к настройкам')
   await api(guest,'signup',{login:'guest',password:randomUUID()},403)
-  await guest.route('https://oauth.telegram.org/**',async route=>{
+  await guest.context().route('https://oauth.telegram.org/**',async route=>{
     const params=new URL(route.request().url()).searchParams
     assert.equal(params.get('scope'),'openid profile')
     assert.equal(params.get('code_challenge_method'),'S256')
@@ -152,7 +152,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
     await route.fulfill({status:302,headers:{location:url}})
   })
   let sub='100'
-  await guest.route(origin+'/api/telegramExchange',async route=>{
+  await guest.context().route(origin+'/api/telegramExchange',async route=>{
     const jar=await cookies(guest)
     const exchange=route.request().postDataJSON()
     const result=fixture({sub,session:jar['__Host-drengi_session']||'',verifier:jar['__Host-drengi_session_telegram'],exchange})
@@ -303,10 +303,17 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await checkThemes(guest)
   await fits()
   await press('Разрешить доступ')
-  await input('current-password',changed)
+  const previousSession=(await api(guest,'session')).user.sessionId
+  await press('Подтвердить через Telegram')
+  await guest.getByText('Telegram подтверждён',{exact:true}).waitFor()
+  assert.equal((await api(guest,'session')).user.sessionId,previousSession)
+  assert.equal(sql('SELECT count(*) FROM telegram_access WHERE permission IS NOT NULL'),'0')
+  assert.equal(await guest.locator('[name=current-password]').count(),0)
+  await fits()
   await freshOtp()
   await press('Подтвердить вход')
   await guest.getByText('Настройки доступа сохранены').waitFor()
+  assert.notEqual((await api(guest,'session')).user.sessionId,previousSession)
   assert.equal(await bot.getAttribute('href'),'https://t.me/TestBot')
   assert.equal(sql('SELECT count(*) FROM telegram_access WHERE permission IS NOT NULL AND ai_version IS NOT NULL'),'1')
   await fits()

@@ -17,9 +17,11 @@ final readonly class TelegramLogin
     {
         $intent = $p['intent']??null;
         $user = $this->accounts->current($p,true);
-        Problem::check(in_array($intent,['login','link','recover'],true));
-        Problem::check(($intent==='link')===(bool)$user,self::CONFLICT,409);
-        if ($user) {
+        Problem::check(in_array($intent,['login','link','recover','reauth'],true));
+        Problem::check(in_array($intent,['link','reauth'],true)===(bool)$user,self::CONFLICT,409);
+        if ($intent==='reauth') {
+            Problem::check(isset($p['identity']) && $user['telegram'],'Сначала подключи Telegram к этому аккаунту.',403);
+        } elseif ($user) {
             Problem::check(isset($p['identity']) && $user['login']!==null,'Для подключения Telegram нужны логин и пароль.',409);
             if ($user['telegram']) {
                 Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM login_options o WHERE o.chat_name IS NOT NULL
@@ -42,7 +44,7 @@ final readonly class TelegramLogin
         $state = bin2hex(random_bytes(32));
         $this->db->executeStatement('DELETE FROM telegram_attempts WHERE expires<=now()');
         $this->db->executeStatement("INSERT INTO telegram_attempts(digest,version,intent,session_digest,invitation)
-            VALUES(?,?,?,CASE WHEN ?='link' THEN current_setting('drengi.session') END,?)",
+            VALUES(?,?,?,CASE WHEN ? IN ('link','reauth') THEN current_setting('drengi.session') END,?)",
             [hash('sha256',$state.$verifier),$this->version,$intent,$intent,$invitation]);
         return ['url'=>$this->client->url($state,$verifier)];
     }
@@ -57,7 +59,7 @@ final readonly class TelegramLogin
             ($lock?' FOR UPDATE OF a':''),[hash('sha256',$state.$verifier),$this->version]);
         Problem::check((bool)$row,self::EXPIRED,410);
         $user = $this->accounts->current($p,true);
-        Problem::check(($row['intent']==='link')===(bool)$user,self::CONFLICT,409);
+        Problem::check(($row['session_digest']!==null)===(bool)$user,self::CONFLICT,409);
         return $row;
     }
 
@@ -73,8 +75,10 @@ final readonly class TelegramLogin
         $user = $this->db->fetchAssociative('SELECT id,auth_version,otp_secret IS NOT NULL AS otp,launcher,
             EXISTS(SELECT FROM server_setup WHERE owner_id=u.id) AS owner FROM app_users u WHERE telegram_sub=?',[$subject]);
         $step = $row['intent'];
-        $local = $step==='link' ? $this->accounts->current($p) : null;
-        if ($local && $local['telegram']) {
+        $local = $row['session_digest']!==null ? $this->accounts->current($p) : null;
+        if ($step==='reauth') {
+            Problem::check($user && $user['id']===$local['id'],'Подтверди вход через Telegram, подключённый к этому аккаунту.',403);
+        } elseif ($local && $local['telegram']) {
             // An older binding or a changed bot needs proof for the same account, never a new subject.
             Problem::check($user && $user['id']===$local['id'],'Выбери Telegram, уже подключённый к этому аккаунту Дренег.',409);
             Problem::check($identity['chatId']!==null,'Telegram не передал ID для личного чата.',409);
@@ -112,8 +116,9 @@ final readonly class TelegramLogin
             'login'=>in_array($choice,['login','register','connect'],true),
             'link'=>$choice===($row['auth_version']===null ? 'link' : 'login'),
             'recover'=>$choice==='recover',
+            'reauth'=>$choice==='reauth' && isset($p['identity']),
         });
-        Problem::check(($row['auth_version']!==null)===in_array($choice,['login','recover'],true),
+        Problem::check(($row['auth_version']!==null)===in_array($choice,['login','recover','reauth'],true),
             'Выбери доступный способ входа.',409);
         $credentials = match($choice) {
             'link'=>$this->accounts->current($p),
@@ -150,7 +155,7 @@ final readonly class TelegramLogin
                     $this->accounts->signIn($p,null,allowRecovery:false);
                     $this->accounts->setTelegram($subject,null);
                 } else {
-                    $this->accounts->telegramSignIn($subject,$row['auth_version'],$p,$choice==='recover');
+                    $this->accounts->telegramSignIn($subject,$row['auth_version'],$p,$choice);
                 }
                 if ($digest!==null) {
                     $book = $this->budgets->preview([],$digest)['book'];
@@ -176,6 +181,7 @@ final readonly class TelegramLogin
                 if ($linked && $row['chat_name'] && in_array($choice,['link','connect'],true)) $out['chat'] = $row['chat_name'];
             }
             $this->db->executeStatement('DELETE FROM telegram_attempts WHERE digest=?',[$row['digest']]);
+            if ($choice==='reauth') $out['session'] = $this->accounts->overview();
             return $out+['ok'=>true];
         });
     }

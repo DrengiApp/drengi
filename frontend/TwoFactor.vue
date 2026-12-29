@@ -158,7 +158,7 @@ async function submit(){
     <button v-if="person||action" type="button" class="soft" :disabled="busy" @click="person?emit('cancel'):cancel()">Отмена</button>
   </form>
   <Reauthenticate v-if="reauth" :app-only="reauth.appOnly" @cancel="reauth=undefined" @verified="reauth=undefined;submit()">
-    <template v-if="person">Чтобы сбросить коды участника «{{person.name}}», введи свой пароль и код из своего приложения.</template>
+    <template v-if="person">Чтобы сбросить коды участника «{{person.name}}», подтверди вход и введи код из своего приложения.</template>
     <template v-else-if="action==='regenerate'">Подтверди вход, чтобы создать новые резервные коды.</template>
     <template v-else>Подтверди вход, чтобы отключить двухфакторную защиту.</template>
   </Reauthenticate>

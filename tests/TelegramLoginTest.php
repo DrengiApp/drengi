@@ -171,6 +171,47 @@ final class TelegramLoginTest extends TestCase
         $this->refused(403,fn()=>$this->accounts->requireRecent(['identity'=>$user['id']],allowPassword:true));
     }
 
+    public function testTelegramConfirmationRequiresTheSameAccountBrowserAndUnusedAttempt(): void
+    {
+        $db = $this->db;
+        $id = $db->fetchOne("UPDATE app_users SET telegram_sub='test-sub' WHERE login='fixture' RETURNING id");
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires)
+            VALUES('one',?,now()+interval '1 day'),('two',?,now()+interval '1 day')",[$id,$id]);
+        $auth = ['identity'=>$id,'intent'=>'reauth'];
+        $this->refused(409,fn()=>$this->begin($this->flow(),$auth));
+        $p = $this->begin($this->flow('one'),$auth);
+        $this->refused(410,fn()=>$this->flow('two')->exchange($p,$this->verifier));
+        $this->refused(403,fn()=>$this->flow('one','wrong')->exchange($p,$this->verifier));
+        $flow = $this->flow('one');
+        self::assertSame('reauth',$flow->exchange($p,$this->verifier)['step']);
+        $this->refused(403,fn()=>$this->accounts->requireRecent($auth,allowPassword:true));
+        $complete = $p+['identity'=>$id,'choice'=>'reauth'];
+        $this->refused(422,fn()=>$flow->complete(['choice'=>'login']+$complete,$this->verifier));
+        $this->refused(410,fn()=>$this->flow('two')->complete($complete,$this->verifier));
+        $result = $this->flow('one')->complete($complete,$this->verifier);
+        self::assertSame($id,$result['session']['user']['id']);
+        self::assertFalse($db->fetchOne("SELECT 1 FROM sessions WHERE digest='one'"));
+        self::assertSame('telegram',$db->fetchOne("SELECT verified_by FROM sessions WHERE digest=current_setting('drengi.session')"));
+        $this->accounts->requireRecent($auth,allowPassword:true);
+        $this->refused(403,fn()=>$this->accounts->requireRecent($auth));
+        $this->refused(410,fn()=>$this->flow('one')->complete($complete,$this->verifier));
+        $this->flow('two');
+        $this->refused(403,fn()=>$this->accounts->requireRecent($auth,allowPassword:true));
+    }
+
+    public function testTelegramConfirmationCannotSkipOtpOrSurviveAChangeOfBinding(): void
+    {
+        $id = $this->db->fetchOne("UPDATE app_users SET telegram_sub='test-sub' WHERE launcher RETURNING id");
+        $flow = $this->flow('verified');
+        $p = $this->begin($flow,['intent'=>'reauth','identity'=>$id]);
+        self::assertTrue($flow->exchange($p,$this->verifier)['otp']);
+        $complete = $p+['choice'=>'reauth','identity'=>$id,'passwordOnly'=>true];
+        $failure = $this->refused(422,fn()=>$flow->complete($complete,$this->verifier));
+        self::assertSame('otp',$failure->fields['step']);
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub='different' WHERE launcher");
+        $this->refused(409,fn()=>$flow->complete($complete,$this->verifier));
+    }
+
     public function testLinkIsBoundToSessionAndNeedsConfirmationForBothChanges(): void
     {
         $password = bin2hex(random_bytes(16));

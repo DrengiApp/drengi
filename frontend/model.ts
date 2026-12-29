@@ -646,8 +646,8 @@ type Answers = {
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
-  telegramExchange:{step:'login'|'recover'|'link'|'choose';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;otp:boolean;name:string;username:string;login:string|null}
-  telegramComplete:{ok:true;book?:string;chat?:string;backup?:{login:string;password:string}}
+  telegramExchange:{step:'login'|'recover'|'link'|'choose'|'reauth';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;otp:boolean;name:string;username:string;login:string|null}
+  telegramComplete:{ok:true;book?:string;chat?:string;backup?:{login:string;password:string};session?:Overview}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
   installationInvites:InstallationInvites;revokeInstallationInvite:InstallationInvites
@@ -805,6 +805,7 @@ export function requestKey() {
     return {...data,request:key}
   }
 }
+export const telegramConfirmation=(state:string)=>new BroadcastChannel('drengi:confirm:'+state)
 export async function startTelegram(intent:'login'|'link'|'recover',back?:'preferences'){
   const {url}=await api('telegramStart',{intent,token:intent==='login'?inviteToken:undefined})
   try{

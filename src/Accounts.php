@@ -195,13 +195,18 @@ final class Accounts
         if (!$current || $factor!==null) $this->start($user['id'],$factor);
     }
 
-    public function telegramSignIn(string $subject, string $version, array $p, bool $recover): void
+    public function telegramSignIn(string $subject, string $version, array $p, string $choice): void
     {
         $row = $this->db->fetchAssociative('SELECT id,login,otp_secret,otp_step,launcher,password_hash,
             EXISTS(SELECT FROM server_setup WHERE owner_id=u.id) AS owner
             FROM app_users u WHERE telegram_sub=? AND auth_version=? AND NOT service FOR UPDATE',[$subject,$version]);
         Problem::check((bool)$row,'Привязка Telegram изменилась. Начни вход заново.',409);
         if ($row['password_hash']===self::DISABLED_PASSWORD) throw new Problem(self::RESET_MESSAGE,403);
+        $recover = $choice==='recover';
+        $reauth = $choice==='reauth';
+        if ($reauth) {
+            Problem::check($row['id']===$this->current($p)['id'],'Аккаунт изменился. Повтори подтверждение.',409);
+        }
         if ($recover) {
             Problem::check(!$row['launcher'] && !$row['owner'] && $row['otp_secret']!==null,
                 'Для восстановления нужен ранее подключённый код из приложения. Владельцу доступна только консоль.',403);
@@ -209,7 +214,7 @@ final class Accounts
             $this->reservePasswordCheck();
         }
         try {
-            $this->finishVerification($row,$p,!$recover);
+            $factor = $this->finishVerification($row,$p,!$recover && (!$reauth || ($p['appOnly']??true)===false));
         } catch (OtpFailure $failure) {
             // The password was not presented. Only the rate limit applies to this attempt.
             throw $failure->reason;
@@ -219,8 +224,8 @@ final class Accounts
                 [password_hash($password,PASSWORD_ARGON2ID),$row['id']]);
             $this->db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$row['id']]);
         }
-        // Never grant the password-confirmed ten-minute window on a federated login.
-        $this->start($row['id']);
+        // Only an explicit, session-bound confirmation opens the ten-minute window.
+        $this->start($row['id'],$reauth ? ($factor??'telegram') : null);
     }
 
     public function setTelegram(?string $subject, ?array $confirmation): void
@@ -267,7 +272,7 @@ final class Accounts
 
     private function lockedAccount(array $p): array
     {
-        $row = $this->db->fetchAssociative('SELECT id,login,launcher,password_hash,otp_secret,otp_step
+        $row = $this->db->fetchAssociative('SELECT id,login,launcher,password_hash,otp_secret,otp_step,telegram_sub IS NOT NULL AS telegram
             FROM app_users WHERE id=? FOR UPDATE',[$p['identity']]);
         // A concurrent password change or factor reset may have revoked this session while we waited.
         $this->current($p);
@@ -305,7 +310,8 @@ final class Accounts
         }
         $factor = $this->db->fetchOne('SELECT verified_by FROM sessions WHERE digest=? AND user_id=?
             AND expires>clock_timestamp() AND verified_until>clock_timestamp() FOR SHARE',[$this->digest,$row['id']]);
-        $verified = $passwordOnly ? $factor==='password' : $factor==='app' || ($allowRecovery && $factor==='recovery');
+        $verified = $passwordOnly ? $factor==='password' || ($factor==='telegram' && $row['telegram'])
+            : $factor==='app' || ($allowRecovery && $factor==='recovery');
         if (!$verified) {
             throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery,'passwordOnly'=>$passwordOnly]);
         }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import {ref} from 'vue'
-import {account,api,Failure,useSession} from './model'
+import {onBeforeUnmount,ref} from 'vue'
+import {account,api,Failure,telegramConfirmation,telegramLogin,useSession} from './model'
+import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -8,16 +9,50 @@ import OtpField from './OtpField.vue'
 const props=defineProps<{appOnly:boolean;passwordOnly?:boolean}>()
 const emit=defineEmits<{verified:[];cancel:[]}>()
 const password=ref(''),otp=ref(''),busy=ref(false),error=ref('')
+const attempt=ref(''),blocked=ref(''),ready=ref(false)
+let channel:BroadcastChannel|undefined
+function reset(){
+  channel?.close()
+  ready.value=false
+  attempt.value=blocked.value=password.value=otp.value=error.value=''
+}
+onBeforeUnmount(reset)
+async function telegram(){
+  if(busy.value)return
+  reset()
+  busy.value=true
+  const tab=window.open('about:blank','_blank')
+  if(tab)tab.opener=null
+  try{
+    const {url}=await api('telegramStart',{intent:'reauth'})
+    attempt.value=new URL(url).searchParams.get('state')!
+    channel=telegramConfirmation(attempt.value)
+    channel.onmessage=event=>{
+      if(event.data==='ready'){ready.value=true;blocked.value=error.value=''}
+    }
+    if(tab)tab.location.replace(url)
+    else blocked.value=url
+  }catch(e){
+    tab?.close()
+    error.value=(e as Error).message
+  }finally{busy.value=false}
+}
 async function submit(){
   if(busy.value)return
   busy.value=true;error.value=''
   try{
-    useSession(await api('reauthenticate',{currentPassword:password.value,otp:otp.value||undefined,
-      appOnly:props.appOnly,passwordOnly:props.passwordOnly}))
+    const proof={otp:otp.value||undefined,appOnly:props.appOnly}
+    if(attempt.value){
+      const result=await api('telegramComplete',{...proof,state:attempt.value,choice:'reauth'})
+      if(!result.session?.user || result.session.user.id!==account.value?.id)throw new Failure('Аккаунт изменился.')
+      useSession(result.session)
+    }else{
+      useSession(await api('reauthenticate',{...proof,currentPassword:password.value,passwordOnly:props.passwordOnly}))
+    }
     password.value=''
     emit('verified')
   }catch(e){
-    if(e instanceof Failure && e.extras.step==='passwordReset')password.value=''
+    if(e instanceof Failure && (e.status===410||e.extras.step==='passwordReset'))reset()
     error.value=(e as Error).message
   }
   finally{otp.value='';busy.value=false}
@@ -29,13 +64,26 @@ async function submit(){
     <form id="auth-reauthenticate" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
       <p class="note"><slot/></p>
       <small>Подтверждение действует 10 минут в этом сеансе.</small>
-      <input type="hidden" name="username" autocomplete="username" :value="account?.login">
-      <label class="field">Текущий пароль
-        <input v-model="password" type="password" name="current-password" autocomplete="current-password" required autofocus :enterkeyhint="passwordOnly?'done':'next'">
-      </label>
-      <OtpField v-if="!passwordOnly" v-model="otp" :allow-recovery="!appOnly && !!account?.recoveryLeft"/>
+      <template v-if="attempt">
+        <p v-if="ready" role="status" class="mint">Telegram подтверждён</p>
+        <a v-else-if="blocked" class="primary" :href="blocked" target="_blank" rel="noopener noreferrer">Открыть Telegram</a>
+        <p v-else role="status">Подтверди свой аккаунт в новой вкладке и вернись сюда.</p>
+        <button type="button" class="link" :disabled="busy" @click="reset">Начать заново</button>
+      </template>
+      <template v-else>
+        <button v-if="account?.telegram && telegramLogin" type="button" class="soft" :disabled="busy" @click="telegram">
+          <Icon name="send"/>Подтвердить через Telegram
+        </button>
+        <template v-if="account?.login">
+          <input type="hidden" name="username" autocomplete="username" :value="account.login">
+          <label class="field">Текущий пароль
+            <input v-model="password" type="password" name="current-password" autocomplete="current-password" required autofocus :enterkeyhint="passwordOnly?'done':'next'">
+          </label>
+        </template>
+      </template>
+      <OtpField v-if="!passwordOnly && (attempt || account?.login)" v-model="otp" :allow-recovery="!appOnly && !!account?.recoveryLeft"/>
       <Notice :error="error"/>
-      <button type="submit" class="primary" :disabled="busy">{{busy?'Подожди…':'Подтвердить вход'}}</button>
+      <button v-if="attempt || account?.login" type="submit" class="primary" :disabled="busy">{{busy?'Подожди…':'Подтвердить вход'}}</button>
       <button type="button" class="soft" :disabled="busy" @click="emit('cancel')">Отмена</button>
     </form>
   </Modal>
