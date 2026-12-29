@@ -208,7 +208,15 @@ async function entryClock(phone,amount){
   await check('2026-12-23','15:31')
   await time.fill('09:00')
   await phone.clock.setSystemTime(new Date('2026-12-23T15:00:01Z'))
-  await phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  const resumeRequests=[]
+  const track=request=>{
+    if([base+'api/catalog',base+'api/journal'].includes(request.url()))resumeRequests.push(request.url())
+  }
+  phone.on('request',track)
+  await Promise.all([waitOk(phone,'journal'),phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))])
+  await phone.locator('.journal[aria-busy=false]').waitFor()
+  phone.off('request',track)
+  assert.deepEqual(resumeRequests,[base+'api/catalog',base+'api/journal'])
   await check('2026-12-23','16:00')
   await phone.clock.setSystemTime(new Date('2026-12-23T22:59:40Z'))
   await time.fill('09:00')

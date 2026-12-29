@@ -20,7 +20,7 @@ import Journal from './Journal.vue'
 import Balances from './Balances.vue'
 import Statement from './Statement.vue'
 import {lazy} from './lazy'
-import {debtInvite,followLinks,linked} from './debts'
+import {debtInvite,followLinks,linked,refreshLinks} from './debts'
 import Receipts from './Receipts.vue'
 import ReceiptReview from './ReceiptReview.vue'
 import {receiptCount} from './model'
@@ -92,13 +92,20 @@ function refreshDay(){
 watch(zone,refreshDay)
 watch([page,state],([k,s])=>document.title=s?pages[k]+' · '+s.book.name+' · Дреньги':'Дреньги',{immediate:true})
 let lastSeen=Date.now()
-document.addEventListener('visibilitychange',()=>{
+document.addEventListener('visibilitychange',async ()=>{
   if(document.hidden)lastSeen=Date.now()
   else {
     refreshDay()
     entry.value?.tick()
-    if(state.value && Date.now()-lastSeen>30000) {bootstrap();changes.value++}
-    else if(state.value)void checkAccess()
+    if(!state.value)return
+    if(Date.now()-lastSeen>30000){
+      // Refresh the visible queries once, with the current catalog and access.
+      await bootstrap()
+      changes.value++
+    }else{
+      void refreshLinks()
+      void checkAccess()
+    }
   }
 })
 setInterval(refreshDay,30000)

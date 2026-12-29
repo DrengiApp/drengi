@@ -62,7 +62,6 @@ export async function refreshLinks(){
 
 export function followLinks(){
   watch([()=>state.value?.book.book,changes,locked,replaced],refreshLinks,{immediate:true})
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshLinks()})
 }
 
 export async function requestSync(link:DebtLink){
