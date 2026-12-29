@@ -63,8 +63,6 @@ final class Rates
 
     private static function quotes(Connection $db,string $zone): string
     {
-        // Disable JIT for this transaction: planning dominates even a multi-year report.
-        $db->executeStatement('SET LOCAL jit=off');
         $start=self::node('k.asset');
         $next=self::node('k.anchor');
         $counter=self::node('b.asset');
