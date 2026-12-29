@@ -110,9 +110,12 @@ const totals=computed(()=>{
         else row.minor=row.minor==null||t.converted==null?null:String(BigInt(row.minor)+BigInt(t.converted))
       }
     }
-    else {
-      part(t.kind==='transfer'?'Переведено':'Продано',t.outgoing)
-      if(t.kind!=='transfer'||t.incoming!==t.outgoing)part(t.kind==='transfer'?'Получено':'Куплено',t.incoming)
+    else if(t.kind==='transfer'){
+      part('Переведено',t.outgoing)
+      if(t.incoming!==t.outgoing)part('Получено',t.incoming)
+    }else{
+      part('Продано','-'+t.outgoing)
+      part('Куплено',t.incoming)
     }
   }
   const order=['Расход','Доход','Переведено','Получено','Продано','Куплено']
@@ -168,7 +171,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
       <template v-else>
         <div v-if="totals.length" class="totalsRow journal-totals" :class="{below:daily}">
           <span v-for="t in (prefs.journalTotals?totals:totals.slice(0,4))" :key="t.label+t.asset" class="inline">{{t.label}}
-            <Money v-if="t.minor!=null" :class="t.kind" :n="t.minor" :asset="t.asset" absolute/><small v-else class="incomplete">Нет курса</small>
+            <Money v-if="t.minor!=null" :class="t.kind" :n="t.minor" :asset="t.asset" v-bind="t.kind==='exchange'?{flow:true}:{absolute:true}"/><small v-else class="incomplete">Нет курса</small>
           </span>
           <button v-if="totals.length>4" class="link" @click="prefs.journalTotals=!prefs.journalTotals">{{prefs.journalTotals?'Свернуть':'Ещё '+(totals.length-4)}}</button>
         </div>

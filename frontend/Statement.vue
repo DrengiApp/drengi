@@ -41,6 +41,7 @@ function choose(id?:string){
 const query=computed<Filters|null>(()=>account.value&&filters.value.value?{...filters.value.value,target:target.value,mode:current.value?'current':'historical'}:null)
 const columns=['initial','incoming','outgoing','closing'] as const
 const titles={initial:'На начало',incoming:'Приход',outgoing:'Расход',closing:'На конец'}
+const turnover={initial:'',incoming:'positive',outgoing:'negative',closing:''}
 watch([f,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('statement',()=>query.value?{...query.value,offset:offset.value}:null,65)
 const valuation=computed(()=>data.value?.valuation)
@@ -84,13 +85,13 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
           <tbody><tr v-for="t of data.totals" :key="t.asset">
             <td><button class="link" @click="f.asset=t.asset" title="Выбрать валюту">{{units[t.asset].code}}</button></td>
             <td v-for="k in columns" :key="k" :data-title="titles[k]">
-              <Money :n="t[k]" :asset="t.asset" :class="{positive:k==='incoming',negative:k==='outgoing'}"/>
+              <Money :n="t[k]" :asset="t.asset" :class="t[k]!=='0'&&turnover[k]"/>
             </td>
           </tr></tbody>
           <tfoot v-if="valuation">
             <tr><th scope="row">Итого · {{units[valuation.asset].code}}</th>
               <td v-for="k in columns" :key="k" :data-title="titles[k]">
-                <Money v-if="valuation[k]!=null" :asset="valuation.asset" :n="valuation[k]!" />
+                <Money v-if="valuation[k]!=null" :asset="valuation.asset" :n="valuation[k]!" :class="valuation[k]!=='0'&&turnover[k]"/>
                 <span class="incomplete" v-else>Нет курса</span>
               </td>
             </tr>
@@ -115,11 +116,11 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
         </span>
         <span class="statement-amount">
           <template v-if="valuation && r.asset!==valuation.asset">
-            <Money v-if="r.converted!=null" :asset="valuation.asset" :n="r.converted" :class="BigInt(r.minor)>0n?'positive':'negative'" signed/>
+            <Money v-if="r.converted!=null" :asset="valuation.asset" :n="r.converted" flow/>
             <small v-else class="incomplete">Нет курса</small>
-            <small><Money :asset="r.asset" :n="r.minor" signed/></small>
+            <small><Money :asset="r.asset" :n="r.minor" flow/></small>
           </template>
-          <Money v-else :asset="r.asset" :n="r.minor" :class="BigInt(r.minor)>0n?'positive':'negative'" signed/>
+          <Money v-else :asset="r.asset" :n="r.minor" flow/>
         </span>
         <Money class="remaining" :asset="r.asset" :n="r.running!"/>
       </div>

@@ -16,7 +16,8 @@ document.addEventListener('visibilitychange',conceal)
 watch(hidden,conceal)
 </script>
 <script setup lang="ts">
-const p=defineProps<{n:string|bigint;asset:string|{code:string;name:string;scale:number};signed?:boolean;absolute?:boolean;plain?:boolean}>()
+const p=defineProps<{n:string|bigint;asset:string|{code:string;name:string;scale:number};signed?:boolean;absolute?:boolean;flow?:boolean;plain?:boolean}>()
+const minor=computed(()=>BigInt(p.n))
 const key=useId()
 const c=computed(()=>typeof p.asset==='string'?knownUnit(p.asset):p.asset)
 const digits=computed(()=>{
@@ -41,7 +42,7 @@ onBeforeUnmount(()=>leave(true))
 watch(()=>[p.n,p.asset],()=>leave(true))
 </script>
 <template>
-  <span class="money" :title="hidden?undefined:c?.code" @pointerenter="enter" @pointerleave="leave()" @pointercancel="leave(true)">
-    <template v-if="hidden&&revealed!==key">••••</template><template v-else>{{ !absolute && BigInt(n)<0n?'−':signed && BigInt(n)>0n?'+':'' }}{{ digits[0] }}<span v-if="digits[1]" :class="{cents:!plain}">,{{digits[1]}}</span></template><span class="symbol"> {{ c?.name }}</span>
+  <span class="money" :class="flow&&{negative:minor<0n,positive:minor>0n}" :title="hidden?undefined:c?.code" @pointerenter="enter" @pointerleave="leave()" @pointercancel="leave(true)">
+    <template v-if="hidden&&revealed!==key">••••</template><template v-else>{{ !absolute && minor<0n?'−':(signed||flow) && minor>0n?'+':'' }}{{ digits[0] }}<span v-if="digits[1]" :class="{cents:!plain}">,{{digits[1]}}</span></template><span class="symbol"> {{ c?.name }}</span>
   </span>
 </template>

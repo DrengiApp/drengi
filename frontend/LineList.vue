@@ -83,8 +83,11 @@ const split=computed(()=>{
         </strong>
         <template v-if="r.to">
           <div class="inline wrap pair-amount">
-            <Money :n="r.minor" :asset="r.asset" absolute/>
-            <span v-if="r.to.asset!==r.asset" class="inline"><span class="muted">→</span><Money :n="r.to.minor" :asset="r.to.asset"/></span>
+            <template v-if="r.to.asset!==r.asset">
+              <Money :n="r.minor" :asset="r.asset" flow/>
+              <span class="inline"><span class="muted">→</span><Money :n="r.to.minor" :asset="r.to.asset" flow/></span>
+            </template>
+            <Money v-else :n="r.minor" :asset="r.asset" absolute/>
           </div>
           <small v-if="r.rate" class="mint">{{r.rate}}</small>
           <div v-if="r.fee" class="pair-fee">

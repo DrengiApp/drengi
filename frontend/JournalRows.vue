@@ -63,8 +63,11 @@ const display=computed(()=>p.rows.map((rows,i)=>{
         </span>
         <span class="entry-value">
           <template v-if="o.paired">
-            <Money :n="o.a.minor" :asset="o.a.asset" absolute/>
-            <small v-if="o.b && o.b.asset!==o.a.asset">→ <Money :n="o.b.minor" :asset="o.b.asset"/></small>
+            <template v-if="o.b && o.b.asset!==o.a.asset">
+              <Money :n="o.a.minor" :asset="o.a.asset" flow/>
+              <Money :n="o.b.minor" :asset="o.b.asset" flow/>
+            </template>
+            <Money v-else :n="o.a.minor" :asset="o.a.asset" absolute/>
             <small v-if="o.fee">комиссия <Money class="expense" :n="o.fee.minor" :asset="o.fee.asset" absolute/></small>
           </template>
           <template v-else>

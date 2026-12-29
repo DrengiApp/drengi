@@ -658,7 +658,7 @@ a.op-title,a.card {-webkit-user-select:text;user-select:text}
 .divider-title {display:flex;align-items:center;padding:10px 0 4px;margin-top:5px;gap:12px;font-size:.91rem;color:var(--muted);font-weight:560;letter-spacing:0}
 .divider-title:after {content:"";flex:1;border-bottom:1px solid var(--rule)}
 .totalsRow {display:flex;align-items:center;flex-wrap:wrap;gap:7px 18px;background:var(--well);padding:12px;border-radius:9px;color:var(--muted);font-size:.86rem}
-.totalsRow .money {color:var(--ink);font-size:.94rem}
+:where(.totalsRow .money) {color:var(--ink);font-size:.94rem}
 .split-head {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;padding-bottom:14px;overflow-wrap:anywhere}
 .split-head:empty,.split .line small:empty {display:none}
 .split-head :is(.note,.metatags,.original-time) {flex-basis:100%}
