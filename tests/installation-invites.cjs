@@ -22,6 +22,10 @@ module.exports=async({browser,page,guest,origin,sql,api,click,checkThemes,press,
   const creation=page.getByLabel('Все пользователи',{exact:true})
   await open.check()
   await creation.check()
+  const issuedTo=(await api(guest,'session')).user
+  const userId=page.getByText(issuedTo.id,{exact:true})
+  await userId.click()
+  assert.ok(!await page.getByRole('checkbox',{name:new RegExp(issuedTo.id)}).isChecked())
   await checkThemes(page)
   await click('Пригласить пользователя')
   const dialog=page.getByRole('dialog',{name:'Пригласить пользователя'})
@@ -61,7 +65,6 @@ module.exports=async({browser,page,guest,origin,sql,api,click,checkThemes,press,
   await page.setViewportSize(size)
   assert.equal((await manage('installationStats')).invites,initial+1)
   assert.ok(!JSON.stringify(await manage('installationInvites')).includes(token))
-  const issuedTo=(await api(guest,'session')).user
   await guest.goto(url)
   await guest.getByText(/Ссылка предназначена для нового аккаунта/).waitFor()
   await api(guest,'signup',{token,login:'other',password:randomUUID()},403)

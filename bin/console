@@ -9,7 +9,7 @@ use Doctrine\Migrations\Tools\Console\Command\MigrateCommand;
 use Drengi\Database;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\{InputArgument,InputInterface};
+use Symfony\Component\Console\Input\{InputArgument,InputInterface,InputOption};
 use Symfony\Component\Console\Output\OutputInterface;
 
 require dirname(__DIR__).'/vendor/autoload.php';
@@ -43,14 +43,17 @@ $app->addCommand((new Command('reset-password'))->addArgument('login',InputArgum
         $output->writeln('Пароль изменён. Одноразовые коды и открытые сеансы сохранены.');
         return Command::SUCCESS;
     }));
-$app->addCommand((new Command('reset-2fa'))->addArgument('login',InputArgument::REQUIRED)
+$app->addCommand((new Command('reset-2fa'))->addArgument('account',InputArgument::REQUIRED)
+    ->addOption('user-id',null,InputOption::VALUE_NONE,'Найти аккаунт без логина по полному ID Дренег.')
     ->setDescription('Отключить одноразовые коды аккаунта и завершить все его сеансы.')
     ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
-        $login = mb_strtolower(trim($input->getArgument('login')));
-        $db->transactional(static function () use ($db,$login) {
-            $user = $db->fetchAssociative('SELECT id,otp_secret IS NOT NULL AS enabled FROM app_users
-                WHERE login=? AND NOT service FOR UPDATE',[$login]);
-            Drengi\Problem::check((bool)$user,'Аккаунт с таким логином не найден.');
+        $account = mb_strtolower(trim($input->getArgument('account')));
+        $byId = $input->getOption('user-id');
+        $db->transactional(static function () use ($db,$account,$byId) {
+            $where = $byId ? 'login IS NULL AND telegram_sub IS NOT NULL AND id::text=?' : 'login=?';
+            $user = $db->fetchAssociative("SELECT id,otp_secret IS NOT NULL AS enabled FROM app_users
+                WHERE NOT service AND $where FOR UPDATE",[$account]);
+            Drengi\Problem::check((bool)$user,$byId?'Аккаунт без логина с таким ID Дренег не найден.':'Аккаунт с таким логином не найден.');
             Drengi\Problem::check($user['enabled'],'Одноразовые коды уже отключены.');
             Drengi\TwoFactor::reset($db,$user['id']);
         });

@@ -4,7 +4,7 @@ const {readFileSync}=require('node:fs')
 const totp=require('./totp.cjs')
 
 // Only the disposable HTTPS server. Replace both Telegram network calls with signed fixture data.
-module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
+module.exports=async({browser,page,origin,sql,php,click,checkThemes,server,reject})=>{
   const api=async(pg,action,data={},expected=200)=>{
     const response=await pg.evaluate(async ({action,data})=>{
       const r=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Drengi':'1'},body:JSON.stringify(data)})
@@ -479,6 +479,17 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
   await press('Войти')
   await button('Настройки').waitFor()
   assert.deepEqual((await api(guest,'session')).books,first.books)
+  reject('reset-2fa','--user-id',owner.id)
+  reject('reset-2fa','--user-id',first.user.id.slice(0,8))
+  assert.ok((await api(guest,'session')).user.otp)
+  assert.match(server('reset-2fa','--user-id',first.user.id),/Все сеансы аккаунта завершены/)
+  assert.equal((await api(guest,'session')).user,null)
+  await guest.goto(origin)
+  await press('Продолжить через Telegram')
+  await button('Настройки').waitFor()
+  const restored=await api(guest,'session')
+  assert.ok(restored.user.id===first.user.id && !restored.user.otp && !restored.user.recoveryLeft)
+  assert.deepEqual(restored.books,first.books)
   await require('./installation-invites.cjs')({browser,page,guest,origin,sql,api,click,checkThemes,press,fits})
   sub='102'
   const link=await api(page,'createInstallationInvite',{identity:owner.id,canCreateBook:false,canInviteUser:true})

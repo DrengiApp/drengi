@@ -55,6 +55,16 @@ compose() {
   fi
 }
 admin() { compose run -T --rm --no-deps --user 999:999 -e DRENGI_BOOK_NAME app "$@"; }
+reset_2fa() {
+  if [[ $# == 2 && $1 == --user-id ]]; then
+    admin php bin/console reset-2fa --user-id -- "$2"
+  elif [[ $# == 1 && $1 != --user-id ]]; then
+    admin php bin/console reset-2fa -- "$1"
+  else
+    echo 'bin/drengi [server|sandbox] reset-2fa ЛОГИН | reset-2fa --user-id ID' >&2
+    exit 2
+  fi
+}
 reset_password() {
   set +x
   local first second
@@ -171,9 +181,7 @@ case "${1:-}" in
     fi ;;
   start) start ;;
   stop) compose --profile prices stop ;;
-  reset-2fa)
-    [[ $# == 2 ]] || { echo 'bin/drengi [sandbox] reset-2fa ЛОГИН' >&2; exit 2; }
-    admin php bin/console reset-2fa -- "$2" ;;
+  reset-2fa) reset_2fa "${@:2}" ;;
   reset-password)
     [[ $# == 2 ]] || { echo 'bin/drengi [sandbox] reset-password ЛОГИН' >&2; exit 2; }
     reset_password "$2" ;;
@@ -183,6 +191,6 @@ case "${1:-}" in
   backup) backup ;;
   test) source bin/test ;;
   *) echo 'bin/drengi version | bundle | release
-bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | update
-bin/drengi [sandbox] setup | start | open | rates [--full] | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | stop | update | test [ui|accounts|ci]' >&2; exit 2 ;;
+bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-2fa --user-id ID | reset-password ЛОГИН | backup | update
+bin/drengi [sandbox] setup | start | open | rates [--full] | reset-2fa ЛОГИН | reset-2fa --user-id ID | reset-password ЛОГИН | backup | stop | update | test [ui|accounts|ci]' >&2; exit 2 ;;
 esac

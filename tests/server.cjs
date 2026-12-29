@@ -717,7 +717,7 @@ async function main(){
       })
       assert.deepEqual(modes,['dark','light'])
     }
-    await require('./telegram-login.cjs')({browser,page,origin,sql,php,click,checkThemes})
+    await require('./telegram-login.cjs')({browser,page,origin,sql,php,click,checkThemes,server,reject})
     console.log('OK registration policy, Telegram return, one-time backup, TOTP and password recovery')
     sql("UPDATE installation_telegram SET box=NULL,login_box=NULL,chat_box=NULL,chat_name=NULL,bot_id=NULL,registration='invite',version=gen_random_uuid()")
     await require('./telegram.cjs')({page,origin,sql,click,input,checkThemes})

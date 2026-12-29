@@ -1,10 +1,11 @@
 # Sourced by bin/drengi after selecting a separate Compose project.
 fail() { echo "$*" >&2; exit 1; }
-usage='bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-password ЛОГИН | backup | update'
+usage='bin/drengi server install https://домен [порт] | start | stop | check | code | reset-2fa ЛОГИН | reset-2fa --user-id ID | reset-password ЛОГИН | backup | update'
 action=${1:-}
 case "$action" in
   install) [[ $# -ge 2 && $# -le 3 ]] || fail "$usage" ;;
-  reset-2fa|reset-password) [[ $# == 2 ]] || fail "$usage" ;;
+  reset-2fa) [[ $# == 2 || ( $# == 3 && $2 == --user-id ) ]] || fail "$usage" ;;
+  reset-password) [[ $# == 2 ]] || fail "$usage" ;;
   start|stop|check|code|backup|update) [[ $# == 1 ]] || fail "$usage" ;;
   *) fail "$usage" ;;
 esac
@@ -88,7 +89,7 @@ fi
 admin php bin/console server check </dev/null
 case "$action" in
   install|start) start ;;
-  reset-2fa) admin php bin/console reset-2fa -- "$2" ;;
+  reset-2fa) reset_2fa "${@:2}" ;;
   reset-password) reset_password "$2" ;;
   check)
     compose --profile prices ps
