@@ -311,7 +311,7 @@ async function entryClock(phone,amount){
 }
 
 async function test(browser) {
-  const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Berlin',viewport:{width:1440,height:900}})
+  const ctx=await browser.newContext({locale:'ru-RU',colorScheme:'dark',timezoneId:'Europe/Berlin',viewport:{width:1440,height:900}})
   const errors=[]
   await ctx.route('**/*',route=>{
     const url=route.request().url()

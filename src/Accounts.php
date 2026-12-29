@@ -24,7 +24,7 @@ final class Accounts
 
     public function current(array $p, bool $optional=false): ?array
     {
-        $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme,s.public_id AS "sessionId",s.masked,
+        $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,s.public_id AS "sessionId",s.masked,
             u.telegram_sub IS NOT NULL AS telegram,u.otp_secret IS NOT NULL AS otp,
             cardinality(u.otp_recovery) AS "recoveryLeft", u.password_hash IS NOT DISTINCT FROM ? AS "passwordReset"
             FROM app_users u JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',
@@ -344,12 +344,6 @@ final class Accounts
         $changed = $this->db->executeStatement('UPDATE sessions SET masked=? WHERE digest=? AND expires>clock_timestamp()',
             [$p['masked']?'true':'false',$this->digest]);
         Problem::check($changed===1,'Войди в свой аккаунт.',401);
-    }
-
-    public function theme(array $p, array $user): void
-    {
-        Problem::check(in_array($p['theme']??'', ['dark','light'],true));
-        $this->db->executeStatement('UPDATE app_users SET theme=? WHERE id=?',[$p['theme'],$user['id']]);
     }
 
     // The caller must enforce the installation policy, invitation or initial setup code.

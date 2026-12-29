@@ -1356,7 +1356,7 @@ async function twoFactor(owner,other,page,identity,currentPassword){
 async function test(browser){
   const errors=[]
   async function page(width=1280){
-    const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Berlin',viewport:{width,height:860}})
+    const ctx=await browser.newContext({locale:'ru-RU',colorScheme:'dark',timezoneId:'Europe/Berlin',viewport:{width,height:860}})
     await ctx.route('**/*',route=>{
       const url=route.request().url()
       if(url===local||url.startsWith(base)&&!url.includes('invite=')&&!url.includes('password='))return route.continue()
@@ -1420,6 +1420,15 @@ async function test(browser){
     assert.match(s.id,/^[a-f0-9-]{36}$/)
     assert.equal(s.expires-s.created,30*86400)
   }
+  await firstDevice.emulateMedia({colorScheme:'light'})
+  await button(firstDevice,'Тёмная тема').waitFor()
+  await click(firstDevice,'Тёмная тема')
+  await firstDevice.reload()
+  await button(firstDevice,'Светлая тема').waitFor()
+  await secondDevice.emulateMedia({colorScheme:'light'})
+  await secondDevice.reload()
+  await button(secondDevice,'Тёмная тема').waitFor()
+  assert.ok(!('theme' in (await api(owner,'session')).user))
   const setMask=async(pg,masked)=>{
     const saved=pg.waitForResponse(r=>r.url()===base+'api/maskAmounts')
     await click(pg,masked?'Скрыть суммы':'Показать суммы')
@@ -1547,6 +1556,26 @@ async function test(browser){
   assert.equal(await favicon(owner),indigo)
   assert.equal(await favicon(another),standard)
   await close(owner)
+  // A manual choice spans budgets. Returning to automatic follows each window's system theme.
+  await click(another,'Настройки')
+  const theme=another.getByRole('combobox',{name:'Тема',exact:true})
+  assert.equal(await theme.inputValue(),'auto')
+  await click(owner,'Светлая тема')
+  await another.waitForFunction(()=>document.documentElement.dataset.theme==='light')
+  assert.equal(await theme.inputValue(),'light')
+  await another.reload()
+  assert.equal(await theme.inputValue(),'light')
+  await another.emulateMedia({colorScheme:'light'})
+  await another.emulateMedia({colorScheme:'dark'})
+  assert.equal(await theme.inputValue(),'light')
+  await theme.selectOption('auto')
+  await button(owner,'Светлая тема').waitFor()
+  await owner.emulateMedia({colorScheme:'light'})
+  await button(owner,'Тёмная тема').waitFor()
+  await owner.emulateMedia({colorScheme:'dark'})
+  await button(owner,'Светлая тема').waitFor()
+  await close(another)
+  console.log('OK system and manual theme, reset from another budget, browser isolation and reload')
   // Reload the second budget before the first tab has reached the server.
   const allowHide=Promise.withResolvers()
   await owner.route(base+'api/maskAmounts',async route=>{await allowHide.promise;await route.continue()},{times:1})
@@ -1917,8 +1946,8 @@ async function test(browser){
   assert.equal((await catalog(bob,family)).viewer.preferences.showAccountShortcuts,false)
   assert.deepEqual(cross.viewer.preferences,{})
   assert.equal((await catalog(bob,family)).viewer.name,'Вася')
-  assert.equal((await api(owner,'session')).user.theme,'light')
-  assert.notEqual((await api(bob,'session')).user.theme,'light')
+  assert.equal(await owner.locator('html').getAttribute('data-theme'),'light')
+  assert.equal(await bob.locator('html').getAttribute('data-theme'),'dark')
   console.log('OK ghost avatar, named link, existing signed-in account in two books, original authorship, both themes')
 
   const assignment=await api(owner,'invite',{...team,target:'srcm1'})

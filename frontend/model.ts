@@ -69,7 +69,7 @@ type TelegramProfile = {name:string;username:string;id:number|null}
 export function telegramLabel({name,username,id}:TelegramProfile){
   return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
 }
-export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
+export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
   canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
 export type InstallationRights = {version:string;users:{id:string;login:string;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
@@ -119,7 +119,26 @@ if(oauthTicket!==null)history.replaceState(null,'','/')
 export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invite')
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
-export const dark=ref(true)
+type Theme='auto'|'dark'|'light'
+const scheme=matchMedia('(prefers-color-scheme: dark)')
+const systemDark=ref(scheme.matches)
+scheme.onchange=e=>{systemDark.value=e.matches}
+const themeMode=ref<Theme>('auto')
+export const dark=computed(()=>themeMode.value==='auto'?systemDark.value:themeMode.value==='dark')
+const themeKey=(id:string)=>'drengi:theme:'+id
+export const theme=computed({
+  get:()=>themeMode.value,
+  set(value:Theme){
+    themeMode.value=value
+    const id=account.value?.id
+    if(!id)return
+    try{
+      if(value==='auto')localStorage.removeItem(themeKey(id))
+      else localStorage.setItem(themeKey(id),value)
+    }catch{ /* The choice still applies to open tabs. */ }
+    sync.postMessage({identity:id,theme:value})
+  }
+})
 const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,month:true,monthFolded:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
   favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
@@ -277,7 +296,7 @@ export function reloadBook(){
 }
 export function openNewAccount(book?:string){
   // Only the transition from successful registration carries the offer. No account data in the URL.
-  history.replaceState({offerOtp:true},'',book?bookUrl(book):'/')
+  history.replaceState({offerOtp:true,theme:themeMode.value},'',book?bookUrl(book):'/')
   location.reload()
 }
 function startBook(){
@@ -586,7 +605,7 @@ type Answers = {
   releaseReceiptFiles:{removed:number}
   prepareExport:{transfer:ExportJob};exportStatus:{transfer:ExportJob|null}
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
-  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}; maskAmounts:{ok:boolean}; moveBook:{ok:boolean}
+  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; maskAmounts:{ok:boolean}; moveBook:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
@@ -639,11 +658,11 @@ function closeBook(reason:{error:string}|{deleted:string}){
 }
 export function lock(){
   clearBook()
-  account.value=undefined;books.value=[];locked.value=true;unavailable.value=undefined;dark.value=true
+  account.value=undefined;books.value=[];locked.value=true;unavailable.value=undefined;themeMode.value='auto'
 }
 sync.onmessage=({data})=>{
   if(data==='logout' || (data?.identity && account.value && data.identity!==account.value.id))lock()
-  else if(data?.theme && account.value)dark.value=data.theme==='dark'
+  else if(data?.theme && account.value)themeMode.value=data.theme
   else if(account.value && data?.sessionId===account.value.sessionId && typeof data.masked==='boolean')
     account.value={...account.value,masked:data.masked}
   else if(account.value && data?.identity===account.value.id && typeof data.sessionId==='string' && typeof data.otp==='boolean' &&
@@ -663,7 +682,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const write=catalog||action==='save'||action==='void'||action==='timeChange'||action==='addReceipt'||action==='uploadReceipt'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
-  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','maskAmounts','moveBook','createBook','inviteInfo','join','logout',
+  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','maskAmounts','moveBook','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
     'installationInvites','createInstallationInvite','revokeInstallationInvite',
@@ -761,34 +780,32 @@ export function useSession(info:Overview){
   if(info.telegramLogin!==undefined)telegramLogin.value=info.telegramLogin
   setupZones.value=info.setup ? info.zones : undefined
   if(!info.user){lock();return}
+  const changed=account.value?.id!==info.user.id
   account.value=info.user
+  if(changed){
+    const initial=history.state?.offerOtp && history.state.theme
+    if(initial==='dark'||initial==='light')theme.value=initial
+    else{
+      themeMode.value='auto'
+      try{
+        const saved=localStorage.getItem(themeKey(info.user.id))
+        if(saved==='dark'||saved==='light')themeMode.value=saved
+      }catch{ /* Follow the system when storage is disabled. */ }
+    }
+  }
   protectAmounts()
   books.value=info.books
   locked.value=false
-  dark.value=info.user.theme!=='light'
   sync.postMessage({identity:info.user.id,sessionId:info.user.sessionId,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft,passwordReset:info.user.passwordReset})
-}
-export async function setTheme(value:boolean){
-  const previous=dark.value
-  dark.value=value
-  const theme=value?'dark':'light'
-  try{
-    await api('theme',{theme})
-    if(account.value){
-      account.value={...account.value,theme}
-      sync.postMessage({identity:account.value.id,theme})
-    }
-  }catch(e){dark.value=previous;toast((e as Error).message)}
 }
 // These keys predate accounts. Import them only for the original local profile.
 async function legacySettings(next:Catalog){
   const viewer=next.viewer
   if(book!=='personal'||viewer.member!=='me'||!account.value?.launcher)return
-  let raw,old,theme
+  let raw,old
   try {
     raw=JSON.parse(localStorage.getItem('drengi-ui')||'null')
     old=localStorage.getItem('drengi-zone')
-    theme=localStorage.getItem('drengi-theme')
   }catch{return}
   const context={generation:next.book.generation,member:viewer.member,access:viewer.access_id}
   if(viewer.timezone===null && !next.book.default_timezone && old && next.zones.includes(old)){
@@ -796,7 +813,6 @@ async function legacySettings(next:Catalog){
     viewer.timezone=old
     localStorage.removeItem('drengi-zone')
   }
-  if(!account.value.theme && theme==='light')await setTheme(false)
   if(raw && !Object.keys(viewer.preferences).length){
     if(raw.masked===true)hidden.value=true
     const values:Partial<Preferences>={}

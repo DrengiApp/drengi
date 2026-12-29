@@ -13,7 +13,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes})=>{
     assert.equal(response.status,expected,action)
     return response.data
   }
-  const guest=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:320,height:780}})
+  const guest=await browser.newPage({ignoreHTTPSErrors:true,colorScheme:'dark',viewport:{width:320,height:780}})
   guest.setDefaultTimeout(7500)
   const button=name=>guest.getByRole('button',{name,exact:true})
   const press=name=>button(name).click()

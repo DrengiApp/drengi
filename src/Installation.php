@@ -105,7 +105,6 @@ final readonly class Installation
                 throw new Problem($e->getMessage(),$e->getCode(),['step'=>'account']);
             }
             $owner = $accounts->current([]);
-            if (isset($p['theme'])) $accounts->theme($p,$owner);
             $db->executeStatement('UPDATE server_setup SET owner_id=?,digest=NULL,expires=NULL,attempts=0',
                 [$owner['id']]);
             return $budgets->create($p,true);

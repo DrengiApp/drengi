@@ -306,7 +306,7 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             $otp = in_array($action,['otpSetup','otpEnable','otpDisable','otpRegenerate'],true);
-            if ($otp || in_array($action,['credentials','theme','maskAmounts','moveBook','join','createBook','logout','resetMemberOtp','reauthenticate','deleteBook'],true)) {
+            if ($otp || in_array($action,['credentials','maskAmounts','moveBook','join','createBook','logout','resetMemberOtp','reauthenticate','deleteBook'],true)) {
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
             if ($otp || $action==='reauthenticate') {
@@ -327,10 +327,6 @@ final class Api
             }
             if ($action==='maskAmounts') {
                 $accounts->maskAmounts($p,$user);
-                return new JsonResponse(['ok'=>true]);
-            }
-            if ($action==='theme') {
-                $accounts->theme($p,$user);
                 return new JsonResponse(['ok'=>true]);
             }
             if ($action==='moveBook') {

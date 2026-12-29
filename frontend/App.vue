@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,provide,ref,watch} from 'vue'
-import {account,api,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,items,locked,navIcons,networkError,notice,now,pages,prefs,selectionZone,zoneName,ratesVersion,refreshDeviceZone,savePreferences,setTheme,state,today,unavailable,zone,
+import {account,api,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,items,locked,navIcons,networkError,notice,now,pages,prefs,selectionZone,zoneName,ratesVersion,refreshDeviceZone,savePreferences,theme,state,today,unavailable,zone,
   local,oauthTicket,type JournalLocation,reloadBook,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go} from './model'
 import {card,closeCard,follow,initial,link,navigate,page,refreshCalendar,routeError,saving,shortLink,showCard,startNavigation,visitId} from './navigation'
 import type {Screen} from './views'
@@ -163,7 +163,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
         </button>
         <div class="inline utilities">
           <button class="iconbtn" :aria-label="hidden?'Показать суммы':'Скрыть суммы'" :title="hidden?'Показать суммы':'Скрыть суммы'" @click="hidden=!hidden"><Icon :name="hidden?'mask':'eye'"/></button>
-          <button class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" :title="dark?'Светлая тема':'Тёмная тема'" @click="setTheme(!dark)"><Icon :name="dark?'sun':'moon'"/></button>
+          <button class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" :title="dark?'Светлая тема':'Тёмная тема'" @click="theme=dark?'light':'dark'"><Icon :name="dark?'sun':'moon'"/></button>
           <button class="iconbtn" aria-label="Настройки" title="Настройки" :disabled="saving" @click="openSettings('menu')"><Icon name="settings"/></button>
           <button class="iconbtn" aria-label="Закрыть доступ" title="Закрыть доступ" @click="logout=true" :disabled="saving"><Icon name="lock" :size="17"/></button>
         </div>
@@ -241,7 +241,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
     <section class="panel">
       <div class="between">
         <span class="brand"><img src="./mark.svg" alt="">Дреньги</span>
-        <button v-if="setupZones||telegramCallback||oauthTicket!==null" class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="dark=!dark">
+        <button v-if="setupZones||telegramCallback||oauthTicket!==null" class="iconbtn" :aria-label="dark?'Светлая тема':'Тёмная тема'" @click="theme=dark?'light':'dark'">
           <Icon :name="dark?'sun':'moon'"/>
         </button>
       </div>

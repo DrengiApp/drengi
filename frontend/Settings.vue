@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,tagOptions,telegramLogin,timezones,toast,unitOptions,type Go} from './model'
+import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,dark,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,tagOptions,telegramLogin,theme,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import {settingsTitles as titles,type Screen} from './views'
 import {closeCard,protect,showCard} from './navigation'
@@ -117,6 +117,15 @@ async function save(){
         <button :autofocus="last==='sessions'" @click="screen='sessions'">
           <Icon name="time"/><span>{{titles.sessions}}</span><Icon name="next" :size="16"/>
         </button>
+        <label class="theme-choice">
+          <Icon :name="dark?'moon':'sun'"/><span>Тема</span>
+          <select v-model="theme">
+            <option value="auto">Автоматически</option>
+            <option value="light">Светлая</option>
+            <option value="dark">Тёмная</option>
+          </select>
+          <Icon name="down" :size="16"/>
+        </label>
       </section>
       <section v-if="state" class="settings-group">
         <h3>Я в бюджете «{{state.book.name}}»</h3>
@@ -265,11 +274,18 @@ async function save(){
 .settings-menu {max-height:calc(var(--space) - 12px)}
 .settings-group {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .settings-group h3 {font-size:.87rem;font-weight:600;color:var(--mint-text);margin:0 0 5px}
-.settings-group button {display:flex;align-items:center;gap:11px;min-height:44px;padding:10px 12px;background:var(--layer)}
+.settings-group :is(button,.theme-choice) {display:flex;align-items:center;gap:11px;min-height:44px;padding:10px 12px;background:var(--layer)}
 .settings-group button:first-of-type {border-radius:12px 12px 0 0}
-.settings-group button:last-of-type {border-bottom-right-radius:12px;border-bottom-left-radius:12px}
-.settings-group button+button {border-top:1px solid var(--rule)}
-.settings-group button:is(:hover,:focus-visible) {background:var(--soft)}
+.settings-group :is(button,.theme-choice):last-child {border-bottom-right-radius:12px;border-bottom-left-radius:12px}
+.settings-group button+:is(button,.theme-choice) {border-top:1px solid var(--rule)}
+.settings-group button:is(:hover,:focus-visible),.theme-choice:is(:hover,:focus-within) {background:var(--soft)}
+.theme-choice {position:relative}
+.theme-choice select {
+  position:absolute;inset:0;width:100%;height:100%;appearance:none;cursor:pointer;
+  margin:0;padding:0 39px 0 0;border:0;border-radius:inherit;background:transparent;
+  color:var(--mint-text);text-align:right;text-align-last:right;font-size:.9rem;
+}
+.theme-choice option {color:var(--ink);background:var(--layer)}
 .settings-group span {flex:1}
 .settings-group small {display:block;font-weight:400}
 .settings-group>.warn {margin-bottom:8px}

@@ -202,7 +202,7 @@ async function main(){
   try{
     browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--no-proxy-server',
       '--host-resolver-rules=MAP '+host+' 127.0.0.1:'+proxy.address().port]})
-    const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:375,height:810}})
+    const page=await browser.newPage({ignoreHTTPSErrors:true,colorScheme:'dark',viewport:{width:375,height:810}})
     page.setDefaultTimeout(8000)
     const input=(name,value)=>page.locator('input[name="'+name+'"]').fill(value)
     const click=name=>page.getByRole('button',{name,exact:true}).last().click()
@@ -257,7 +257,8 @@ async function main(){
     const cookie=(await page.context().cookies()).find(c=>c.name==='__Host-drengi_session')
     assert.ok(cookie?.secure && cookie.httpOnly && cookie.path==='/' && cookie.sameSite==='Strict')
     const verify="SELECT u.login,u.theme,o.name,m.timezone,m.admin,a.code,c.name FROM server_setup s JOIN app_users u ON u.id=s.owner_id JOIN book_members m ON m.user_id=u.id JOIN objects o ON o.book=m.book AND o.id=m.member JOIN assets a ON a.book=m.book AND a.main JOIN objects c ON c.book=m.book AND c.kind='account' WHERE s.digest IS NULL AND NOT u.launcher"
-    const expected='owner|light|Автор|Europe/Berlin|t|USD|Кошелёк'
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
+    const expected='owner||Автор|Europe/Berlin|t|USD|Кошелёк'
     assert.equal(sql(verify),expected)
     const changePassword=origin+'/.well-known/change-password'
     const passwordDialog=page.getByRole('dialog',{name:'Логин и пароль'})
