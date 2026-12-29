@@ -5,6 +5,7 @@ import FirstBook from './FirstBook.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
+import Reauthenticate from './Reauthenticate.vue'
 
 const p=defineProps<{mode:'signIn'|'register'|'signup'|'credentials'|'setup';invite?:InviteInfo}>()
 const emit=defineEmits<{done:[];busy:[value:boolean];prepare:[data:{login:string;password:string}]}>()
@@ -17,6 +18,7 @@ const login=ref(editing?account.value?.login||'':'')
 const password=ref(''), previous=ref(''), profile=ref(p.invite?.profile||'')
 const visible=ref(false), busy=ref(false), error=ref('')
 const challenge=ref(false),otp=ref('')
+const reauth=ref<{passwordOnly:boolean}>()
 const newPassword=editing||signup||p.mode==='signup'||p.mode==='setup'
 const field=newPassword?'new-password':'current-password'
 const loginPattern='[\\p{L}\\p{N}][\\p{L}\\p{N}._\\-]{0,63}'
@@ -33,6 +35,7 @@ async function submit(){
     return
   }
   busy.value=true;emit('busy',true);error.value=''
+  reauth.value=undefined
   try{
     if(signup){
       const result=await api('register',{...data,token:inviteToken,profile:profile.value})
@@ -48,7 +51,10 @@ async function submit(){
     }
   }catch(e){
     otp.value=''
-    if(p.mode==='signIn' && e instanceof Failure && e.extras.step==='otp'){
+    if(editing && e instanceof Failure && e.extras.step==='reauth'){
+      visible.value=false
+      reauth.value={passwordOnly:!!e.extras.passwordOnly}
+    }else if(p.mode==='signIn' && e instanceof Failure && e.extras.step==='otp'){
       challenge.value=true;visible.value=false
     }else{
       if(e instanceof Failure && e.extras.step==='passwordReset'){
@@ -101,7 +107,7 @@ async function submit(){
       <small v-if="longPassword" id="pass-error" class="warn" role="alert">{{limitMessage}}</small>
     </div>
     <FirstBook v-if="firstBook" v-model="budget" :busy="busy"/>
-    <OtpField v-if="challenge || (editing && account?.otp)" v-model="otp" :focus="challenge" :allow-recovery="challenge||!!account?.recoveryLeft"/>
+    <OtpField v-if="challenge || (current && account?.otp)" v-model="otp" :focus="challenge" :allow-recovery="challenge||!!account?.recoveryLeft"/>
     <small v-if="challenge">Если нет доступа к приложению и резервных кодов, обратись к администратору бюджета или установки.</small>
     <small v-if="editing">После сохранения остальные сеансы этого аккаунта завершатся.</small>
     <Notice :error="error"/>
@@ -110,4 +116,7 @@ async function submit(){
     </button>
     <button v-if="challenge" type="button" class="link" :disabled="busy" @click="challenge=false;otp=password=error=''">Вернуться к логину и паролю</button>
   </form>
+  <Reauthenticate v-if="reauth" app-only :password-only="reauth.passwordOnly" @verified="submit" @cancel="reauth=undefined">
+    Подтверди добавление логина и пароля для входа без Telegram.
+  </Reauthenticate>
 </template>

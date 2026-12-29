@@ -25,9 +25,11 @@ async function submit(){
 
 <template>
   <p>Один вход для всех твоих бюджетов. Подключение не даёт боту доступа к операциям.</p>
-  <small v-if="!telegramLogin" class="warn">Владелец установки выключил вход через Telegram. Для входа используй логин и пароль.</small>
+  <small v-if="!telegramLogin" class="warn">Владелец установки выключил вход через Telegram. {{account?.login?'Для входа используй логин и пароль.':'Сохрани этот сеанс и обратись к владельцу.'}}</small>
   <template v-if="!account?.login">
-    <p>Сначала задай логин и пароль для своего аккаунта.</p>
+    <p v-if="profile" class="note">Подключён Telegram · <bdi>{{profile}}</bdi></p>
+    <p v-if="account?.telegram">Это твой единственный способ входа. Чтобы отключить Telegram, сначала добавь логин и пароль.</p>
+    <p v-else>Сначала задай логин и пароль для своего аккаунта.</p>
     <button class="primary" @click="emit('credentials')">Задать логин и пароль</button>
   </template>
   <form v-else id="auth-telegram-account" class="stack" method="post" @submit.prevent="submit">

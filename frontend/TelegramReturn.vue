@@ -190,8 +190,11 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
       </label>
       <template v-if="choice==='register'">
         <FirstBook v-if="firstBook" v-model="budget" :busy="busy"/>
-        <small>Вход будет доступен через Telegram. Логин и пароль для входа без Telegram можно получить автоматически или задать самому.</small>
-        <label class="inline"><input type="checkbox" v-model="manual" :disabled="busy" @change="clearCredentials">Задать логин и пароль самостоятельно</label>
+        <template v-if="invite || flow.installationInvite">
+          <small>Вход будет доступен через Telegram. Логин и пароль для входа без Telegram можно получить автоматически или задать самому.</small>
+          <label class="inline"><input type="checkbox" v-model="manual" :disabled="busy" @change="clearCredentials">Задать логин и пароль самостоятельно</label>
+        </template>
+        <small v-else-if="!firstBook">Логин и пароль можно добавить позже в настройках.</small>
       </template>
       <p v-if="choice==='link'">Аккаунт Дренег · <strong>{{flow.login}}</strong></p>
       <small v-if="linking || choice==='register'">Владелец установки увидит твоё имя, @username и ID в Telegram.</small>

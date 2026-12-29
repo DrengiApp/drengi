@@ -72,7 +72,7 @@ export function telegramLabel({name,username,id}:TelegramProfile){
 export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
   canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
-export type InstallationRights = {version:string;users:{id:string;login:string;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
+export type InstallationRights = {version:string;users:{id:string;login:string|null;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
@@ -81,7 +81,7 @@ export type InstallationStats = {users:number;protectedUsers:number;services:num
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number;receipts:number;exports:number}
 export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
-export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration}
+export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration;telegramOnly:number}
 export type TelegramAccess = {version:string;username:string;linked:boolean;enabled:boolean;zone:string|null;
   provider:string|null;base:string|null;ai:boolean;available:boolean|null;contact:'blocked'|'started'|null}
 type AiUsage = {telegram:boolean;receipts:boolean;receiptItems:boolean}

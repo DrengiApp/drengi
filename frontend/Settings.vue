@@ -103,9 +103,12 @@ async function save(){
     <template v-if="screen==='menu'">
       <section class="settings-group">
         <h3>Мой аккаунт</h3>
+        <small v-if="account?.telegram && !account.login" class="backup-hint" :class="{warn:!telegramLogin}">
+          {{telegramLogin?'Сейчас ты входишь только через Telegram. Добавь логин и пароль на случай потери доступа.':'Владелец установки отключил вход через Telegram. Сохрани этот сеанс и обратись к владельцу.'}}
+        </small>
         <small v-if="account?.passwordReset" class="warn" role="alert">Пароль сброшен. Кто-то 30 раз подряд ввёл верный пароль и неверный код. Этот сеанс остаётся открытым. За новым паролем обратись к администратору установки.</small>
         <button :autofocus="last==='account'" @click="screen='account'">
-          <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><Icon name="next" :size="16"/>
+          <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><small v-else-if="account?.telegram" class="mint">Добавить</small><Icon name="next" :size="16"/>
         </button>
         <button v-if="telegramLogin||account?.telegram" :aria-label="titles.linking" :autofocus="last==='linking'" @click="screen='linking'">
           <Icon name="send"/><span>{{titles.linking}}</span><small v-if="account?.telegram" class="mint">Подключён</small><Icon name="next" :size="16"/>
@@ -179,6 +182,7 @@ async function save(){
     </template>
     <template v-else-if="screen==='account'">
       <small>Один вход для всех твоих бюджетов.</small>
+      <p v-if="account?.telegram && !account.login">Логин и пароль позволят тебе войти без Telegram. Вход через Telegram тоже сохранится.</p>
       <small v-if="local && account?.launcher && !account.otp">Твой личный файл Drengi.html продолжит открывать этот аккаунт. Не пересылай файл.</small>
       <Credentials mode="credentials" @busy="busy=$event" @done="back();toast('Логин и пароль сохранены')"/>
     </template>
@@ -271,6 +275,7 @@ async function save(){
 </template>
 
 <style scoped>
+.backup-hint {display:block;margin:4px 0 10px}
 .settings-menu {max-height:calc(var(--space) - 12px)}
 .settings-group {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .settings-group h3 {font-size:.87rem;font-weight:600;color:var(--mint-text);margin:0 0 5px}

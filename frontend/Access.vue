@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,inviteToken,local,operationLink,viewLink,registration,startTelegram,telegramLogin,useSession,type InstallationInvite,type InviteInfo} from './model'
+import {computed,ref} from 'vue'
+import {account,api,bookUrl,Failure,findBook,inviteToken,local,offerFirstBook,operationLink,viewLink,registration,startTelegram,telegramLogin,useSession,type InstallationInvite,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
 import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
@@ -9,6 +9,9 @@ import {debtInvite} from './debts'
 
 const invite=ref<InviteInfo>(), error=ref(''), profile=ref(''), busy=ref(false), register=ref(true)
 const signup=ref(false),installation=ref<InstallationInvite>()
+const telegramFirst=computed(()=>registration.value==='telegram' && telegramLogin.value)
+const password=ref(location.hash==='#change-password')
+const who=computed(()=>account.value?.login||(account.value?.telegram?account.value.telegramProfile?.name||'Telegram':'Локальный владелец'))
 async function telegram(intent:'login'|'recover'){
   busy.value=true;error.value=''
   try{await startTelegram(intent)}
@@ -82,7 +85,7 @@ async function changeUser(){
     <template v-if="installation">
       <RegistrationInvite :invite="installation"/>
       <template v-if="account">
-        <p>Ты уже вошёл в аккаунт <strong>{{account.login||'Локальный владелец'}}</strong>. Ссылка предназначена для нового аккаунта. Твои права не изменились.</p>
+        <p>Ты уже вошёл в аккаунт <strong><bdi>{{who}}</bdi></strong>. Ссылка предназначена для нового аккаунта. Твои права не изменились.</p>
         <button class="link" :disabled="busy" @click="changeUser">Выйти и создать новый аккаунт</button>
       </template>
       <template v-else>
@@ -102,7 +105,7 @@ async function changeUser(){
       <small>Участники видят все счета и могут менять операции.</small>
       <template v-if="account">
         <form class="stack" method="post" @submit.prevent="join">
-          <p>Аккаунт · <strong>{{account.login||'Локальный владелец'}}</strong></p>
+          <p>Аккаунт · <strong><bdi>{{who}}</bdi></strong></p>
           <label v-if="!invite.assigned" class="field">Имя в этом бюджете
             <input v-model="profile" autocomplete="nickname" name="profile" required maxlength="80">
           </label>
@@ -130,17 +133,18 @@ async function changeUser(){
   </template>
   <template v-else>
     <h1>{{signup?'Новый аккаунт':'Вход в Дреньги'}}</h1>
-    <button v-if="telegramLogin" class="soft" :disabled="busy" @click="telegram('login')">
+    <p v-if="telegramFirst" class="muted">{{offerFirstBook?'Впервые здесь? Через Telegram можно зарегистрироваться и сразу создать свой бюджет.':'Через Telegram можно войти или создать аккаунт без приглашения.'}}</p>
+    <button v-if="telegramLogin" :class="telegramFirst?'primary':'soft'" :disabled="busy" @click="telegram('login')">
       <Icon name="send"/>Продолжить через Telegram
     </button>
     <Notice :error="error"/>
-    <Credentials :key="String(signup)" :mode="signup?'signup':'signIn'" @busy="busy=$event" @done="signedIn"/>
+    <button v-if="telegramFirst && !password" type="button" class="link" :disabled="busy" @click="password=true">Войти с паролем</button>
+    <Credentials v-else :key="String(signup)" :mode="signup?'signup':'signIn'" @busy="busy=$event" @done="signedIn"/>
     <button v-if="registration==='open'" class="link" :disabled="busy" @click="signup=!signup">
       {{signup?'Уже есть аккаунт':'Зарегистрироваться с паролем'}}
     </button>
-    <small v-else-if="registration==='telegram'">Для регистрации выбери Telegram или открой ссылку приглашения.</small>
-    <small v-else-if="!local">Для регистрации открой приглашение в Дреньги или в бюджет.</small>
-    <button v-if="telegramLogin && !signup" class="link" :disabled="busy" @click="telegram('recover')">
+    <small v-else-if="!local && !telegramFirst">Для регистрации открой приглашение в Дреньги или в бюджет.</small>
+    <button v-if="telegramLogin && !signup && (!telegramFirst || password)" class="link" :disabled="busy" @click="telegram('recover')">
       Восстановить пароль через Telegram и код приложения
     </button>
     <details v-if="local" class="rules">

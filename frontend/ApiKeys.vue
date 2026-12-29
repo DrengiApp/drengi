@@ -155,7 +155,7 @@ async function revoke(){
         <button class="danger" :disabled="busy" @click="revoke">Отозвать ключ</button>
       </div>
     </template>
-    <Credentials v-else-if="!account?.login" mode="credentials" @busy="busy=$event">
+    <Credentials v-else-if="!account?.login && !account?.telegram" mode="credentials" @busy="busy=$event">
       <p>Для выпуска ключей задай логин и пароль своего аккаунта. Личный файл Drengi.html продолжит работать.</p>
     </Credentials>
     <form v-else class="stack" method="post" action="/api/createApiKey" @submit.prevent="submit">

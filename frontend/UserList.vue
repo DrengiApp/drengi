@@ -8,7 +8,7 @@ const query=ref('')
 const people=computed(()=>props.users.map(user=>({...user,telegram:user.telegramProfile?telegramLabel(user.telegramProfile):''})))
 const matches=computed(()=>{
   const q=listSearch(query.value)
-  return q?people.value.filter(user=>q.matches(user.login)||q.matches(user.telegram)):people.value
+  return q?people.value.filter(user=>q.matches(user.login||'')||q.matches(user.telegram)):people.value
 })
 </script>
 
@@ -18,7 +18,8 @@ const matches=computed(()=>{
   <div class="logins">
     <component :is="selected?'label':'div'" v-for="user in matches" :key="user.id" class="flex">
       <input v-if="selected" type="checkbox" v-model="selected" :value="user.id">
-      <span><bdi>{{user.login}}</bdi><small v-if="user.telegram">Telegram · <bdi>{{user.telegram}}</bdi></small></span>
+      <span v-if="user.login"><bdi>{{user.login}}</bdi><small v-if="user.telegram">Telegram · <bdi>{{user.telegram}}</bdi></small></span>
+      <span v-else><bdi>{{user.telegram||user.id.slice(0,8)}}</bdi><small>Только Telegram</small></span>
     </component>
     <small v-if="!matches.length">Совпадений нет.</small>
   </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,Failure,useSession,type ApiKey,type OAuthRequest} from './model'
+import {account,api,Failure,telegramLogin,useSession,type ApiKey,type OAuthRequest} from './model'
 import Credentials from './Credentials.vue'
 import KeyRights from './KeyRights.vue'
 import Notice from './Notice.vue'
@@ -9,6 +9,7 @@ import Reauthenticate from './Reauthenticate.vue'
 
 const props=defineProps<{ticket:string}>()
 const request=ref<OAuthRequest>()
+const needsPassword=computed(()=>!account.value?.login && !account.value?.telegram || account.value?.passwordReset)
 const origin=computed(()=>request.value?new URL(request.value.redirect).origin:'')
 const busy=ref(false),loading=ref(true),error=ref('')
 const reauth=ref<{passwordOnly:boolean}>()
@@ -57,6 +58,10 @@ function deny(){
   <p v-if="loading" role="status">Проверяю запрос…</p>
   <Credentials v-else-if="!account" mode="signIn" @done="load">
     <p>Войди, чтобы проверить запрос и выбрать права. Вход сам по себе не даёт доступ к бюджету.</p>
+    <template v-if="telegramLogin">
+      <a class="soft" href="/" target="_blank" rel="noopener noreferrer">Войти через Telegram в новой вкладке</a>
+      <button type="button" class="link" @click="load">Я вошёл, продолжить</button>
+    </template>
   </Credentials>
   <template v-else-if="request">
     <div class="stack client">
@@ -68,7 +73,7 @@ function deny(){
       </details>
       <small>Название указало само приложение. Проверь адрес и разрешай доступ, только если сам начал подключение.</small>
     </div>
-    <p v-if="!account.login||account.passwordReset" class="warn">Сначала задай логин и пароль в настройках аккаунта. Затем начни подключение заново.</p>
+    <p v-if="needsPassword" class="warn">Сначала задай логин и пароль в настройках аккаунта. Затем начни подключение заново.</p>
     <form v-else class="stack" method="post" action="/api/oauthApprove" :aria-busy="busy" @submit.prevent="approve">
       <KeyRights mcp v-model:scope="scope" v-model:writes="writes" v-model:catalog-writes="catalogWrites" :busy="busy"/>
       <OAuthDuration v-if="request.refresh" v-model="duration" :request="request" :busy="busy"/>
@@ -83,7 +88,7 @@ function deny(){
     </Reauthenticate>
   </template>
   <Notice :error="error"/>
-  <a v-if="!loading&&(!request||!account?.login||account.passwordReset)" class="link" href="/">Вернуться в Дреньги</a>
+  <a v-if="!loading&&(!request||needsPassword)" class="link" href="/">Вернуться в Дреньги</a>
 </template>
 
 <style scoped>

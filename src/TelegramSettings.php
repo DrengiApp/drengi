@@ -124,6 +124,7 @@ final readonly class TelegramSettings
             if (!$row['enabled'] && $row['registration']==='telegram') $row['registration']='invite';
         }
         return ['registration'=>$row['registration'],'enabled'=>$row['enabled'],'chatting'=>$row['chatting'],
+            'telegramOnly'=>$this->db->fetchOne('SELECT count(*) FROM app_users WHERE telegram_sub IS NOT NULL AND login IS NULL'),
             'version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
     }
 }

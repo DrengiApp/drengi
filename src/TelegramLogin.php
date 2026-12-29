@@ -22,7 +22,7 @@ final readonly class TelegramLogin
         if ($intent==='reauth') {
             Problem::check(isset($p['identity']) && $user['telegram'],'Сначала подключи Telegram к этому аккаунту.',403);
         } elseif ($user) {
-            Problem::check(isset($p['identity']) && $user['login']!==null,'Для подключения Telegram нужны логин и пароль.',409);
+            Problem::check(isset($p['identity']) && ($user['telegram'] || $user['login']!==null),'Для подключения Telegram нужны логин и пароль.',409);
             if ($user['telegram']) {
                 Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM login_options o WHERE o.chat_name IS NOT NULL
                     AND NOT EXISTS(SELECT FROM telegram_links l WHERE l.bot_id=o.bot_id)'),
@@ -72,7 +72,7 @@ final readonly class TelegramLogin
         $identity = $this->client->exchange($p['code'],$verifier);
         // The issuer is fixed and verified by TelegramOidc. Only sub identifies a person.
         $subject = $identity['sub'];
-        $user = $this->db->fetchAssociative('SELECT id,auth_version,otp_secret IS NOT NULL AS otp,launcher,
+        $user = $this->db->fetchAssociative('SELECT id,auth_version,otp_secret IS NOT NULL AS otp,launcher,login IS NOT NULL AS password,
             EXISTS(SELECT FROM server_setup WHERE owner_id=u.id) AS owner FROM app_users u WHERE telegram_sub=?',[$subject]);
         $step = $row['intent'];
         $local = $row['session_digest']!==null ? $this->accounts->current($p) : null;
@@ -86,7 +86,7 @@ final readonly class TelegramLogin
         } elseif ($local) {
             Problem::check(!$user,'Этот Telegram уже подключён к аккаунту.',409);
         }
-        if ($step==='recover') Problem::check($user && $user['otp'] && !$user['owner'] && !$user['launcher'],
+        if ($step==='recover') Problem::check($user && $user['password'] && $user['otp'] && !$user['owner'] && !$user['launcher'],
             'Восстановление недоступно. Нужны привязанный Telegram и приложение с кодами. Владельцу доступна только консоль.',403);
         if ($step==='login' && !$user) $step='choose';
         $installationInvite = $invite = null;
@@ -122,9 +122,9 @@ final readonly class TelegramLogin
             'Выбери доступный способ входа.',409);
         $credentials = match($choice) {
             'link'=>$this->accounts->current($p),
-            'connect'=>$p,
+            'connect'=>['login'=>$p['login']??null],
             'register'=>null,
-            default=>$this->db->fetchAssociative('SELECT login FROM app_users WHERE telegram_sub=?',[$row['subject']]) ?: null,
+            default=>$this->db->fetchAssociative('SELECT id,login FROM app_users WHERE telegram_sub=?',[$row['subject']]) ?: null,
         };
         $this->accounts->limit($credentials);
         return $this->accounts->withPasswordVerification(function () use ($p,$choice,$verifier) {
@@ -134,18 +134,21 @@ final readonly class TelegramLogin
             $out = [];
             if ($choice==='register') {
                 Problem::check($digest!==null || $row['registration']!=='invite','Нужно приглашение.',403);
-                $data = ['login'=>'user-'.bin2hex(random_bytes(6)),'password'=>bin2hex(random_bytes(16))];
-                if (isset($p['login']) || isset($p['password'])) {
+                $manual = isset($p['login']) || isset($p['password']);
+                if ($digest===null && !$manual) {
+                    $this->accounts->registerTelegram($subject);
+                } else {
                     $data = ['login'=>$p['login']??null,'password'=>$p['password']??null];
-                } else {
-                    $out['backup'] = $data;
+                    if (!$manual) {
+                        $out['backup'] = $data = ['login'=>'user-'.bin2hex(random_bytes(6)),'password'=>bin2hex(random_bytes(16))];
+                    }
+                    if ($digest!==null && !InstallationInvites::matches($digest)) {
+                        $out += $this->budgets->join($data+['profile'=>$p['profile']??null],$this->accounts,true,$digest);
+                    } else {
+                        $this->accounts->credentials($data,null,$digest);
+                    }
+                    $this->accounts->setTelegram($subject,null);
                 }
-                if ($digest!==null && !InstallationInvites::matches($digest)) {
-                    $out += $this->budgets->join($data+['profile'=>$p['profile']??null],$this->accounts,true,$digest);
-                } else {
-                    $this->accounts->credentials($data,null,$digest);
-                }
-                $this->accounts->setTelegram($subject,null);
                 if ($digest===null && isset($p['firstBook'])) $out += $this->budgets->firstBook($p['firstBook']);
             } elseif ($choice==='link') {
                 $user = $this->accounts->current($p);

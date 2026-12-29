@@ -78,6 +78,7 @@ async function submit(){
 
 <template>
   <form class="stack telegram" method="post" autocomplete="off" :aria-busy="busy" @submit.prevent="submit">
+    <p v-if="saved.telegramOnly" class="warn">Аккаунтов только с Telegram — {{saved.telegramOnly}}. Если отключить вход, эти пользователи не смогут войти снова. Сначала попроси их добавить логин и пароль в настройках.</p>
     <template v-if="step==='token'">
       <h3 ref="heading" tabindex="-1">{{saved.bot?'Замена токена':'Выбери бота'}} <small>1 из 2</small></h3>
       <p>В <a class="mint" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>

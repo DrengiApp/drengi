@@ -71,9 +71,10 @@ async function submit(){
         <button type="button" class="link" :disabled="busy" @click="reset">Начать заново</button>
       </template>
       <template v-else>
-        <button v-if="account?.telegram && telegramLogin" type="button" class="soft" :disabled="busy" @click="telegram">
+        <button v-if="account?.telegram && telegramLogin" type="button" :class="account.login?'soft':'primary'" :disabled="busy" @click="telegram">
           <Icon name="send"/>Подтвердить через Telegram
         </button>
+        <p v-else-if="!account?.login" class="warn">Вход через Telegram выключен. Обратись к владельцу установки.</p>
         <template v-if="account?.login">
           <input type="hidden" name="username" autocomplete="username" :value="account.login">
           <label class="field">Текущий пароль

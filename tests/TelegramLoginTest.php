@@ -121,7 +121,11 @@ final class TelegramLoginTest extends TestCase
         new Accounts($db,'verified');
         $db->executeStatement("UPDATE installation_rights SET create_mode='all'");
         $result = $this->flow()->complete($submit,$this->verifier);
-        $books = $this->accounts->overview()['books'];
+        $overview = $this->accounts->overview();
+        $books = $overview['books'];
+        self::assertArrayNotHasKey('backup',$result);
+        self::assertNull($overview['user']['login']);
+        self::assertTrue($db->fetchOne("SELECT password_hash IS NULL FROM app_users WHERE telegram_sub='test-sub'"));
         self::assertCount(1,$books);
         self::assertSame($result['book'],$books[0]['book']);
         self::assertSame('Наш дом',$books[0]['name']);
@@ -135,13 +139,53 @@ final class TelegramLoginTest extends TestCase
         self::assertFalse($flow->exchange($next,$this->verifier)['firstBook']);
         $flow->complete($next+['choice'=>'login','firstBook'=>$fields],$this->verifier);
         self::assertSame($books,$this->accounts->overview()['books']);
+        $id = $overview['user']['id'];
+        $this->refused(403,fn()=>$this->accounts->requireRecent(['identity'=>$id],allowPassword:true));
+        new Accounts($db,'verified');
+        self::assertSame(1,$this->settings->handle('telegramSettings',[])['telegramOnly']);
+        $rights = new Drengi\InstallationRights($db);
+        $owner = ['identity'=>$db->fetchOne("SELECT user_id FROM sessions WHERE digest='verified'")];
+        $policy = $rights->manage($owner,false);
+        self::assertContains($id,array_column($policy['users'],'id'));
+        $policy['createBooks']['exceptions'] = [$id];
+        $rights->manage($owner+$policy,true);
+        new Accounts($db,$db->fetchOne('SELECT digest FROM sessions WHERE user_id=? LIMIT 1',[$id]));
+        self::assertFalse(Drengi\InstallationRights::canCreateBook($db));
+    }
+
+    public function testTelegramOnlyAccountMustConfirmBeforeDeletingALargeBook(): void
+    {
+        $this->enableRegistration();
+        $db = $this->db;
+        $db->executeStatement("UPDATE installation_rights SET create_mode='all'");
+        $flow = $this->flow();
+        $p = $this->begin($flow);
+        $flow->exchange($p,$this->verifier);
+        $flow->complete($p+['choice'=>'register','firstBook'=>['name'=>'Дом','profile'=>'Ира']],$this->verifier);
+        $id = $this->accounts->current([])['id'];
+        $request = ['identity'=>$id,'access'=>$this->budgets->viewer([])['access_id']];
+        $db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+            SELECT current_setting('drengi.book'),'expense-'||i,'2026-01-01','2026-01-01Z','UTC',
+                'expense','cash','food','eur',-10,'','{}','me' FROM generate_series(1,21) i");
+        $delete = fn(array $data=[])=>$this->budgets->deleteBook($request+$data,$this->accounts,'test');
+        self::assertFalse($db->fetchOne('SELECT delete_book()'));
+        self::assertSame('reauth',$this->refused(403,$delete)->fields['step']);
+        $confirm = $this->begin($flow,['intent'=>'reauth','identity'=>$id]);
+        $flow->exchange($confirm,$this->verifier);
+        self::assertFalse($db->fetchOne('SELECT delete_book()'));
+        $flow->complete($confirm+['choice'=>'reauth','identity'=>$id],$this->verifier);
+        $review = $delete();
+        self::assertTrue($review['sensitive']);
+        $this->refused(422,fn()=>$delete(['confirm'=>$review['confirm']]));
+        self::assertTrue($delete(['confirm'=>$review['confirm'],'allData'=>true])['deleted']);
     }
 
     public function testRegistrationBackupAndFederatedLoginWithoutElevatedAccess(): void
     {
-        $this->enableRegistration();
+        $link = (new InstallationInvites($this->db))->manage('createInstallationInvite',
+            ['canCreateBook'=>false,'canInviteUser'=>false]);
         $flow = $this->flow();
-        $p = $this->begin($flow);
+        $p = $this->begin($flow,['token'=>$link['token']]);
         self::assertTrue($flow->exchange($p,$this->verifier)['canCreate']);
         $result = $flow->complete($p+['choice'=>'register'],$this->verifier);
         $overview = $this->accounts->overview();

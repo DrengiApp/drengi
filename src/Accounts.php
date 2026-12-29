@@ -135,13 +135,20 @@ final class Accounts
         });
     }
 
+    private static function limitBucket(array $credentials): string
+    {
+        // The ID of a Telegram-only account comes from the database, never from the sign-in form.
+        return hash('sha256',!isset($credentials['login']) && isset($credentials['id'])
+            ? 'telegram:'.$credentials['id'] : 'login:'.self::login($credentials));
+    }
+
     // Reserve an attempt before password verification, outside any transaction rolled back on failure.
     public function limit(?array $credentials): void
     {
         $this->db->executeStatement('DELETE FROM login_limits WHERE until_at<=now()');
         $limits = [$this->ipBucket=>60];
         // Trying to register a name must not lock that person's existing account.
-        if ($credentials) $limits[hash('sha256','login:'.self::login($credentials))] = 10;
+        if ($credentials) $limits[self::limitBucket($credentials)] = 10;
         foreach ($limits as $key=>$max) {
             $n = $this->db->fetchOne("INSERT INTO login_limits VALUES (?,1,now()+interval '10 minutes')
                 ON CONFLICT(bucket) DO UPDATE SET attempts=login_limits.attempts+1 RETURNING attempts",[$key]);
@@ -195,6 +202,16 @@ final class Accounts
         if (!$current || $factor!==null) $this->start($user['id'],$factor);
     }
 
+    public function registerTelegram(string $subject): void
+    {
+        try {
+            $id = $this->db->fetchOne('INSERT INTO app_users(telegram_sub) VALUES(?) RETURNING id',[$subject]);
+        } catch (UniqueConstraintViolationException) {
+            throw new Problem('Этот Telegram уже подключён. Начни вход заново.',409);
+        }
+        $this->start($id);
+    }
+
     public function telegramSignIn(string $subject, string $version, array $p, string $choice): void
     {
         $row = $this->db->fetchAssociative('SELECT id,login,otp_secret,otp_step,launcher,password_hash,
@@ -208,7 +225,7 @@ final class Accounts
             Problem::check($row['id']===$this->current($p)['id'],'Аккаунт изменился. Повтори подтверждение.',409);
         }
         if ($recover) {
-            Problem::check(!$row['launcher'] && !$row['owner'] && $row['otp_secret']!==null,
+            Problem::check($row['login']!==null && !$row['launcher'] && !$row['owner'] && $row['otp_secret']!==null,
                 'Для восстановления нужен ранее подключённый код из приложения. Владельцу доступна только консоль.',403);
             $password = self::newPassword($p['password']??null);
             $this->reservePasswordCheck();
@@ -264,8 +281,8 @@ final class Accounts
                 throw new OtpFailure($row['id'],$e);
             }
         }
-        if ($row['login']!==null) {
-            $this->db->executeStatement('DELETE FROM login_limits WHERE bucket=?',[hash('sha256','login:'.$row['login'])]);
+        if ($row['login']!==null || !$row['launcher']) {
+            $this->db->executeStatement('DELETE FROM login_limits WHERE bucket=?',[self::limitBucket($row)]);
         }
         return $factor;
     }
@@ -305,12 +322,12 @@ final class Accounts
         $row = $this->lockedAccount($p);
         $passwordOnly = $row['otp_secret']===null;
         Problem::check(!$passwordOnly || $allowPassword,'Сначала подключи одноразовые коды в своём аккаунте.',403);
-        if ($row['password_hash']===null) {
+        if ($row['password_hash']===null && !$row['telegram']) {
             throw new Problem('Сначала задай логин и пароль в настройках аккаунта.',403,['step'=>'credentials']);
         }
         $factor = $this->db->fetchOne('SELECT verified_by FROM sessions WHERE digest=? AND user_id=?
             AND expires>clock_timestamp() AND verified_until>clock_timestamp() FOR SHARE',[$this->digest,$row['id']]);
-        $verified = $passwordOnly ? $factor==='password' || ($factor==='telegram' && $row['telegram'])
+        $verified = $passwordOnly ? ($factor==='password' && $row['password_hash']!==null) || ($factor==='telegram' && $row['telegram'])
             : $factor==='app' || ($allowRecovery && $factor==='recovery');
         if (!$verified) {
             throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery,'passwordOnly'=>$passwordOnly]);
@@ -328,7 +345,13 @@ final class Accounts
                 return $this->overview();
             }
         } else {
-            $row = $action==='otpEnable' ? $this->lockedAccount($p) : $this->confirm($p);
+            if ($action==='otpSetup' && ($p['telegram']??false)===true) {
+                $this->requireRecent($p,allowPassword:true);
+                $row = $this->lockedAccount($p);
+                Problem::check($row['telegram'],'Telegram не подключён.',403);
+            } else {
+                $row = $action==='otpEnable' ? $this->lockedAccount($p) : $this->confirm($p);
+            }
             Problem::check($row['otp_secret']===null,'Настройки уже изменились. Обнови страницу.',409);
             if ($action==='otpSetup') return TwoFactor::setup($this->db,$this->digest,$row);
             $box = $this->db->fetchOne('SELECT otp_draft FROM sessions WHERE digest=? AND otp_until>clock_timestamp() FOR UPDATE',
@@ -360,7 +383,10 @@ final class Accounts
         Problem::check(preg_match('/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,63}$/uD',$login)===1,
             'Начни логин с буквы или цифры. Допустимы буквы, цифры, точка, дефис и подчёркивание.');
         $password = self::newPassword($p['password']??'');
-        if ($user) $this->confirm($p,allowRecovery:true);
+        if ($user && $user['login']===null && $user['telegram']) {
+            $this->requireRecent($p,allowPassword:true);
+            $this->reservePasswordCheck();
+        } elseif ($user) $this->confirm($p,allowRecovery:true);
         else $this->reservePasswordCheck();
         $next = password_hash($password,PASSWORD_ARGON2ID);
         try {

@@ -284,6 +284,7 @@ final class Api
             }
             if ($action==='telegramUnlink') {
                 Problem::check(isset($p['identity']) && $user['telegram'],'Telegram не подключён.',409);
+                Problem::check($user['login']!==null,'Сначала задай логин и пароль для входа без Telegram.',403);
                 $accounts->limit($user);
                 $accounts->withPasswordVerification(fn()=>$accounts->setTelegram(null,$p));
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
@@ -298,7 +299,7 @@ final class Api
                     $budgets->preview($p); // A different tab may have already used this link.
                     throw new Problem('В этом браузере уже выполнен вход. Выбери «Уже есть аккаунт».',409);
                 }
-                $accounts->limit($action==='signIn' ? $p : null);
+                $accounts->limit($action==='signIn' ? ['login'=>$p['login']??null] : null);
                 if ($action==='signIn') {
                     $accounts->withPasswordVerification(fn()=>$accounts->signIn($p,$user));
                     $out = $accounts->overview();
@@ -312,7 +313,7 @@ final class Api
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
             if ($otp || $action==='reauthenticate') {
-                Problem::check($user['login']!==null,'Сначала задай логин и пароль в настройках аккаунта.',403);
+                Problem::check($user['login']!==null || ($otp && $user['telegram']),'Сначала задай логин и пароль в настройках аккаунта.',403);
                 if (in_array($action,['otpSetup','otpEnable','reauthenticate'],true)) $accounts->limit($user);
                 $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p,$user['masked']) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
@@ -323,7 +324,7 @@ final class Api
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
             }
             if ($action==='credentials') {
-                if ($user['login']!==null) $accounts->limit($user);
+                if ($user['login']!==null || $user['telegram']) $accounts->limit($user);
                 $accounts->withPasswordVerification(fn()=>$accounts->credentials($p,$user));
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }

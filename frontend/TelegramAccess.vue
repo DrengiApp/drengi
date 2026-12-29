@@ -18,7 +18,7 @@ onMounted(async()=>{
 })
 async function connect(){
   if(busy.value)return
-  if(!account.value?.login)return emit('credentials')
+  if(!account.value?.login&&!account.value?.telegram)return emit('credentials')
   busy.value=true
   error.value=''
   try{
@@ -49,10 +49,10 @@ async function save(){
     <h3 class="inline" :id="id+'title'"><Icon class="mint" name="send"/><span>Личный чат с
       <a class="mint" :href="'https://t.me/'+chat.username" target="_blank" rel="noopener noreferrer">@{{chat.username}}</a></span></h3>
     <template v-if="!chat.linked">
-      <p v-if="!account?.login">Для подключения Telegram нужны логин и пароль Дренег.</p>
-      <p v-else-if="account.telegram">Telegram подключён. Подтверди свой аккаунт для этого бота, чтобы открыть настройки доступа.</p>
+      <p v-if="!account?.login && !account?.telegram">Для подключения Telegram нужны логин и пароль Дренег.</p>
+      <p v-else-if="account?.telegram">Telegram подключён. Подтверди свой аккаунт для этого бота, чтобы открыть настройки доступа.</p>
       <p v-else>Telegram ещё не подключён. После подключения ты сам решишь, открыть ли боту доступ к этому бюджету.</p>
-      <button class="primary" type="button" :disabled="busy" @click="connect">{{!account?.login?'Задать логин и пароль':account.telegram?'Подтвердить Telegram':'Подключить Telegram'}}</button>
+      <button class="primary" type="button" :disabled="busy" @click="connect">{{account?.telegram?'Подтвердить Telegram':!account?.login?'Задать логин и пароль':'Подключить Telegram'}}</button>
     </template>
     <template v-else>
       <p v-if="chat.contact==='blocked'" class="warn">Бот заблокирован. Разблокируй его в Telegram.</p>

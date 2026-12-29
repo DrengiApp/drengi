@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref,watch} from 'vue'
-import {account,api,Failure,useSession,type Person} from './model'
+import {account,api,Failure,telegramLogin,useSession,type Person} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -29,7 +29,8 @@ async function copyKey(){
 }
 const password=ref(''),otp=ref(''),error=ref('')
 const action=ref<'disable'|'regenerate'>()
-const reauth=ref<{appOnly:boolean}>()
+const reauth=ref<{appOnly:boolean;passwordOnly:boolean}>()
+const telegram=ref(false)
 const codes=ref<string[]>()
 const disabled=ref(false)
 function cancel(){
@@ -59,12 +60,12 @@ async function submit(){
       disabled.value=true
     }else{
       copyMessage.value=''
-      draft.value=await api('otpSetup',{currentPassword:password.value})
+      draft.value=await api('otpSetup',telegram.value || !account.value?.login ? {telegram:true}:{currentPassword:password.value})
     }
     password.value=''
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth'){
-      reauth.value={appOnly:e.extras.appOnly!==false}
+      reauth.value={appOnly:e.extras.appOnly!==false,passwordOnly:!!e.extras.passwordOnly}
       return
     }
     if(e instanceof Failure && e.status===410)draft.value=undefined
@@ -78,7 +79,7 @@ async function submit(){
     <p>Для сброса сначала подключи одноразовые коды в своём аккаунте.</p>
     <button class="soft" @click="emit('cancel')">Назад</button>
   </template>
-  <template v-else-if="!account?.login">
+  <template v-else-if="!account || (!account.login && !account.telegram)">
     <p>Сначала задай логин и пароль для своего аккаунта.</p>
     <button class="primary" @click="emit('credentials')">Задать логин и пароль</button>
   </template>
@@ -91,7 +92,7 @@ async function submit(){
   </template>
   <template v-else-if="disabled">
     <h3 class="flex mint" role="status"><Icon name="check"/>Одноразовые коды отключены</h3>
-    <p>Для входа достаточно логина и пароля. Остальные сеансы завершены.</p>
+    <p>Для входа больше не нужен одноразовый код. Остальные сеансы завершены.</p>
     <button class="primary" @click="emit('done')">Готово</button>
   </template>
   <template v-else-if="!person && account.otp && !action">
@@ -108,7 +109,7 @@ async function submit(){
     <button class="link negative" @click="action='disable'">Отключить двухфакторную защиту</button>
   </template>
   <form v-else id="auth-two-factor" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
-    <input v-if="!account.otp" type="hidden" name="username" autocomplete="username" :value="account.login">
+    <input v-if="!account.otp && account.login" type="hidden" name="username" autocomplete="username" :value="account.login">
     <template v-if="draft">
       <p>Отсканируй QR-код или добавь ключ в приложение на этом устройстве.</p>
       <img class="qr" :src="draft.qr" alt="QR-код для настройки одноразовых кодов" width="240" height="240">
@@ -137,15 +138,16 @@ async function submit(){
       </template>
       <template v-else-if="action==='disable'">
         <h3>Отключить защиту для всех бюджетов?</h3>
-        <small>Резервные коды перестанут работать, остальные сеансы завершатся. Для входа будет достаточно логина и пароля.</small>
+        <small>Резервные коды перестанут работать, остальные сеансы завершатся. Для входа больше не понадобится одноразовый код.</small>
       </template>
       <template v-else>
         <p>После входа по паролю или через Telegram понадобится код из приложения. Это защитит все твои бюджеты.</p>
-        <small>Подтверди пароль, чтобы получить QR-код. После подключения остальные сеансы завершатся.</small>
+        <small>Подтверди вход, чтобы получить QR-код. После подключения остальные сеансы завершатся.</small>
       </template>
       <small v-if="!person && account.launcher && action!=='regenerate'">{{account.otp?'После отключения файл Drengi.html снова откроет аккаунт без пароля.':'После подключения файл Drengi.html будет открывать форму входа.'}}</small>
-      <template v-if="!account.otp">
-        <label class="field">Текущий пароль
+      <template v-if="!account.otp && account.login">
+        <label v-if="account.telegram && telegramLogin" class="inline"><input type="checkbox" v-model="telegram" @change="password=''">Подтвердить через Telegram</label>
+        <label v-if="!telegram" class="field">Текущий пароль
           <input v-model="password" type="password" name="current-password" autocomplete="current-password" required>
         </label>
       </template>
@@ -157,8 +159,9 @@ async function submit(){
     </button>
     <button v-if="person||action" type="button" class="soft" :disabled="busy" @click="person?emit('cancel'):cancel()">Отмена</button>
   </form>
-  <Reauthenticate v-if="reauth" :app-only="reauth.appOnly" @cancel="reauth=undefined" @verified="reauth=undefined;submit()">
-    <template v-if="person">Чтобы сбросить коды участника «{{person.name}}», подтверди вход и введи код из своего приложения.</template>
+  <Reauthenticate v-if="reauth" :app-only="reauth.appOnly" :password-only="reauth.passwordOnly" @cancel="reauth=undefined" @verified="reauth=undefined;submit()">
+    <template v-if="!account?.otp">Подтверди подключение приложения с одноразовыми кодами.</template>
+    <template v-else-if="person">Чтобы сбросить коды участника «{{person.name}}», подтверди вход и введи код из своего приложения.</template>
     <template v-else-if="action==='regenerate'">Подтверди вход, чтобы создать новые резервные коды.</template>
     <template v-else>Подтверди вход, чтобы отключить двухфакторную защиту.</template>
   </Reauthenticate>
