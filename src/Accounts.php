@@ -24,7 +24,8 @@ final class Accounts
 
     public function current(array $p, bool $optional=false): ?array
     {
-        $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme,u.telegram_sub IS NOT NULL AS telegram,u.otp_secret IS NOT NULL AS otp,
+        $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,u.theme,s.public_id AS "sessionId",s.masked,
+            u.telegram_sub IS NOT NULL AS telegram,u.otp_secret IS NOT NULL AS otp,
             cardinality(u.otp_recovery) AS "recoveryLeft", u.password_hash IS NOT DISTINCT FROM ? AS "passwordReset"
             FROM app_users u JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',
             [self::DISABLED_PASSWORD,$this->digest]);
@@ -74,14 +75,19 @@ final class Accounts
         });
     }
 
-    public function start(string $id, ?string $factor=null): void
+    public function start(string $id, ?string $factor=null, bool $masked=false): void
     {
         $this->cookieValue = bin2hex(random_bytes(32));
-        $this->db->executeStatement('DELETE FROM sessions WHERE expires<=now() OR digest=?',[$this->digest]);
+        // Keep the mask when reauthentication rotates this browser's cookie.
+        $old = $this->digest;
         $this->digest = hash('sha256',$this->cookieValue);
-        $this->db->executeStatement("INSERT INTO sessions(digest,expires,user_id,verified_by,verified_until)
-            VALUES (?,now()+interval '30 days',?,?,CASE WHEN ?::text IS NOT NULL THEN clock_timestamp()+interval '10 minutes' END)",
-            [$this->digest,$id,$factor,$factor]);
+        $this->db->executeStatement("WITH previous AS (
+                DELETE FROM sessions WHERE expires<=now() OR digest=? RETURNING user_id,expires,masked
+            )
+            INSERT INTO sessions(digest,expires,user_id,verified_by,verified_until,masked)
+            VALUES (?,now()+interval '30 days',?,?,CASE WHEN ?::text IS NOT NULL THEN clock_timestamp()+interval '10 minutes' END,
+                ?::boolean OR EXISTS(SELECT 1 FROM previous WHERE user_id=? AND expires>now() AND masked))",
+            [$old,$this->digest,$id,$factor,$factor,$masked?'true':'false',$id]);
         $this->db->fetchOne("SELECT set_config('drengi.session',?,false)",[$this->digest]);
     }
 
@@ -305,14 +311,14 @@ final class Accounts
         }
     }
 
-    public function changeOtp(string $action, array $p): array
+    public function changeOtp(string $action, array $p, bool $masked): array
     {
         $id = $p['identity'];
         if ($action==='otpDisable' || $action==='otpRegenerate') {
             $this->requireRecent($p,allowRecovery:true);
             if ($action==='otpDisable') {
                 TwoFactor::reset($this->db,$id);
-                $this->start($id);
+                $this->start($id,masked:$masked);
                 return $this->overview();
             }
         } else {
@@ -325,10 +331,19 @@ final class Accounts
             $step = TwoFactor::step($id,$box,$p['otp']??null,null);
             $this->db->executeStatement('UPDATE app_users SET otp_secret=?,otp_step=? WHERE id=?',[$box,$step,$id]);
             $this->db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$id]);
-            $this->start($id);
+            $this->start($id,masked:$masked);
         }
         $codes = TwoFactor::issueRecovery($this->db,$id);
         return $this->overview()+['recoveryCodes'=>$codes];
+    }
+
+    public function maskAmounts(array $p, array $user): void
+    {
+        Problem::check(is_bool($p['masked']??null));
+        Problem::check(($p['sessionId']??null)===$user['sessionId'],'Сеанс изменился. Обнови страницу.',409);
+        $changed = $this->db->executeStatement('UPDATE sessions SET masked=? WHERE digest=? AND expires>clock_timestamp()',
+            [$p['masked']?'true':'false',$this->digest]);
+        Problem::check($changed===1,'Войди в свой аккаунт.',401);
     }
 
     public function theme(array $p, array $user): void

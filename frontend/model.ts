@@ -69,7 +69,7 @@ type TelegramProfile = {name:string;username:string;id:number|null}
 export function telegramLabel({name,username,id}:TelegramProfile){
   return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
 }
-export type User = {id:string;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
+export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;theme:'dark'|'light'|null;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
   canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
 export type InstallationRights = {version:string;users:{id:string;login:string;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
@@ -120,7 +120,7 @@ export const inviteToken = new URLSearchParams(location.hash.slice(1)).get('invi
 if(inviteToken!==null) history.replaceState(null,'',location.pathname+location.search)
 export const unavailable=ref<{error:string}|{deleted:string}>()
 export const dark=ref(true)
-const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,masked:false,month:true,monthFolded:false,debts:true,archive:false,zeros:false,
+const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,month:true,monthFolded:false,debts:true,archive:false,zeros:false,
   pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
   favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
   balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,journalBalances:false,reportByAccount:false,fineTime:false,
@@ -196,7 +196,41 @@ export function savePreferences(){
   })().finally(()=>savingPrefs=undefined)
   return savingPrefs
 }
-export const hidden=computed({get:()=>prefs.masked,set:(v:boolean)=>{prefs.masked=v}})
+// Another tab can load a stale session while the hide request is in flight.
+// This marker can only hide amounts. It contains the public ID, never the login cookie.
+const maskKey='drengi:masked'
+function protectAmounts(){
+  const user=account.value
+  if(!user||user.masked)return
+  try{
+    if(localStorage.getItem(maskKey)===user.sessionId)account.value={...user,masked:true}
+  }catch{ /* Storage can be disabled. */ }
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)protectAmounts()})
+let maskWrite=Promise.resolve()
+export const hidden=computed({
+  get:()=>account.value?.masked??true,
+  set(masked:boolean){
+    const user=account.value
+    if(!user||user.masked===masked)return
+    const {id:identity,sessionId}=user
+    account.value={...user,masked}
+    try{
+      if(masked)localStorage.setItem(maskKey,sessionId)
+      else localStorage.removeItem(maskKey)
+    }catch{ /* The session and live tabs still work without local storage. */ }
+    sync.postMessage({identity,sessionId,masked})
+    maskWrite=maskWrite.then(async()=>{
+      if(account.value?.sessionId!==sessionId)return
+      try{
+        await api('maskAmounts',{sessionId,masked})
+      }catch(e){
+        if(account.value?.sessionId!==sessionId)return
+        networkError.value='Не удалось сохранить видимость сумм. '+(e as Error).message
+      }
+    })
+  }
+})
 export function toggleFold(keys:string[],id:string){
   const i=keys.indexOf(id)
   if(i===-1)keys.push(id)
@@ -552,7 +586,7 @@ type Answers = {
   releaseReceiptFiles:{removed:number}
   prepareExport:{transfer:ExportJob};exportStatus:{transfer:ExportJob|null}
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
-  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}; moveBook:{ok:boolean}
+  session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; theme:{ok:boolean}; maskAmounts:{ok:boolean}; moveBook:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
@@ -610,9 +644,11 @@ export function lock(){
 sync.onmessage=({data})=>{
   if(data==='logout' || (data?.identity && account.value && data.identity!==account.value.id))lock()
   else if(data?.theme && account.value)dark.value=data.theme==='dark'
-  else if(account.value && data?.identity===account.value.id && typeof data.otp==='boolean' &&
-    (account.value.otp!==data.otp || account.value.recoveryLeft!==data.recoveryLeft || account.value.passwordReset!==data.passwordReset))
-    account.value={...account.value,otp:data.otp,recoveryLeft:data.recoveryLeft,passwordReset:data.passwordReset}
+  else if(account.value && data?.sessionId===account.value.sessionId && typeof data.masked==='boolean')
+    account.value={...account.value,masked:data.masked}
+  else if(account.value && data?.identity===account.value.id && typeof data.sessionId==='string' && typeof data.otp==='boolean' &&
+    (account.value.sessionId!==data.sessionId || account.value.otp!==data.otp || account.value.recoveryLeft!==data.recoveryLeft || account.value.passwordReset!==data.passwordReset))
+    account.value={...account.value,sessionId:data.sessionId,otp:data.otp,recoveryLeft:data.recoveryLeft,passwordReset:data.passwordReset}
   else if(data?.replaced===book && state.value && data.generation===state.value.book.generation) replaced.value=true
   else if(state.value && data?.book===book){
     if(data.action==='deleted')closeBook({deleted:state.value.book.name})
@@ -627,7 +663,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const write=catalog||action==='save'||action==='void'||action==='timeChange'||action==='addReceipt'||action==='uploadReceipt'
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
-  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','moveBook','createBook','inviteInfo','join','logout',
+  const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','theme','maskAmounts','moveBook','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
     'installationInvites','createInstallationInvite','revokeInstallationInvite',
@@ -652,7 +688,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   for(let attempt=0;;attempt++){
     try {
       res=await fetch('/api/'+action,{method:'POST',body,signal,credentials:'same-origin',cache:'no-store',headers,
-        keepalive:(action==='preferences'||action==='moveBook')&&typeof body==='string'&&body.length<16000})
+        keepalive:(action==='preferences'||action==='maskAmounts'||action==='moveBook')&&typeof body==='string'&&body.length<16000})
       if (res.status>=500 && !attempt && write) continue
       break
     } catch (e) {
@@ -726,10 +762,11 @@ export function useSession(info:Overview){
   setupZones.value=info.setup ? info.zones : undefined
   if(!info.user){lock();return}
   account.value=info.user
+  protectAmounts()
   books.value=info.books
   locked.value=false
   dark.value=info.user.theme!=='light'
-  sync.postMessage({identity:info.user.id,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft,passwordReset:info.user.passwordReset})
+  sync.postMessage({identity:info.user.id,sessionId:info.user.sessionId,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft,passwordReset:info.user.passwordReset})
 }
 export async function setTheme(value:boolean){
   const previous=dark.value
@@ -761,6 +798,7 @@ async function legacySettings(next:Catalog){
   }
   if(!account.value.theme && theme==='light')await setTheme(false)
   if(raw && !Object.keys(viewer.preferences).length){
+    if(raw.masked===true)hidden.value=true
     const values:Partial<Preferences>={}
     for(const [key,v] of Object.entries(defaults)){
       if(key.startsWith('favorite'))continue

@@ -2420,7 +2420,8 @@ async function test(browser) {
   const {operations,entries,icons,linkedIcons}=convertedPreview.after
   assert.deepEqual([operations,entries,icons,linkedIcons],[2,3,2,1])
   const unchanged=await post('catalog',{})
-  assert.equal(unchanged.viewer.preferences.masked,true)
+  assert.ok(!('masked' in unchanged.viewer.preferences))
+  assert.equal((await post('session',{})).user.masked,true)
   assert.deepEqual(unchanged.book,original.book)
   assert.equal(unchanged.revision,original.revision)
   await click('Назад')

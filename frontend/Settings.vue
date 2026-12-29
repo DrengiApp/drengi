@@ -206,7 +206,6 @@ async function save(){
         </div>
       </fieldset>
       <label class="inline"><input type="checkbox" v-model="prefs.month" @change="prefs.monthFolded=false">Сводка за месяц в боковом меню</label>
-      <label class="inline"><input type="checkbox" v-model="prefs.masked">Скрывать суммы</label>
       <h3>Остатки</h3>
       <label class="inline"><input type="checkbox" v-model="prefs.debts">Учитывать долги</label>
       <label class="inline"><input type="checkbox" v-model="prefs.archive">С архивными счетами и валютами</label>

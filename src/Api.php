@@ -306,13 +306,13 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             $otp = in_array($action,['otpSetup','otpEnable','otpDisable','otpRegenerate'],true);
-            if ($otp || in_array($action,['credentials','theme','moveBook','join','createBook','logout','resetMemberOtp','reauthenticate','deleteBook'],true)) {
+            if ($otp || in_array($action,['credentials','theme','maskAmounts','moveBook','join','createBook','logout','resetMemberOtp','reauthenticate','deleteBook'],true)) {
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
             if ($otp || $action==='reauthenticate') {
                 Problem::check($user['login']!==null,'Сначала задай логин и пароль в настройках аккаунта.',403);
                 if (in_array($action,['otpSetup','otpEnable','reauthenticate'],true)) $accounts->limit($user);
-                $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p) : $accounts->reauthenticate($p));
+                $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p,$user['masked']) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave',
@@ -324,6 +324,10 @@ final class Api
                 if ($user['login']!==null) $accounts->limit($user);
                 $accounts->withPasswordVerification(fn()=>$accounts->credentials($p,$user));
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
+            }
+            if ($action==='maskAmounts') {
+                $accounts->maskAmounts($p,$user);
+                return new JsonResponse(['ok'=>true]);
             }
             if ($action==='theme') {
                 $accounts->theme($p,$user);

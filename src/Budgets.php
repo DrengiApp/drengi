@@ -409,7 +409,7 @@ final readonly class Budgets
                         ? $this->db->fetchOne("SELECT 1 FROM objects WHERE kind='account' AND id=?",[$value])
                         : $this->db->fetchOne('SELECT 1 FROM assets WHERE id=?',[$value]))),
                 'pickerFolded','catalogFolded','folded' => self::idList($value),
-                'masked','month','monthFolded','tags','showAccountShortcuts','debts','archive','zeros','balanceFilters','dailyFilter',
+                'month','monthFolded','tags','showAccountShortcuts','debts','archive','zeros','balanceFilters','dailyFilter',
                 'dailyFollowForm','journalFilters','reportFilters','journalTotals','journalBalances','reportByAccount','totalOpen',
                 'balanceConvert','reportCurrent','statementCurrent','receiptAuto','fineTime' => is_bool($value),
                 default => isset($favorites[$field]) && self::idList($value) && (!$value || count($value)===(int)$this->db->fetchOne(
