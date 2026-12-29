@@ -436,10 +436,10 @@ final readonly class Reports
         )
         SQL;
 
-    public function journal(array $q): array
+    public function journal(array $q, int $size=self::PAGE): array
     {
         [$where,$p] = $this->filter($q);
-        [$dir,$limit] = self::page($q);
+        [$dir,$limit] = self::page($q,$size);
         $with=$join=$amount='';
         if (($q['running']??false)===true) {
             $with=self::JOURNAL_BALANCES;
@@ -495,6 +495,10 @@ final readonly class Reports
             foreach (['earlier'=>['<','DESC','first'],'later'=>['>=','ASC','stop']] as $key=>[$sign,$order,$param]) {
                 $data[$key] = $this->db->fetchOne("SELECT ({$this->local()})::date FROM entries
                     WHERE moment $sign ? AND kind<>'opening' ORDER BY moment $order LIMIT 1", [$p[$param]]) ?: null;
+            }
+            if ($data['earlier'] && ($q['recent']??false)===true) {
+                $day=$data['earlier'];
+                $data['recent']=$this->journal(['from'=>$day,'to'=>$day],6)['ops'];
             }
         }
         return $data;

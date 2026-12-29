@@ -179,6 +179,21 @@ final class LedgerTest extends TestCase
         (new Budgets($this->db))->preview(compact('token'));
     }
 
+    public function testEmptyDayPreviewsSixCompleteOperationsWithoutChangingItsTotals(): void
+    {
+        $yesterday=substr($this->read->lines('transfer1')[0]['when'],0,10);
+        $today=(new DateTimeImmutable($yesterday))->modify('+1 day')->format('Y-m-d');
+        $query=['from'=>$today,'to'=>$today,'nearby'=>true];
+        $empty=$this->read->journal($query);
+        self::assertArrayNotHasKey('recent',$empty);
+        $preview=$this->read->journal($query+['recent'=>true]);
+        $previous=$this->read->journal(['from'=>$yesterday,'to'=>$yesterday]);
+        self::assertSame(array_slice($previous['ops'],0,6),$preview['recent']);
+        self::assertCount(2,$preview['recent'][0]);
+        unset($preview['recent']);
+        self::assertSame($empty,$preview);
+    }
+
     public function testReceiptIsARevisionAndReplayIdempotent(): void
     {
         $q = ['lines'=>[$this->line()],'request'=>'b0cd6a00-54bf-485e-ad63-735757d7e010'];

@@ -66,7 +66,8 @@ function reset(){
 watch(()=>p.reset,reset)
 watch([day,filter,kind,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('journal',()=>clean.value.value?{
-  ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,nearby:!filtered.value&&!kind.value}:{}),
+  ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,
+    nearby:!filtered.value&&!kind.value,recent:day.value===today.value}:{}),
   running:!p.daily&&running.value,timeDetails:precise.value,offset:offset.value}:null,90)
 const highlight=ref('')
 if(p.located){
@@ -95,7 +96,6 @@ const timeFilters=computed(()=>timeFields.map(field=>{
   return {field,label,selected,options}
 }))
 const previous=computed(()=>p.daily && !filtered.value && day.value===today.value && data.value?.total===0 ? data.value.earlier : null)
-const recent=useData('journal',()=>previous.value?{from:previous.value,to:previous.value}:null)
 const totals=computed(()=>{
   const rows:{label:string;asset:string;minor:string|null}[]=[]
   const target=filter.value.target
@@ -163,8 +163,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
         <div class="last-day between"><span>Сегодня пока пусто</span>
           <button class="link" @click="day=previous">За {{formatDay(previous,true)}}<Icon name="next" :size="14"/></button>
         </div>
-        <Notice :error="recent.error.value"/>
-        <JournalRows v-if="recent.data.value" :rows="recent.data.value.ops.slice(0,6)"/>
+        <JournalRows v-if="data.recent" :rows="data.recent"/>
       </template>
       <template v-else>
         <div v-if="totals.length" class="totalsRow journal-totals" :class="{below:daily}">
