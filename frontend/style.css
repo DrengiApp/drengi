@@ -420,6 +420,9 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .pick-list .cursor {outline:1px solid var(--mint-text);outline-offset:-2px}
 .pick-list [role=treeitem] {
   --row:38px;--step:min(22px,88px / var(--levels));--axis:16px;min-height:var(--row);gap:0;padding:0 9px 0 2px;font-size:.94rem;
+}
+/* Render the first two panels (14 rows at 520px), selection and keyboard cursor immediately. */
+.pick-list [role=treeitem]:nth-child(n+29):not([aria-selected=true],.cursor) {
   content-visibility:auto;contain-intrinsic-block-size:auto var(--row);
 }
 .pick-list [aria-expanded] {font-weight:620}
