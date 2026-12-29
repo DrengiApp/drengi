@@ -19,16 +19,18 @@ import Account from './Account.vue'
 import Journal from './Journal.vue'
 import Balances from './Balances.vue'
 import Statement from './Statement.vue'
-import Settlements from './Settlements.vue'
+import {lazy} from './lazy'
 import {debtInvite,followLinks,linked} from './debts'
 import Receipts from './Receipts.vue'
 import ReceiptReview from './ReceiptReview.vue'
 import {receiptCount} from './model'
 import Report from './Report.vue'
-import Catalog from './Catalog.vue'
 import History from './History.vue'
 import OperationDialog from './OperationDialog.vue'
 import Month from './Month.vue'
+
+const Catalog=lazy(()=>import('./Catalog.vue'))
+const Settlements=lazy(()=>import('./Settlements.vue'))
 
 // Match the sidebar breakpoints in style.css without reacting to keyboard height.
 function narrow(width:number){

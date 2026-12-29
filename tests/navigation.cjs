@@ -207,6 +207,18 @@ module.exports=async function navigation(browser,storageState,base){
     assert.equal(view().get('settings'),'preferences')
     await back('dialog[aria-label="Настройки"]')
     await next('dialog[aria-label="Предпочтения"]')
+    // An open tab may outlive a deployment. Missing code must leave the draft accessible.
+    const offline=await copy(base+'?book=personal#home','.composer .amount-input')
+    const draft=offline.locator('.composer .amount-input').first()
+    await draft.fill('12,34')
+    await offline.route(base+'build/assets/*.js',route=>route.abort())
+    await offline.getByRole('button',{name:'Настройки',exact:true}).click()
+    await offline.getByRole('button',{name:'Импорт и экспорт',exact:true}).click()
+    await offline.locator('dialog [role=alert]').filter({hasText:'Не удалось загрузить раздел'}).waitFor()
+    await offline.getByRole('button',{name:'Закрыть',exact:true}).click()
+    await offline.locator('dialog[open]').waitFor({state:'hidden'})
+    assert.equal(await draft.inputValue(),'12,34')
+    await offline.close()
     assert.deepEqual(errors,[])
     console.log('OK URL calendar, leap day, freeze, timezone, stale generation, catalog and settings')
   }finally{await ctx.close()}

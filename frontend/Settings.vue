@@ -4,23 +4,25 @@ import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,headerMark,
 import {useData} from './useData'
 import {settingsTitles as titles,type Screen} from './views'
 import {closeCard,protect,showCard} from './navigation'
-import ApiKeys from './ApiKeys.vue'
-import Archive from './Archive.vue'
+import {lazy} from './lazy'
 import BookId from './BookId.vue'
 import Credentials from './Credentials.vue'
 import DeleteBook from './DeleteBook.vue'
 import Icon from './Icon.vue'
-import InstallationPanel from './InstallationPanel.vue'
 import AiConnection from './AiConnection.vue'
 import MemberZone from './MemberZone.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
-import People from './People.vue'
 import Picker from './Picker.vue'
 import Sessions from './Sessions.vue'
 import TelegramAccount from './TelegramAccount.vue'
 import TelegramAccess from './TelegramAccess.vue'
 import TwoFactor from './TwoFactor.vue'
+
+const ApiKeys=lazy(()=>import('./ApiKeys.vue'))
+const Archive=lazy(()=>import('./Archive.vue'))
+const InstallationPanel=lazy(()=>import('./InstallationPanel.vue'))
+const People=lazy(()=>import('./People.vue'))
 
 const props=defineProps<{go:Go;initial:Screen}>()
 const emit=defineEmits<{close:[]}>()
