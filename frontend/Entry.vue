@@ -556,10 +556,9 @@ async function submit(once=false){
     saving.value=true;emit('busy',true)
     const saved=await api('save',request(payload))
     if(updatesCatalog(payload))await bootstrap()
-    // Only our own next revision is accounted for. Gaps, retries and the first
-    // use of a currency still need the normal catalog check.
+    // Only our own next revision is accounted for. Gaps and retries still need the normal catalog check.
     else if(state.value===catalog && !saved.replayed && saved.version===catalog.revision+1 &&
-      saved.revision===saved.version && lines.every(row=>units.value[row.asset]?.used)){
+      saved.revision===saved.version){
       catalog.revision=saved.revision
     }
     if(!origin)clearDraft()

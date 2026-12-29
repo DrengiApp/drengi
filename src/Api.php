@@ -515,6 +515,7 @@ final class Api
                     'snapshot'=>$r->priceSnapshot()],
             'balanceValue' => $r->balanceValue($p),
             'quotes' => ['quotes'=>Rates::at($db,$p['day']??'',$zone),
+                'used'=>isset($p['asset'])?$r->assetUsed($p['asset']):null,
                 'rules'=>isset($p['asset'])?(new RateRules($db))->list($p['asset']):[]],
             'previewRates' => (new RateRules($db))->preview($p['asset']??'',$p['csv']??''),
             'rateHistory' => ['points'=>Rates::history($db,$zone,$p)],

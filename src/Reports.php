@@ -15,7 +15,7 @@ final readonly class Reports
         OR EXISTS(SELECT 1 FROM rate_rules WHERE asset=assets.id OR anchor=assets.id)
         SQL;
 
-    public const ASSET_USED = self::HAS_RATES."\n".<<<'SQL'
+    private const ASSET_USED = self::HAS_RATES."\n".<<<'SQL'
         OR EXISTS(SELECT 1 FROM entries WHERE asset=assets.id)
         OR assets.id IN (SELECT DISTINCT jsonb_array_elements(prior)->>'asset' FROM history WHERE jsonb_typeof(prior)='array')
         SQL;
@@ -116,10 +116,15 @@ final readonly class Reports
             'merged'=>array_map(static fn($value)=>json_decode($value),$db->fetchFirstColumn(
                 "SELECT prior || jsonb_build_object('into',result->>'id') FROM history WHERE action='merge' ORDER BY version")),
             'instruments'=>$db->fetchAllAssociative('SELECT id,code,kind,name,scale,series,archived,bank FROM instruments ORDER BY archived,code,id'),
-            'assets'=>$db->fetchAllAssociative('SELECT id,name,code,scale,crypto,hidden,main,auto_rate,instrument,
-                ('.self::ASSET_USED.') AS used FROM assets ORDER BY main DESC,position,id'),
+            'assets'=>$db->fetchAllAssociative('SELECT id,name,code,scale,crypto,hidden,main,auto_rate,instrument
+                FROM assets ORDER BY main DESC,position,id'),
             'icons'=>$db->fetchAllKeyValue('SELECT id,png FROM icons ORDER BY id'),
         ];
+    }
+
+    public function assetUsed(string $asset): bool
+    {
+        return (bool)$this->db->fetchOne('SELECT '.self::ASSET_USED.' FROM assets WHERE id=?',[$asset]);
     }
 
     public function version(?string $op = null): int

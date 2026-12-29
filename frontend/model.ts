@@ -19,7 +19,7 @@ export function ruleText(rule:Rule) {
   return rule.method==='peg' && rule.anchor?rule.factor?.replace('.',',')+' '+knownUnit(rule.anchor)?.name:methods[rule.method]
 }
 export type RatePreview={first:string;last:string;added:number;changed:number;same:number;sample:Record<string,string>;conflicts:Record<string,string>}
-export type Asset = Choice & {instrument:string|null;code:string;scale:number;crypto:boolean;main:boolean;auto_rate:boolean;used:boolean}
+export type Asset = Choice & {instrument:string|null;code:string;scale:number;crypto:boolean;main:boolean;auto_rate:boolean}
 export type Quote = {n:string;d:string;source:string;asof:string;observed:string|null}
 export type Quotes = Record<string,Quote|undefined>
 export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;rule?:Rule|null;import?:RatePreview}
@@ -553,7 +553,7 @@ type Answers = {
   export:File; convert:File; exportTable:File; import:ArchivePreview; append:ImportPreview|ImportResult
   ratesVersion:{ratesVersion:string;receiptCount:number;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
   myTimezone:{timezone:string|null}
-  catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[]}; previewRates:RatePreview
+  catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[];used:boolean|null}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
   statement:Statement; journal:Journal; report:ReportData
   reconcile:{receipts:{id:string;seller:string|null;moment:string;total:number}[]}

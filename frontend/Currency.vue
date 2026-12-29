@@ -145,10 +145,10 @@ async function submit(){
           <small v-if="item">{{item.name}}<template v-if="item.kind==='token'&&item.id.includes(':')"> · {{item.id}}</template></small>
           <label class="field">Название или символ<input v-model.trim="name" required maxlength="64"></label>
           <div class="pick-row">
-            <label class="field">Код<input :disabled="original.used||!!item" v-model.trim="code" required maxlength="18" @change="code=code.toUpperCase()"></label>
-            <label class="field">Знаков после запятой<input :disabled="original.used" v-model.number="scale" required type="number" min="0" max="18"></label>
+            <label class="field">Код<input :disabled="data?.used!==false||!!item" v-model.trim="code" required maxlength="18" @change="code=code.toUpperCase()"></label>
+            <label class="field">Знаков после запятой<input :disabled="data?.used!==false" v-model.number="scale" required type="number" min="0" max="18"></label>
           </div>
-          <small v-if="original.used">Код и точность закреплены за историей валюты.</small>
+          <small v-if="data?.used">Код и точность закреплены за историей валюты.</small>
           <label class="inline"><input type="checkbox" v-model="crypto" :disabled="!!item">Криптовалюта или токен</label>
           <label class="inline"><input type="checkbox" v-model="main" :disabled="original.main">Основная валюта бюджета</label>
           <label class="inline"><input type="checkbox" v-model="hidden" :disabled="main">Скрыть в списках</label>

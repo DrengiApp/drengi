@@ -1007,6 +1007,16 @@ final class LedgerTest extends TestCase
         $this->reject($this->assetEdit('rub')+['rule'=>['anchor'=>'secret']+$peg],422,'asset');
     }
 
+    public function testVoidingLastUseDoesNotUnlockAssetPrecision(): void
+    {
+        self::assertFalse($this->read->assetUsed('gel'));
+        $saved=$this->write(['lines'=>[$this->line('bank','-900','gel')]]);
+        $this->write($saved+['reason'=>'Дубль'],'void');
+        self::assertTrue($this->read->assetUsed('gel'));
+        $error=$this->reject(['scale'=>3]+$this->assetEdit('gel'),422,'asset');
+        self::assertStringContainsString('точность фиксированы',$error->getMessage());
+    }
+
     public function testManualRatesAndAssetChanges(): void
     {
         $date='2020-02-29';

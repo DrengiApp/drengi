@@ -494,7 +494,7 @@ final class Editor
         Problem::check(!$instrument || ($code===$before['code'] && ($data['crypto']??null)===$before['crypto']),
             'Код и тип валюты из каталога закреплены.');
         if ($code!==$before['code'] || $scale!==$before['scale']) {
-            Problem::check(!$db->fetchOne('SELECT '.Reports::ASSET_USED.' FROM assets WHERE id=?',[$id]),
+            Problem::check(!$this->read->assetUsed($id),
                 'Для валюты с историей код и точность фиксированы.');
         }
         Problem::check(!$db->fetchOne('SELECT 1 FROM assets WHERE id<>? AND lower(name)=lower(?) AND code=?',[$id,$name,$code]),

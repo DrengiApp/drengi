@@ -1127,7 +1127,10 @@ async function merges({read,send,browser,editor,links,create,payload,join,second
   const income=await make(a.createSource,'Доход 1'), income2=await make(a.createSource,'Доход 2')
   const tag=await make(a.createTag,'Метка 1'), tag2=await make(a.createTag,'Метка 2')
   const data={...payload.lines[0],accountId:source.id,assetId:asset.id,categoryId:cat.id,tagIds:[tag.id,tag2.id]}
+  const usage=async()=>(await browser('quotes',{day:'2025-02-01',asset:asset.id})).used
+  assert.equal(await usage(),false)
   const tx=(await send(editor,create,{lines:[data]},201)).links.transaction
+  assert.equal(await usage(),true)
   const line=async()=>(await read(editor,tx)).lines[0]
   // The initial transfer goes from card to cash. Merging its accounts would collapse both sides.
   assert.match((await read(join,links.accounts+'/card/merge?targetId=cash',422)).error.message,/разных счёта/)
