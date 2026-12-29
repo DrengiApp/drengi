@@ -207,6 +207,8 @@ async function entryClock(phone,amount){
   await phone.clock.fastForward(60000)
   await check('2026-12-23','15:31')
   await time.fill('09:00')
+  // Finish the journal request from «К сегодня» before observing a new refresh.
+  await phone.locator('.journal[aria-busy=false]').waitFor()
   await phone.clock.setSystemTime(new Date('2026-12-23T15:00:01Z'))
   const resumeRequests=[]
   const track=request=>{
