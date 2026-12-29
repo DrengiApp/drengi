@@ -105,15 +105,15 @@ async function remove(){
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
         <a v-if="data.receipt" class="soft" v-bind="receiptLink(data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</a>
         <button v-else-if="kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
-        <button class="link negative" @click="start('void')">Удалить</button>
       </div>
-      <template v-if="data.version">
-        <button class="link history-toggle" :aria-expanded="showHistory" @click="showHistory=!showHistory">
+      <div class="flex operation-footer">
+        <button v-if="data.version" class="link" :aria-expanded="showHistory" @click="showHistory=!showHistory">
           <Icon name="history" :size="16"/>История правок<Icon :name="showHistory?'up':'down'" :size="14"/>
         </button>
-        <History v-if="showHistory" :op="data.op"/>
-      </template>
-      <small v-else-if="data.lines[0].zone==='archive'">Из архива · без правок</small>
+        <small v-else-if="data.lines[0].zone==='archive'">Из архива · без правок</small>
+        <button v-if="kind!=='opening'" class="link negative" @click="start('void')">Удалить</button>
+      </div>
+      <History v-if="data.version && showHistory" :op="data.op"/>
     </template>
     <Notice v-else :error="error" :loading="loading" empty/>
     <ReceiptUpload v-if="attach" :operation="{op:attach.op,version:attach.version}" @close="attach=undefined" @added="emit('close')"/>

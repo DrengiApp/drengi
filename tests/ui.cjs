@@ -903,6 +903,10 @@ async function test(browser) {
   await checkExchange(opCard.locator('.pair-amount .money'))
   assert.match(await opCard.locator('.pair-fee').innerText(),/−0,0000001\s*XLM/)
   assert.equal(await opCard.getByText('Тест перевода',{exact:true}).count(),1)
+  assert.equal(await colorOf(opCard.locator('.note')),await colorOf(opCard))
+  const [historyLink,deleteLink]=await Promise.all(['История правок','Удалить'].map(name=>
+    pg.getByRole('dialog').getByRole('button',{name,exact:true}).boundingBox()))
+  assert.ok(historyLink.x<deleteLink.x && Math.abs(historyLink.y-deleteLink.y)<1)
   assert.equal(await opCard.getByText('Вы · Дреньги',{exact:true}).count(),1)
   assert.equal(await pg.locator('dialog .history').count(),0)
   const historyRequest=pg.waitForRequest(base+'api/history')
