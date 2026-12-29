@@ -16,6 +16,12 @@ final readonly class Budgets
         return trim($value);
     }
 
+    public function firstBook(mixed $fields): array
+    {
+        Problem::check(is_array($fields),'Проверь настройки первого бюджета.');
+        return $this->create(['name'=>$fields['name']??null,'profile'=>$fields['profile']??null,'main'=>$fields['main']??'eur']);
+    }
+
     public function create(array $p, bool $first=false): array
     {
         $book = 'b'.bin2hex(random_bytes(12));

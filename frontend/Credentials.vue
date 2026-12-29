@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,Failure,inviteToken,openNewAccount,passwordRules,useSession,type InviteInfo} from './model'
+import {account,api,Failure,firstBookFields,inviteToken,offerFirstBook,openNewAccount,passwordRules,useSession,type InviteInfo} from './model'
+import FirstBook from './FirstBook.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -8,6 +9,8 @@ import OtpField from './OtpField.vue'
 const p=defineProps<{mode:'signIn'|'register'|'signup'|'credentials'|'setup';invite?:InviteInfo}>()
 const emit=defineEmits<{done:[];busy:[value:boolean];prepare:[data:{login:string;password:string}]}>()
 const signup=p.mode==='register'
+const firstBook=computed(()=>p.mode==='signup' && inviteToken===null && offerFirstBook.value)
+const budget=ref(firstBookFields())
 const editing=p.mode==='credentials'
 const current=editing&&!!account.value?.login
 const login=ref(editing?account.value?.login||'':'')
@@ -35,8 +38,8 @@ async function submit(){
       const result=await api('register',{...data,token:inviteToken,profile:profile.value})
       openNewAccount(result.book)
     }else if(p.mode==='signup'){
-      await api('signup',{...data,token:inviteToken??undefined})
-      openNewAccount()
+      const result=await api('signup',{...data,token:inviteToken??undefined,firstBook:firstBook.value?budget.value:undefined})
+      openNewAccount(result.books[0]?.book)
     }else{
       useSession(editing?await api('credentials',{...data,currentPassword:previous.value,otp:otp.value||undefined}):
         await api('signIn',{...data,otp:otp.value||undefined}))
@@ -97,12 +100,13 @@ async function submit(){
       </div>
       <small v-if="longPassword" id="pass-error" class="warn" role="alert">{{limitMessage}}</small>
     </div>
+    <FirstBook v-if="firstBook" v-model="budget" :busy="busy"/>
     <OtpField v-if="challenge || (editing && account?.otp)" v-model="otp" :focus="challenge" :allow-recovery="challenge||!!account?.recoveryLeft"/>
     <small v-if="challenge">Если нет доступа к приложению и резервных кодов, обратись к администратору бюджета или установки.</small>
     <small v-if="editing">После сохранения остальные сеансы этого аккаунта завершатся.</small>
     <Notice :error="error"/>
     <button type="submit" class="primary" :disabled="busy||longPassword||longPrevious">
-      {{busy?'Подожди…':mode==='setup'?'Настроить бюджет':signup?'Создать аккаунт и присоединиться':p.mode==='signup'?'Создать аккаунт':editing?'Сохранить логин и пароль':'Войти'}}
+      {{busy?'Подожди…':mode==='setup'?'Настроить бюджет':signup?'Создать аккаунт и присоединиться':firstBook?'Создать аккаунт и бюджет':p.mode==='signup'?'Создать аккаунт':editing?'Сохранить логин и пароль':'Войти'}}
     </button>
     <button v-if="challenge" type="button" class="link" :disabled="busy" @click="challenge=false;otp=password=error=''">Вернуться к логину и паролю</button>
   </form>

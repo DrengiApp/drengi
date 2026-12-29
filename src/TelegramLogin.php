@@ -51,7 +51,7 @@ final readonly class TelegramLogin
     {
         $state = $p['state']??null;
         Problem::check(is_string($state) && preg_match('/^[a-f0-9]{64}$/D',$state) && strlen($verifier)===64,self::EXPIRED,410);
-        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id,o.chat_name FROM telegram_attempts a
+        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id,o.chat_name,o.first_book FROM telegram_attempts a
             JOIN login_options o USING(version) WHERE a.digest=? AND a.version=? AND a.expires>clock_timestamp()
             AND (a.session_digest IS NULL OR a.session_digest=current_setting('drengi.session'))".
             ($lock?' FOR UPDATE OF a':''),[hash('sha256',$state.$verifier),$this->version]);
@@ -96,7 +96,8 @@ final readonly class TelegramLogin
         Problem::check($this->db->executeStatement('UPDATE telegram_attempts SET subject=?,auth_version=?,chat_id=?,display_name=?,username=?
             WHERE digest=? AND subject IS NULL AND expires>clock_timestamp() AND version=(SELECT version FROM login_options)',
             [$subject,$user['auth_version']??null,$identity['chatId'],$identity['name'],$identity['username'],$row['digest']])===1,self::EXPIRED,410);
-        return compact('step','invite','installationInvite','canCreate')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
+        $firstBook = $step==='choose' && $row['invitation']===null && $row['first_book'];
+        return compact('step','invite','installationInvite','canCreate','firstBook')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
             'otp'=>$local['otp']??$user['otp']??false];
     }
 
@@ -140,6 +141,7 @@ final readonly class TelegramLogin
                     $this->accounts->credentials($data,null,$digest);
                 }
                 $this->accounts->setTelegram($subject,null);
+                if ($digest===null && isset($p['firstBook'])) $out += $this->budgets->firstBook($p['firstBook']);
             } elseif ($choice==='link') {
                 $user = $this->accounts->current($p);
                 $this->accounts->setTelegram($subject,['identity'=>$user['id']]+$p);

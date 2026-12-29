@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {api,bookUrl,Failure,findBook,openNewAccount,operationLink,viewLink,passwordRules} from './model'
+import {api,bookUrl,Failure,findBook,firstBookFields,openNewAccount,operationLink,viewLink,passwordRules} from './model'
+import FirstBook from './FirstBook.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
@@ -14,11 +15,14 @@ const choice=ref<'login'|'link'|'recover'|'register'|'connect'>('login')
 const profile=ref(''),login=ref(''),password=ref(''),otp=ref(''),error=ref('')
 const manual=ref(false),agreed=ref(false),challenge=ref(false),visible=ref(false),busy=ref(false)
 const invite=computed(()=>flow.value?.invite)
+const firstBook=computed(()=>choice.value==='register'&&flow.value?.firstBook)
+const budget=ref(firstBookFields())
 const linking=computed(()=>choice.value==='link'||choice.value==='connect')
 const newPassword=computed(()=>choice.value==='recover'||(choice.value==='register'&&manual.value))
 const tooLong=computed(()=>password.value.length>256 && [...password.value].length>256)
 const action=computed(()=>{
   if(choice.value==='recover')return 'Сменить пароль'
+  if(firstBook.value)return 'Создать аккаунт и бюджет'
   const verb=linking.value?'Подключить Telegram':choice.value==='register'?'Создать аккаунт':'Войти'
   return invite.value?verb+' и присоединиться':verb
 })
@@ -55,6 +59,7 @@ async function submit(){
       choice.value==='recover'?{password:password.value}:
       choice.value==='connect'||newPassword.value?{login:login.value,password:password.value}:{}
     done.value=await api('telegramComplete',{state,choice:choice.value,...data,otp:otp.value||undefined,
+      firstBook:firstBook.value?budget.value:undefined,
       profile:invite.value&&!invite.value.assigned?profile.value:undefined})
     clearCredentials()
     if(!done.value.backup && !linking.value && choice.value!=='recover')leave()
@@ -78,6 +83,7 @@ async function exchange(){
   try{
     const result=await api('telegramExchange',{state,code})
     flow.value=result
+    if(result.firstBook)budget.value.profile=result.name||'Я'
     profile.value=result.invite?.profile||''
     if(result.step==='choose')choose(result.canCreate)
     else choice.value=result.step
@@ -148,7 +154,8 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
   <template v-else>
     <div class="field">
       <small>Telegram<span v-if="flow.name"> · <bdi>{{flow.name}}</bdi></span><bdi v-if="flow.username"> · @{{flow.username}}</bdi></small>
-      <h1 v-if="!flow.installationInvite">{{invite?'Приглашение в бюджет «'+invite.name+'»':choice==='recover'?'Восстановление пароля':choice==='link'?'Подключение Telegram':'Вход в Дреньги'}}</h1>
+      <h1 v-if="firstBook">Первый бюджет</h1>
+      <h1 v-else-if="!flow.installationInvite">{{invite?'Приглашение в бюджет «'+invite.name+'»':choice==='recover'?'Восстановление пароля':choice==='link'?'Подключение Telegram':'Вход в Дреньги'}}</h1>
     </div>
     <template v-if="invite">
       <p v-if="invite.assigned">Твой профиль — <strong>{{invite.profile}}</strong>. Он сохранит авторство прежних операций.</p>
@@ -170,6 +177,7 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <input v-model="profile" name="profile" autocomplete="nickname" required maxlength="80">
       </label>
       <template v-if="choice==='register'">
+        <FirstBook v-if="firstBook" v-model="budget" :busy="busy"/>
         <small>Вход будет доступен через Telegram. Логин и пароль для входа без Telegram можно получить автоматически или задать самому.</small>
         <label class="inline"><input type="checkbox" v-model="manual" :disabled="busy" @change="clearCredentials">Задать логин и пароль самостоятельно</label>
       </template>

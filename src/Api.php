@@ -261,13 +261,14 @@ final class Api
                 if ($server && !$user && (new Installation($db))->pending()) {
                     $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
                 }
-                $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin" FROM login_options');
+                $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin",
+                    first_book AS "firstBook" FROM login_options');
                 return new JsonResponse($out);
             }
             if ($action==='signup') {
                 Problem::check(!$user && (!$server || !(new Installation($db))->pending()),'Регистрация недоступна.',403);
                 $accounts->limit(null);
-                $db->transactional(function () use ($db,$accounts,$p) {
+                $db->transactional(function () use ($db,$accounts,$budgets,$p) {
                     $digest = null;
                     if (array_key_exists('token',$p)) {
                         $digest = InstallationInvites::digest($p['token']);
@@ -277,6 +278,7 @@ final class Api
                             'Свободная регистрация с паролем закрыта.',403);
                     }
                     $accounts->credentials($p,null,$digest);
+                    if ($digest===null && isset($p['firstBook'])) $budgets->firstBook($p['firstBook']);
                 });
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }

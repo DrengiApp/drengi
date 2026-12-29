@@ -70,7 +70,9 @@ async function save(reload=false){
       </div>
     </fieldset>
     <small>Если отозвать у администратора право приглашать новых пользователей, вступить в бюджет по его ссылкам смогут только те, у кого уже есть аккаунт.</small>
-    <small v-if="registration!=='invite'" class="warn">Включена свободная регистрация. Создать аккаунт можно и без приглашения.</small>
+    <small v-if="registration!=='invite'" class="warn">Включена свободная регистрация.
+      {{current.createBooks.mode==='all'?'Новые пользователи смогут сразу создать первый бюджет.':'Чтобы новички сразу создали первый бюджет, выбери «Создавать бюджеты → Все пользователи» и сохрани права.'}}
+    </small>
     <Notice :error="error"/>
     <small v-if="saved" role="status" class="mint">Права сохранены</small>
     <button v-if="stale" type="button" class="soft" :disabled="busy" @click="save(true)">Загрузить актуальные права</button>
