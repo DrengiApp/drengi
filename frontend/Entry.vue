@@ -549,12 +549,19 @@ async function submit(once=false){
     if(!lines||!form.value?.reportValidity())return
     const date=chosen.value, title=singular[mode.value]
     const {hasFee,previousFee}=d.value
-    const remember=state.value!.viewer.admin && hasFee && previousFee!==undefined
+    const catalog=state.value!
+    const remember=catalog.viewer.admin && hasFee && previousFee!==undefined
     const payload={op:editing?origin!.op:undefined,version:editing?origin!.version:undefined,lines,once,
       related:related.value,removeRelated:removed.value,...(remember?{previousFee}:{})}
     saving.value=true;emit('busy',true)
-    await api('save',request(payload))
+    const saved=await api('save',request(payload))
     if(updatesCatalog(payload))await bootstrap()
+    // Only our own next revision is accounted for. Gaps, retries and the first
+    // use of a currency still need the normal catalog check.
+    else if(state.value===catalog && !saved.replayed && saved.version===catalog.revision+1 &&
+      saved.revision===saved.version && lines.every(row=>units.value[row.asset]?.used)){
+      catalog.revision=saved.revision
+    }
     if(!origin)clearDraft()
     changes.value++;toast(editing?'Изменения сохранены':title+' · записано')
     emit('saved',date)

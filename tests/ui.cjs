@@ -638,6 +638,22 @@ async function test(browser) {
   await save('dialog .create')
   const purchase=ui('.entry').filter({hasText:'Покупка'})
   await purchase.locator('.op-account .icon').waitFor()
+  const catalogs=[]
+  const trackCatalog=req=>{if(req.url()===base+'api/catalog')catalogs.push(req)}
+  pg.on('request',trackCatalog)
+  const resume=()=>pg.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  const [sameRevision]=await Promise.all([pg.waitForResponse(base+'api/ratesVersion'),resume()])
+  await sameRevision.finished()
+  await pg.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+  assert.equal(catalogs.length,0)
+  // The same revision needs no reload. A later revision from another device does.
+  await pg.route(base+'api/ratesVersion',async route=>{
+    const json=await (await route.fetch()).json()
+    await route.fulfill({json:{...json,revision:json.revision+1}})
+  },{times:1})
+  await Promise.all([waitOk(pg,'catalog'),resume()])
+  pg.off('request',trackCatalog)
+  assert.equal(catalogs.length,1)
   assert.equal(await purchase.locator('.op-account').count(),1)
   assert.equal(await purchase.locator('.metatags').count(),0)
   const [tagReport]=await Promise.all([
