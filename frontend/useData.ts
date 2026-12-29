@@ -24,14 +24,17 @@ export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=
     loading.value=true
     // Debounce edits to the filters, not opening a screen or refreshing after a save.
     const wait=old && old[0]!==raw ? delay : 0
-    const timer=setTimeout(async ()=>{
+    const load=async ()=>{
       try {
         const result=await api(action,JSON.parse(raw),ctrl.signal)
         if (!ctrl.signal.aborted) data.value=result as Value
       } catch(e) {
         if(!ctrl.signal.aborted){error.value=(e as Error).message;data.value=undefined}
       } finally {if(!ctrl.signal.aborted)loading.value=false}
-    },wait)
+    }
+    // Overlap the initial request with rendering. Later updates can coalesce within one turn.
+    const timer=old ? setTimeout(load,wait) : undefined
+    if(!old)void load()
     cancel(()=>{clearTimeout(timer);ctrl.abort()})
   },{immediate:true})
   return {data,error,loading,refresh:()=>reload.value++}
