@@ -278,7 +278,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .betweenAccounts {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px}
 .account-shortcuts {display:flex;gap:3px;justify-content:safe end;grid-column:1/-1;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;container:shortcuts / inline-size}
 .pick-row:has(.account-shortcuts) {row-gap:7px}
-.betweenAccounts .account-shortcuts {grid-column:1;justify-content:flex-start}
+.with-article .account-shortcuts,.betweenAccounts .account-shortcuts {justify-content:flex-start}
+.betweenAccounts .account-shortcuts {grid-column:1}
 .betweenAccounts .account-shortcuts:last-child {grid-column:3}
 .account-shortcuts>button {display:flex;flex:none;align-items:center;justify-content:center;min-width:44px;max-width:min(14rem,100%);outline-offset:-2px;border-radius:7px}
 .account-shortcuts .chip {min-width:0;gap:5px;pointer-events:none}
@@ -332,8 +333,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   .long-amounts .amount-input {flex:1 0 min(var(--digits),100%)}
 }
 @container entry-fields (width < 370px) {
-  .common-fields .picker {padding-inline:7px;gap:5px;font-size:.9rem}
-  .common-fields .picker.placeholder>.icon:first-child {display:none}
+  .with-article .field .picker {padding-inline:7px;gap:5px;font-size:.9rem}
+  .with-article .picker>.icon:first-child {display:none}
   .common-fields .picker.placeholder>span {white-space:normal;line-height:1.1}
   .common-fields {align-items:stretch}
   .common-fields .picker {flex:1;padding-block:5px}

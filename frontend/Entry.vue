@@ -610,14 +610,14 @@ async function submit(once=false){
             @click="dateText===null?editDate():applyDate()"><Icon :name="dateText===null?'edit':'check'" :size="16"/></button>
         </div>
         <p v-if="dateError" :id="dateErrorId" class="warn" role="alert">{{dateError}}</p>
-        <div v-if="split" class="pick-row common-fields">
-          <div class="field"><span>{{article}} для всех</span>
-            <Picker :label="article+' для всех'" glyph="catalog" :options="refs" :model-value="commonRef"
-              :placeholder="mode==='income'?'Разные источники':'Разные категории'" @pick="setAll('ref',$event)"/>
-          </div>
+        <div v-if="split" class="pick-row with-article common-fields">
           <div class="field"><span>Счёт для всех</span>
             <Picker label="Счёт для всех" glyph="wallet" :options="accounts" :model-value="commonAccount"
               placeholder="Разные счета" @pick="setAll('account',$event)"/>
+          </div>
+          <div class="field"><span>{{article}} для всех</span>
+            <Picker :label="article+' для всех'" glyph="catalog" :options="refs" :model-value="commonRef"
+              :placeholder="mode==='income'?'Разные источники':'Разные категории'" @pick="setAll('ref',$event)"/>
           </div>
           <AccountShortcuts v-if="prefs.showAccountShortcuts" :account="commonAccount||''" label="Избранные счета для всех позиций" @pick="setAll('account',$event)"/>
         </div>
@@ -655,13 +655,13 @@ async function submit(once=false){
             <LineTags icon v-model:note="p.note" v-model:manual="p.tags" :caption="'Теги позиции '+(i+1)"/>
             <div class="part-actions flex">
               <button v-if="commonRef||commonAccount||commonTime!==undefined" class="iconbtn" type="button"
-                :aria-label="'Настройки позиции '+(i+1)" :title="article+', счёт и время позиции'" :aria-expanded="expanded===p"
+                :aria-label="'Настройки позиции '+(i+1)" :title="'Счёт, '+article.toLowerCase()+' и время позиции'" :aria-expanded="expanded===p"
                 @click="expanded=expanded===p?undefined:p"><Icon name="filter" :size="16"/></button>
               <button class="iconbtn" type="button" :aria-label="'Убрать позицию '+(i+1)" title="Убрать позицию" @click="removePart(i)"><Icon name="close"/></button>
             </div>
             <div class="part-fields flex wrap">
-              <Picker v-if="!commonRef||expanded===p" :label="article" glyph="catalog" v-model="p.ref" :options="refs" small/>
               <Picker v-if="!commonAccount||expanded===p" label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" small/>
+              <Picker v-if="!commonRef||expanded===p" :label="article" glyph="catalog" v-model="p.ref" :options="refs" small/>
               <label v-if="commonTime===undefined||expanded===p||p.date" class="clock" :title="zone">
                 <Icon name="time" :size="15"/><span v-if="p.date">{{iso(p.date)}}</span>
                 <input type="time" :value="clockOf(p)" :step="clockOf(p).length>5?1:60" :aria-label="'Время позиции '+(i+1)" :disabled="dateText!==null"
@@ -670,12 +670,12 @@ async function submit(once=false){
               <small v-if="differentAuthors&&author(p)" class="inline"><Icon name="person" :size="15"/>{{label(author(p))}}</small>
             </div>
           </template>
-          <div v-else class="pick-row" :class="{betweenAccounts:mode==='transfer'}">
-            <div v-if="!paired" class="field"><span>{{article}}</span>
-              <Picker :label="article" glyph="catalog" v-model="p.ref" :options="refs" quick-submit @confirm="submit()"/>
-            </div>
+          <div v-else class="pick-row" :class="{betweenAccounts:mode==='transfer','with-article':!paired}">
             <div class="field"><span>{{mode==='income'?'На счёт':mode==='exchange'?'Счёт обмена':'Со счёта'}}</span>
               <Picker label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!paired" @confirm="submit()"/>
+            </div>
+            <div v-if="!paired" class="field"><span>{{article}}</span>
+              <Picker :label="article" glyph="catalog" v-model="p.ref" :options="refs" quick-submit @confirm="submit()"/>
             </div>
             <template v-if="mode==='transfer'">
               <button type="button" class="swap iconbtn" title="Поменять счета местами" aria-label="Поменять счета местами" @click="swap" :disabled="d.convert && d.hasFee && !!d.commission.n"><Icon name="transfer"/></button>
