@@ -141,27 +141,30 @@ final class Rates
         Problem::check((bool)$db->fetchOne('SELECT 1 FROM assets WHERE id=?',[$target]),'Выбери валюту итога.');
     }
 
-    // All consumers supply a set of rows (day, asset, minor, ...). Only quote_day changes with the mode.
+    // Share one exact ratio per currency and quote day. Native rows need no price,
+    // and rounding still happens per movement before any totals are computed.
     public static function valued(Connection $db,string $zone,string $mode,string $rows): string
     {
         Problem::check(in_array($mode,['historical','current'],true),'Выбери способ пересчёта.');
         $date=$mode==='current'?self::today($db,$zone):'day';
         return <<<SQL
             WITH rows AS MATERIALIZED (SELECT original.*,$date AS quote_day FROM ($rows) original),
-            keys AS (SELECT quote_day AS day,asset FROM rows UNION SELECT quote_day,CAST(:target AS text) FROM rows),
+            keys AS (SELECT quote_day AS day,asset FROM rows WHERE asset<>:target
+                     UNION SELECT quote_day,CAST(:target AS text) FROM rows WHERE asset<>:target),
             q AS MATERIALIZED (
             SQL.self::quotes($db,$zone).<<<'SQL'
-            ), amounts AS (
-              SELECT r.*,s.source,t.source AS target_source,
-                     r.minor*s.n*t.d*power(10::numeric,t.scale) AS num,
+            ), prices AS MATERIALIZED (
+              SELECT s.day,s.asset,s.source,t.source AS target_source,
+                     s.n*t.d*power(10::numeric,t.scale) AS num,
                      s.d*t.n*power(10::numeric,s.scale) AS den,
-                     CASE WHEN s.n IS NULL THEN r.asset ELSE t.asset END AS missing_asset
-              FROM rows r JOIN q s ON s.asset=r.asset AND s.day=r.quote_day
-                          JOIN q t ON t.day=r.quote_day AND t.asset=:target
+                     CASE WHEN s.n IS NULL THEN s.asset ELSE t.asset END AS missing_asset
+              FROM q s JOIN q t ON t.day=s.day AND t.asset=:target
+              WHERE s.asset<>:target
             ), valued AS MATERIALIZED (
-              SELECT *, CASE WHEN asset=:target OR minor=0 THEN minor
-                      ELSE sign(num)*div(2*abs(num)+den,2*den) END AS converted
-              FROM amounts
+              SELECT r.*,p.source,p.target_source,p.missing_asset,
+                     CASE WHEN r.asset=:target OR minor=0 THEN minor
+                          ELSE sign(minor::numeric)*div(2*abs(minor::numeric)*p.num+p.den,2*p.den) END AS converted
+              FROM rows r LEFT JOIN prices p ON p.asset=r.asset AND p.day=r.quote_day
             )
             SQL;
     }

@@ -802,6 +802,22 @@ final class LedgerTest extends TestCase
         self::assertSame([['asset'=>'btc','n'=>1,'first'=>'2016-01-01','last'=>'2016-01-01']],$partial['missing']);
     }
 
+    public function testSharedDailyQuoteStillRoundsEveryLineAndKeepsUnpricedNativeAmounts(): void
+    {
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        foreach (['eur','eur','usd'] as $asset) {
+            $this->write(['lines'=>[$this->line('bank',$asset==='eur'?'-5':'-1',$asset)]]);
+        }
+        // Two amounts of 5.5 cents round to six each, then the native cent is added.
+        $report=$this->read->report($day+['target'=>'usd']);
+        self::assertSame(['-13'],array_column($report['groups'],'minor'));
+        self::assertSame([],$report['missing']);
+        $this->write(['lines'=>[$this->line('cash','-79','gel')]]);
+        $native=$this->read->report($day+['target'=>'gel','asset'=>'gel']);
+        self::assertSame(['-79'],array_column($native['groups'],'minor'));
+        self::assertSame([],$native['missing']);
+    }
+
     public function testOneValuationDateOrEachPaymentDate(): void
     {
         $year=['from'=>'2020-01-01','to'=>'2020-12-31','target'=>'eur','asset'=>'rub','account'=>'other'];
