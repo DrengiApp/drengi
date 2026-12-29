@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import {localDate,offsetText,utc,type TimeRange} from './dateTime'
 import mark from './mark.svg?raw'
 import type {DebtLink,DebtView} from './debts'
@@ -98,7 +98,7 @@ export type OAuthRequest = {client:string;redirect:string;deny:string;offline:bo
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
 export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
-  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<typeof defaults>;access_id:string;
+  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<Preferences & typeof deviceDefaults>;access_id:string;
     bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;viewStamp:string;can_undo:boolean;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;iconTokens:Record<string,string>}
@@ -139,14 +139,48 @@ export const theme=computed({
     sync.postMessage({identity:id,theme:value})
   }
 })
-const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,month:true,monthFolded:false,debts:true,archive:false,zeros:false,
-  pickerFolded:[] as string[],favoriteAccounts:[] as string[],showAccountShortcuts:true,
-  favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
-  balanceFilters:false,dailyFilter:false,dailyFollowForm:false,journalFilters:false,reportFilters:false,journalTotals:false,journalBalances:false,reportByAccount:false,fineTime:false,
-  totalOpen:true,folded:['excluded'],catalogFolded:[] as string[],
-  balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
+const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,debts:true,archive:false,zeros:false,includeExcluded:false,
+  favoriteAccounts:[] as string[],favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
+  dailyFollowForm:false,reportByAccount:false,balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
+const deviceDefaults={month:true,monthFolded:false,showAccountShortcuts:true,fineTime:false,
+  balanceFilters:false,dailyFilter:false,journalFilters:false,reportFilters:false,journalTotals:false,journalBalances:false,totalOpen:true,
+  folded:[] as string[],pickerFolded:[] as string[],catalogFolded:[] as string[]}
 type Preferences=typeof defaults
-export const prefs=reactive(structuredClone(defaults))
+const memberPrefs=reactive(structuredClone(defaults))
+const layout=reactive(structuredClone(deviceDefaults))
+export const prefs=reactive({...toRefs(memberPrefs),...toRefs(layout)})
+
+// access_id belongs to one membership. A replaced budget gets a new view stamp.
+let layoutKey=''
+let layoutSnapshot=''
+function loadLayout(key:string,previous:Partial<typeof deviceDefaults>={}){
+  layoutKey=key
+  let source=previous
+  layoutSnapshot=JSON.stringify(deviceDefaults)
+  try {
+    const stored=key&&localStorage.getItem(key)
+    if(stored){
+      source=JSON.parse(stored)
+      layoutSnapshot=stored
+    }
+  }catch{ /* Storage may be disabled or damaged. */ }
+  const next=structuredClone(deviceDefaults)
+  for(const k of Object.keys(next) as (keyof typeof next)[]){
+    const value=source?.[k]
+    if(typeof value==='boolean' && typeof next[k]==='boolean')Object.assign(next,{[k]:value})
+    else if(Array.isArray(next[k]) && Array.isArray(value) && value.length<=4000 && value.every(id=>typeof id==='string'&&id.length<=128))
+      Object.assign(next,{[k]:k==='folded'?value.filter(id=>id!=='excluded'):value})
+  }
+  Object.assign(layout,next)
+}
+watch(()=>JSON.stringify(layout),json=>{
+  if(!layoutKey || json===layoutSnapshot)return
+  layoutSnapshot=json
+  try{localStorage.setItem(layoutKey,json)}catch{ /* Keep this tab's choices. */ }
+})
+window.addEventListener('storage',e=>{
+  if(layoutKey && e.key===layoutKey)loadLayout(layoutKey)
+})
 // Header backgrounds and matching icon colours, dark and light respectively.
 export const bookColors=[
   ['rose','Малиновый','#67203f','#ffd5e4','#ff83b1','#bf1655'],
@@ -184,13 +218,17 @@ watch([dark,headerTint],([v,tint])=>{
 },{immediate:true})
 const pending:Partial<Preferences>={}
 let savingPrefs:Promise<void>|undefined
-let snapshot=JSON.stringify(prefs)
-function setPrefs(values:Partial<Preferences>){
-  Object.assign(prefs,structuredClone(defaults),values)
-  snapshot=JSON.stringify(prefs)
+let snapshot=JSON.stringify(memberPrefs)
+function setPrefs(values:Catalog['viewer']['preferences']){
+  const next=structuredClone(defaults)
+  for(const k of Object.keys(next) as (keyof Preferences)[])if(k in values)Object.assign(next,{[k]:values[k]})
+  // Older versions counted these accounts when the special group was expanded.
+  if(values.includeExcluded===undefined && Array.isArray(values.folded))next.includeExcluded=!values.folded.includes('excluded')
+  Object.assign(memberPrefs,next)
+  snapshot=JSON.stringify(memberPrefs)
 }
 // Send only changed fields. Another tab or device can edit other settings concurrently.
-watch(()=>JSON.stringify(prefs),json=>{
+watch(()=>JSON.stringify(memberPrefs),json=>{
   if(!state.value || json===snapshot)return
   const old=JSON.parse(snapshot), next=JSON.parse(json)
   snapshot=json
@@ -644,6 +682,7 @@ function clearBook(){
   state.value=undefined;replaced.value=false;networkError.value='';notice.value=''
   for(const k of Object.keys(pending) as (keyof Preferences)[])delete pending[k]
   setPrefs({})
+  loadLayout('')
 }
 function closeBook(reason:{error:string}|{deleted:string}){
   clearBook()
@@ -808,7 +847,7 @@ async function legacySettings(next:Catalog){
     viewer.timezone=old
     localStorage.removeItem('drengi-zone')
   }
-  if(raw && !Object.keys(viewer.preferences).length){
+  if(raw && typeof raw==='object' && !Object.keys(viewer.preferences).length){
     if(raw.masked===true)hidden.value=true
     const values:Partial<Preferences>={}
     for(const [key,v] of Object.entries(defaults)){
@@ -819,10 +858,12 @@ async function legacySettings(next:Catalog){
         Object.assign(values,{[key]:value})
     }
     if(typeof raw.balanceConvert!=='boolean')values.balanceConvert=!!values.balanceUnit
+    if(Array.isArray(raw.folded))values.includeExcluded=!raw.folded.includes('excluded')
     if(Object.keys(values).length){
       await api('preferences',{values,...context})
       viewer.preferences=values
     }
+    for(const k of Object.keys(deviceDefaults))if(k in raw)Object.assign(viewer.preferences,{[k]:raw[k]})
     localStorage.removeItem('drengi-ui')
   }
 }
@@ -866,6 +907,8 @@ export async function bootstrap() {
       url.searchParams.set('book',next.viewer.bookId)
       history.replaceState(history.state,'',url)
     }
+    const key='drengi:layout:'+next.viewer.access_id+':'+next.book.viewStamp
+    if(key!==layoutKey)loadLayout(key,next.viewer.preferences)
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
     state.value=next;ratesVersion.value=next.ratesVersion;receiptCount.value=next.receiptCount;locked.value=false
   }

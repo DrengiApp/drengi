@@ -22,14 +22,10 @@ const options=reactive({
 })
 asof.value=relativeDay(seed.asof)
 const balanceDay=useDay(asof,seed.asof)
-const excluded=ref(seed.excluded)
-const include=computed(()=>excluded.value??!prefs.folded.includes('excluded'))
+const include=preference('includeExcluded',seed.excluded)
 function fold(id:string){
-  if(id==='excluded'){
-    const next=!include.value
-    if(next===prefs.folded.includes(id))toggleFold(prefs.folded,id)
-    excluded.value=undefined
-  }else toggleFold(prefs.folded,id)
+  if(id==='excluded')include.value=!include.value
+  else toggleFold(prefs.folded,id)
 }
 // Keep the sidebar's date and filters in the URL even while the panel is hidden.
 const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value})

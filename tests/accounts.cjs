@@ -1556,6 +1556,17 @@ async function test(browser){
   assert.equal(await favicon(owner),indigo)
   assert.equal(await favicon(another),standard)
   await close(owner)
+  // The same profile has separate layouts for each budget, even across reloads.
+  const precise=pg=>field(pg,'Тонкая работа со временем')
+  for(const pg of [owner,another]){
+    await click(pg,'Настройки')
+    await click(pg,'Предпочтения')
+  }
+  await precise(owner).check()
+  await another.reload()
+  assert.equal(await precise(another).isChecked(),false)
+  await close(another)
+  await close(owner)
   // A manual choice spans budgets. Returning to automatic follows each window's system theme.
   await click(another,'Настройки')
   const theme=another.getByRole('combobox',{name:'Тема',exact:true})
@@ -1754,13 +1765,14 @@ async function test(browser){
     await api(bob,'preferences',{...member,values},422)
   const lists={favoriteCategories:['fee','food'],favoriteSources:[],favoriteAssets:['btc','eur']}
   await api(bob,'preferences',{...member,values:lists})
-  await api(bob,'preferences',{...member,values:{showAccountShortcuts:'false'}},422)
+  for(const values of [{showAccountShortcuts:false},{fineTime:true},{folded:['excluded']},{includeExcluded:'false'}])
+    await api(bob,'preferences',{...member,values},422)
   await api(bob,'preferences',{...member,values:{masked:true}},422)
-  await api(bob,'preferences',{...member,values:{favoriteAccounts:['card','cash'],showAccountShortcuts:false,defaultAccount:'cash',tags:false,headerColor:'teal'}})
+  await api(bob,'preferences',{...member,values:{favoriteAccounts:['card','cash'],includeExcluded:true,defaultAccount:'cash',tags:false,headerColor:'teal'}})
   const memberPrefs=(await catalog(bob,family)).viewer.preferences
   assert.deepEqual(memberPrefs.favoriteAccounts,['card','cash'])
   for(const [key,ids] of Object.entries(lists))assert.deepEqual(memberPrefs[key],ids)
-  assert.equal(memberPrefs.showAccountShortcuts,false)
+  assert.equal(memberPrefs.includeExcluded,true)
   assert.equal(await color(bob,family),'teal')
   assert.equal(await color(owner,family),'indigo')
   await api(bob,'preferences',{...member,values:{headerColor:''}})
@@ -1943,7 +1955,7 @@ async function test(browser){
   await api(bob,'moveBook',{identity,previous,from:1,to:0})
   assert.deepEqual((await api(bob,'session')).books.map(b=>b.book),previous.reverse())
   assert.deepEqual((await api(owner,'session')).books,ownerOrder)
-  assert.equal((await catalog(bob,family)).viewer.preferences.showAccountShortcuts,false)
+  assert.equal((await catalog(bob,family)).viewer.preferences.includeExcluded,true)
   assert.deepEqual(cross.viewer.preferences,{})
   assert.equal((await catalog(bob,family)).viewer.name,'Вася')
   assert.equal(await owner.locator('html').getAttribute('data-theme'),'light')

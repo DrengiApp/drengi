@@ -408,10 +408,8 @@ final readonly class Budgets
                     ($value==='' || ($field==='defaultAccount'
                         ? $this->db->fetchOne("SELECT 1 FROM objects WHERE kind='account' AND id=?",[$value])
                         : $this->db->fetchOne('SELECT 1 FROM assets WHERE id=?',[$value]))),
-                'pickerFolded','catalogFolded','folded' => self::idList($value),
-                'month','monthFolded','tags','showAccountShortcuts','debts','archive','zeros','balanceFilters','dailyFilter',
-                'dailyFollowForm','journalFilters','reportFilters','journalTotals','journalBalances','reportByAccount','totalOpen',
-                'balanceConvert','reportCurrent','statementCurrent','receiptAuto','fineTime' => is_bool($value),
+                'tags','debts','archive','zeros','includeExcluded','dailyFollowForm','reportByAccount',
+                'balanceConvert','reportCurrent','statementCurrent','receiptAuto' => is_bool($value),
                 default => isset($favorites[$field]) && self::idList($value) && (!$value || count($value)===(int)$this->db->fetchOne(
                     "SELECT count(*) FROM ".$favorites[$field]." AND id IN (SELECT jsonb_array_elements_text(?::jsonb))",
                     [json_encode($value,JSON_THROW_ON_ERROR)])),
