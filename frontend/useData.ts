@@ -22,6 +22,8 @@ export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=
     if (raw==='null') {data.value=undefined;loading.value=false;return}
     const ctrl=new AbortController()
     loading.value=true
+    // Debounce edits to the filters, not opening a screen or refreshing after a save.
+    const wait=old && old[0]!==raw ? delay : 0
     const timer=setTimeout(async ()=>{
       try {
         const result=await api(action,JSON.parse(raw),ctrl.signal)
@@ -29,7 +31,7 @@ export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=
       } catch(e) {
         if(!ctrl.signal.aborted){error.value=(e as Error).message;data.value=undefined}
       } finally {if(!ctrl.signal.aborted)loading.value=false}
-    },delay)
+    },wait)
     cancel(()=>{clearTimeout(timer);ctrl.abort()})
   },{immediate:true})
   return {data,error,loading,refresh:()=>reload.value++}
