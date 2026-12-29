@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {protect,details,card,closeCard,cardUrl,follow} from './navigation'
-import {api,changes,formatDay,kindOf,prefs,requestKey,singular,toast,type JournalLocation,type Operation} from './model'
+import {api,changes,formatDay,kindOf,prefs,requestKey,singular,toast,historyTime,viewZone,zone,type JournalLocation,type Line,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
 import History from './History.vue'
@@ -13,7 +13,7 @@ import Notice from './Notice.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
 import TimeEdit from './TimeEdit.vue'
 
-const p=defineProps<{op:string;stamp?:string}>()
+const p=defineProps<{op:string;stamp?:string;preview?:Line[]}>()
 const emit=defineEmits<{located:[place:JournalLocation];close:[];saved:[d:string];reconcile:[account:string]}>()
 const attach=shallowRef<Operation>()
 const stamp=p.stamp||undefined
@@ -49,7 +49,14 @@ const action=ref<'edit'|'copy'|'void'>()
 const busy=ref(false), problem=ref(''),reason=ref('')
 protect(()=>busy.value,()=>!!action.value)
 const request=requestKey()
-const kind=computed(()=>data.value?kindOf(data.value.lines):null)
+const lines=computed(()=>{
+  if(data.value)return data.value.lines
+  if(!loading.value||!p.preview?.length)return
+  // The shared selection can be in another zone. Details always use the member's clock.
+  return viewZone.value===zone.value?p.preview:p.preview.map(r=>({...r,when:historyTime(r)}))
+})
+const kind=computed(()=>lines.value?kindOf(lines.value):null)
+const relatedCount=computed(()=>lines.value?.find(r=>r.relatedCount)?.relatedCount)
 const title=computed(()=>action.value==='edit'?'Редактирование':action.value==='copy'?'Повторить операцию':
   action.value==='void'?'Удалить операцию?':kind.value?singular[kind.value]:'Операция')
 function start(a:typeof action.value){working.value=data.value;action.value=a;problem.value=''}
@@ -83,12 +90,15 @@ async function remove(){
       <Entry v-else :operation="working" :copy="action==='copy'" @busy="busy=$event" @saved="emit('saved',$event)" @reconcile="emit('reconcile',$event)"/>
       <button class="link" :disabled="busy" @click="start(undefined)"><Icon name="prev" :size="14"/>Назад к записи</button>
     </template>
-    <template v-else-if="data && kind">
+    <Notice v-else-if="error" :error="error"/>
+    <template v-else>
+      <div v-if="!data" class="sr-only" role="status">Загрузка операции…</div>
       <label v-if="manual" class="field">Скопируй ссылку вручную
-        <input ref="linkField" readonly :value="data.links?.web" @focus="linkField?.select()">
+        <input ref="linkField" readonly :value="data?.links?.web" @focus="linkField?.select()">
       </label>
-      <LineList :lines="data.lines" detail/>
-      <section v-if="data.related?.length" class="related">
+      <LineList v-if="lines" :lines="lines" detail/>
+      <div v-else class="pending-lines" aria-hidden="true"><i/><i/><i/></div>
+      <section v-if="data?.related?.length" class="related">
         <h3>Связанные операции</h3>
         <a v-for="r in data.related" :key="r.links.web" :href="r.links.web" rel="noopener noreferrer">
           <Icon name="link" :size="16"/>
@@ -99,23 +109,26 @@ async function remove(){
           <Money v-if="r.minor!==null" :n="r.minor" :asset="r.asset" signed/>
         </a>
       </section>
-      <div v-if="kind!=='opening'" class="flex wrap operation-actions">
+      <section v-else-if="!data && relatedCount" class="related" aria-hidden="true">
+        <h3>Связанные операции</h3>
+        <i v-for="n in relatedCount" :key="n" class="pending-related"/>
+      </section>
+      <fieldset v-if="kind!=='opening'" class="flex wrap operation-actions" :disabled="!data" :inert="!data">
         <button class="primary" @click="start('edit')"><Icon name="edit" :size="16"/>Изменить</button>
         <TimeEdit v-if="prefs.fineTime" :operation="data" @done="emit('close')"/>
         <button class="soft" @click="start('copy')"><Icon name="copy" :size="16"/>Повторить</button>
-        <a v-if="data.receipt" class="soft" v-bind="receiptLink(data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</a>
-        <button v-else-if="kind==='expense'&&data.lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
-      </div>
-      <div class="flex operation-footer">
-        <button v-if="data.version" class="link" :aria-expanded="showHistory" @click="showHistory=!showHistory">
+        <a v-if="data?.receipt" class="soft" v-bind="receiptLink(data.receipt)"><Icon name="sheet" :size="16"/>Открыть чек</a>
+        <button v-else-if="!lines||kind==='expense'&&lines.length===1" class="soft" @click="attach=data"><Icon name="sheet" :size="16"/>Приложить чек</button>
+      </fieldset>
+      <fieldset class="flex operation-footer" :disabled="!data" :inert="!data">
+        <button v-if="!data||data.version" class="link" :aria-expanded="showHistory" @click="showHistory=!showHistory">
           <Icon name="history" :size="16"/>История правок<Icon :name="showHistory?'up':'down'" :size="14"/>
         </button>
         <small v-else-if="data.lines[0].zone==='archive'">Из архива · без правок</small>
         <button v-if="kind!=='opening'" class="link negative" @click="start('void')">Удалить</button>
-      </div>
-      <History v-if="data.version && showHistory" :op="data.op"/>
+      </fieldset>
+      <History v-if="data?.version && showHistory" :op="data.op"/>
     </template>
-    <Notice v-else :error="error" :loading="loading" empty/>
     <ReceiptUpload v-if="attach" :operation="{op:attach.op,version:attach.version}" @close="attach=undefined" @added="emit('close')"/>
   </Modal>
 </template>

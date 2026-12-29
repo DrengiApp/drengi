@@ -58,7 +58,7 @@ export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string}
 export type Totals = {asset:string;incoming:string;outgoing:string}
 export type TimeCounts=Record<'recordedZone'|'recordedOffset',{value:string;count:number}[]>
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;recent?:Line[][];snapshot?:string;timeCounts?:TimeCounts}
-export type Statement = {valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
+export type Statement = {otherLines?:Record<string,Line[]|null>;valuation?:{asset:string;mode:string;snapshot:string;initial:string|null;incoming:string|null;outgoing:string|null;closing:string|null;difference:string|null};rows:Line[];totals:(Totals & {initial:string;closing:string})[];total:number}
 export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;ref:string|null;n:number}
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string
   excluded?:Partial<Record<'expense'|'income',string|null>>}

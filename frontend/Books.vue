@@ -151,7 +151,7 @@ async function save(){
   <div class="stack book-menu">
     <Notice :error="listError"/>
     <small v-if="draft">{{created?'Бюджет создан. ':''}}Другой бюджет откроется в новой вкладке. Черновик останется здесь.</small>
-    <span class="book-status" role="status">{{status}}</span>
+    <span class="sr-only" role="status">{{status}}</span>
     <TransitionGroup v-if="books.length" tag="ol" name="books" class="people-list book-list" role="list"
       :class="{sortable}" :aria-busy="savingOrder" @pointermove="track" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @click.capture="stopClick">
       <li v-for="(b,i) in choices" :key="b.book" :class="{dragging:i===dragging,

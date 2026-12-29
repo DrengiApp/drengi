@@ -69,6 +69,10 @@ const {data,error,loading}=useData('journal',()=>clean.value.value?{
   ...clean.value.value,...(p.daily?{from:day.value,to:day.value,kind:kind.value,
     nearby:!filtered.value&&!kind.value,recent:day.value===today.value}:{}),
   running:!p.daily&&running.value,timeDetails:precise.value,offset:offset.value}:null,90)
+defineExpose({linesFor(op:string){
+  const rows=data.value
+  if(rows&&!loading.value)return (rows.recent||rows.ops).find(group=>group[0]?.op===op)
+}})
 const highlight=ref('')
 if(p.located){
   const wanted=p.located.op

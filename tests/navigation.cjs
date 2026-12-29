@@ -17,6 +17,23 @@ module.exports=async function navigation(browser,storageState,base){
   const value=name=>pg.getByLabel(name,{exact:true}).inputValue()
   const dates=async()=>[await value('С'),await value('По')]
   const card='dialog .line-list'
+  const preview=async(tab,row)=>{
+    let resume
+    const wait=new Promise(done=>{resume=done})
+    await tab.route(base+'api/operation',async route=>{await wait;await route.continue()},{times:1})
+    const detail=tab.locator(card), edit=tab.locator('dialog .operation-actions .primary')
+    let text,top
+    try{
+      await row.click()
+      await detail.waitFor()
+      text=await detail.innerText()
+      top=(await detail.boundingBox()).y
+      assert.ok(await edit.isDisabled())
+    }finally{resume()}
+    await tab.locator('dialog .operation-actions .primary:enabled').waitFor()
+    assert.equal(await detail.innerText(),text)
+    assert.equal((await detail.boundingBox()).y,top)
+  }
   const length=()=>pg.evaluate(()=>history.length)
   const copy=async (link,selector)=>{
     const tab=await ctx.newPage()
@@ -41,8 +58,7 @@ module.exports=async function navigation(browser,storageState,base){
       assert.equal(pg.url(),home,selector)
       assert.ok(await text.evaluate(el=>getSelection().toString().trim()&&getSelection().containsNode(el,true)),selector)
     }
-    await coffee.locator('.note').click()
-    await see(card)
+    await preview(pg,coffee.locator('.note'))
     await button('Закрыть').click()
     await pg.waitForURL(home)
     await pg.locator('dialog').waitFor({state:'hidden'})
@@ -144,7 +160,9 @@ module.exports=async function navigation(browser,storageState,base){
     await statement.goBack()
     await statement.waitForURL(empty)
     await search.fill('Пополнение наличных')
-    await statement.locator('.stmt-row').first().waitFor()
+    await preview(statement,statement.locator('.stmt-row .note').filter({hasText:'Пополнение наличных'}).first())
+    await statement.getByRole('button',{name:'Закрыть',exact:true}).click()
+    await statement.locator('dialog').waitFor({state:'hidden'})
     await journal.click()
     await statement.locator('.journal .entry').first().waitFor()
     assert.equal(view(statement).get('text'),'Пополнение наличных')

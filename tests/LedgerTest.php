@@ -289,10 +289,30 @@ final class LedgerTest extends TestCase
         self::assertSame(0,$this->read->journal($dates+['account'=>'stellar','asset'=>'eur'])['total']);
         $report = $this->read->report($dates+['asset'=>'mtl']);
         self::assertSame('-101',array_column($report['groups'],'minor','kind')['expense']);
-        $s = $this->read->statement($dates+['account'=>'cash','asset'=>'eur']);
+        $q=$dates+['account'=>'cash','asset'=>'eur'];
+        $s=$this->read->statement($q);
+        self::assertArrayNotHasKey('otherLines',$s);
+        $preview=$this->read->statement($q,preview:true);
+        self::assertSame($s['rows'],$preview['rows']);
+        self::assertSame($s['totals'],$preview['totals']);
+        $other=$preview['otherLines']->{$s['rows'][0]['op']};
+        self::assertEqualsCanonicalizing(['stellar','bank'],array_column($other,'account'));
         self::assertSame('1212',$s['totals'][0]['incoming']);
         self::assertSame('13662',$s['rows'][0]['running']);
         self::assertSame($s['totals'][0]['closing'],$s['rows'][0]['running']);
+    }
+
+    public function testStatementPreviewNeverTruncatesGroupsOrCrowdsOutSmallOnes(): void
+    {
+        $this->db->executeStatement("INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author)
+            SELECT 'personal',CASE WHEN i<=182 THEN 'large' ELSE 'small' END,'2020-02-29 12:00','2020-02-29 12:00Z',
+                'UTC','expense','cash','food','eur',-i,CASE WHEN i IN (1,183) THEN 'Видно' ELSE 'Другое' END,'{}','me'
+            FROM generate_series(1,184) i");
+        $q=['from'=>'2020-02-29','to'=>'2020-02-29','account'=>'cash','text'=>'Видно'];
+        $s=$this->read->statement($q,preview:true);
+        self::assertCount(2,$s['rows']);
+        self::assertNull($s['otherLines']->large);
+        self::assertSame(['-184'],array_column($s['otherLines']->small,'minor'));
     }
 
     public function testJournalBalancesFollowWholeOperationsDespiteFiltersAndEdits(): void

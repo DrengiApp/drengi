@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drengi;
 
-use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\{ArrayParameterType,Connection,ParameterType};
 
 final readonly class Reports
 {
@@ -168,7 +168,7 @@ final readonly class Reports
         $rows=$this->db->fetchAllAssociative("SELECT {$this->fields()},
             (SELECT p.account FROM entries p WHERE e.kind='transfer' AND p.op=e.op AND p.kind='transfer'
                 AND p.id<>e.id LIMIT 1) AS peer FROM entries e WHERE e.account=? AND e.id IN (?)",
-            [$account,$ids],[\Doctrine\DBAL\ParameterType::STRING,\Doctrine\DBAL\ArrayParameterType::STRING]);
+            [$account,$ids],[ParameterType::STRING,ArrayParameterType::STRING]);
         foreach ($rows as &$row) self::decode($row);
         return array_column($rows,null,'id');
     }
@@ -545,7 +545,7 @@ final readonly class Reports
         return array_values($ops);
     }
 
-    public function statement(array $q, int $size=self::PAGE): array
+    public function statement(array $q, int $size=self::PAGE, bool $preview=false): array
     {
         [$lines,$totals,$where,$p]=$this->statementQuery($q,$size);
         $rows=iterator_to_array($lines,false);
@@ -559,7 +559,32 @@ final readonly class Reports
         if (($q['target']??'')!=='') {
             $result['valuation']=$this->statementValue($q,$totals,$rows,$where,$p);
         }
+        if ($preview) $result['otherLines']=$this->otherLines($rows);
         return $result+['rows'=>$rows];
+    }
+
+    /** Web preview only. Complete small operations first and never send a partial group. */
+    private function otherLines(array $rows): object
+    {
+        if (!$rows) return (object)[];
+        $sql = "SELECT missing.op AS parent, {$this->fields()} FROM (
+            SELECT op, array_agg(id) AS ids, sum(count(*)) OVER (ORDER BY count(*),op) AS needed
+            FROM entries WHERE op IN (?) AND id NOT IN (?) GROUP BY op
+        ) missing LEFT JOIN entries e ON missing.needed<=? AND e.id=ANY(missing.ids)";
+        $result=[];
+        foreach ($this->db->iterateAssociative($sql,
+            [array_unique(array_column($rows,'op')),array_column($rows,'id'),self::PAGE*3],
+            [ArrayParameterType::STRING,ArrayParameterType::STRING,ParameterType::INTEGER]) as $row) {
+            $op=$row['parent'];
+            if ($row['id']===null) {
+                $result[$op]=null;
+                continue;
+            }
+            unset($row['parent']);
+            self::decode($row);
+            $result[$op][]=$row;
+        }
+        return (object)$result;
     }
 
     /** One journal operation or one statement movement per group, across all pages. */

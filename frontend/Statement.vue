@@ -45,6 +45,15 @@ const titles={initial:'На начало',incoming:'Приход',outgoing:'Ра
 const turnover={initial:'',incoming:'positive',outgoing:'negative',closing:''}
 watch([f,zone],()=>offset.value=0,{deep:true})
 const {data,error,loading}=useData('statement',()=>query.value?{...query.value,offset:offset.value}:null,65)
+defineExpose({linesFor(op:string){
+  const page=data.value
+  if(!page?.otherLines||loading.value)return
+  // Omitted means complete on this page. null means the whole group must wait.
+  const extra=Object.hasOwn(page.otherLines,op)?page.otherLines[op]:[]
+  if(extra===null)return
+  const lines=page.rows.filter(r=>r.op===op)
+  if(lines.length)return lines.concat(extra).sort((a,b)=>Number(BigInt(a.id)-BigInt(b.id)))
+}})
 const valuation=computed(()=>data.value?.valuation)
 function flip(n:number){offset.value=n;nextTick(()=>top.value?.scrollIntoView())}
 const title=(r:Line)=>path(r.ref)||singular[r.kind]

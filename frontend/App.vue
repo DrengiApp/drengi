@@ -55,6 +55,7 @@ function position(place:JournalLocation){
 const filters=computed(()=>located.value?{from:located.value.day,to:located.value.day}:initial.value.filters)
 const directory=ref(false), entry=ref<InstanceType<typeof Entry>>()
 const importedPeople=ref(false)
+const operations=ref<InstanceType<typeof Journal|typeof Statement>>()
 const queue=ref<InstanceType<typeof Receipts>>()
 const following=computed(()=>review.value&&queue.value?.next(review.value))
 function openReceipt(id:string){
@@ -197,12 +198,12 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
         </div>
         <div v-show="page==='home'&&!routeError" class="workspace">
           <Entry ref="entry" @saved="saved" @busy="saving=$event" @reconcile="reconcile=$event"/>
-          <Journal v-if="page==='home'&&!routeError" :key="visitId" daily :keep-day="entry?.keepDay" :initial="filters" :saving="saving" :reset="reset"/>
+          <Journal ref="operations" v-if="page==='home'&&!routeError" :key="visitId" daily :keep-day="entry?.keepDay" :initial="filters" :saving="saving" :reset="reset"/>
         </div>
         <template v-if="!routeError">
           <Balances v-if="page==='balances'" :key="visitId" wide :go="go"/>
-          <Journal v-else-if="page==='journal'&&(!shortLink||located)" :initial="filters" :located="located" :reveal="!op" :key="visitId"/>
-          <Statement v-else-if="page==='statement'" :initial="filters" :go="go" @receipt="openReceipt" :key="visitId"/>
+          <Journal ref="operations" v-else-if="page==='journal'&&(!shortLink||located)" :initial="filters" :located="located" :reveal="!op" :key="visitId"/>
+          <Statement ref="operations" v-else-if="page==='statement'" :initial="filters" :go="go" @receipt="openReceipt" :key="visitId"/>
           <Settlements v-else-if="page==='settlements'" :initial="filters" :go="go" :key="visitId"/>
           <Receipts ref="queue" v-else-if="page==='receipts'" :key="visitId"/>
           <Report v-else-if="page==='report'" :initial="filters" :key="visitId"/>
@@ -225,7 +226,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
     </Modal>
     <ReceiptReview v-if="review" :key="visitId+review" :id="review" :next="!!following" @close="closeCard(card.item?{item:card.item}:{})" @receipt="openReceipt"
       @open="showCard({...card,op:$event})" @next="following&&showCard({receipt:following},true)"/>
-    <OperationDialog v-if="op" :key="visitId+op" :op="op" :stamp="shortLink?.stamp" @located="position" @close="closeCard(review?{item:card.item,receipt:review}:{})" @saved="saved" @reconcile="reconcile=$event"/>
+    <OperationDialog v-if="op" :key="visitId+op" :op="op" :stamp="shortLink?.stamp" :preview="shortLink?undefined:operations?.linesFor(op)" @located="position" @close="closeCard(review?{item:card.item,receipt:review}:{})" @saved="saved" @reconcile="reconcile=$event"/>
     <Account v-if="reconcile&&items[reconcile]" :account="reconcile" focus-cut @close="reconcile=''" @receipt="openReceipt"
       @settlements="go('settlements',{account:$event})"/>
     <Modal v-if="directory" title="Мои бюджеты" @close="directory=false">

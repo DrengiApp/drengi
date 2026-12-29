@@ -519,7 +519,7 @@ final class Api
                 'rules'=>isset($p['asset'])?(new RateRules($db))->list($p['asset']):[]],
             'previewRates' => (new RateRules($db))->preview($p['asset']??'',$p['csv']??''),
             'rateHistory' => ['points'=>Rates::history($db,$zone,$p)],
-            'statement' => $r->statement($p),
+            'statement' => $r->statement($p,preview:true),
             'reconcile' => ['receipts'=>isset($p['through']) ? $receipts->atCutoff($p['account']??'',$p['through']) : []],
             'openings' => $r->openings($p['account']??''),
             'report' => $r->report($p)+['snapshot'=>$r->priceSnapshot()],
