@@ -65,15 +65,15 @@ const display=computed(()=>p.rows.map((rows,i)=>{
           <template v-if="o.paired">
             <Money :n="o.a.minor" :asset="o.a.asset" absolute/>
             <small v-if="o.b && o.b.asset!==o.a.asset">→ <Money :n="o.b.minor" :asset="o.b.asset"/></small>
-            <small v-if="o.fee">комиссия <Money :n="o.fee.minor" :asset="o.fee.asset" absolute/></small>
+            <small v-if="o.fee">комиссия <Money class="expense" :n="o.fee.minor" :asset="o.fee.asset" absolute/></small>
           </template>
           <template v-else>
             <template v-if="target&&o.value!==undefined">
-              <Money v-if="o.value!==null" :n="o.value" :asset="target" :class="{positive:o.k==='income'}" signed/>
+              <Money v-if="o.value!==null" :n="o.value" :asset="target" :class="o.k" signed/>
               <small v-else class="incomplete">Нет курса</small>
-              <small v-for="(n,c) of o.sums" :key="c"><Money :n="n" :asset="String(c)" signed/></small>
+              <small v-for="(n,c) of o.sums" :key="c"><Money :n="n" :asset="String(c)" :class="o.value===null?o.k:undefined" signed/></small>
             </template>
-            <Money v-else v-for="(n,c) of o.sums" :key="c" :n="n" :asset="String(c)" :class="{positive:o.k==='income'}" signed/>
+            <Money v-else v-for="(n,c) of o.sums" :key="c" :n="n" :asset="String(c)" :class="o.k" signed/>
             <small v-if="o.partial">по фильтру</small>
           </template>
         </span>

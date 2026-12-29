@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from 'vue'
 import {initial,preference,useDay,useView,destination} from './navigation'
-import {viewToday as today,day,entryKind,formatDay,kinds,pages,mainAsset,prefs,unitOptions,viewZone as zone,zoneName,type Filters as Query} from './model'
+import {viewToday as today,day,entryKind,formatDay,kinds,pages,mainAsset,prefs,unitOptions,viewZone as zone,zoneName,type Filters as Query,type Kind} from './model'
 import Picker from './Picker.vue'
 import RateMode from './RateMode.vue'
 import {useData} from './useData'
@@ -97,16 +97,16 @@ const timeFilters=computed(()=>timeFields.map(field=>{
 }))
 const previous=computed(()=>p.daily && !filtered.value && day.value===today.value && data.value?.total===0 ? data.value.earlier : null)
 const totals=computed(()=>{
-  const rows:{label:string;asset:string;minor:string|null}[]=[]
+  const rows:{kind:Kind;label:string;asset:string;minor:string|null}[]=[]
   const target=filter.value.target
   for(const t of data.value?.totals||[]){
-    const part=(label:string,minor:string)=>{if(BigInt(minor))rows.push({label,asset:t.asset,minor})}
+    const part=(label:string,minor:string)=>{if(BigInt(minor))rows.push({kind:t.kind,label,asset:t.asset,minor})}
     if(t.kind==='expense'||t.kind==='income'){
       const label=t.kind==='expense'?'Расход':'Доход'
       if(!target)part(label,t.minor)
       else {
         const row=rows.find(r=>r.label===label)
-        if(!row)rows.push({label,asset:target,minor:t.converted??null})
+        if(!row)rows.push({kind:t.kind,label,asset:target,minor:t.converted??null})
         else row.minor=row.minor==null||t.converted==null?null:String(BigInt(row.minor)+BigInt(t.converted))
       }
     }
@@ -168,7 +168,7 @@ function flip(n:number){offset.value=n; nextTick(()=>top.value?.scrollIntoView({
       <template v-else>
         <div v-if="totals.length" class="totalsRow journal-totals" :class="{below:daily}">
           <span v-for="t in (prefs.journalTotals?totals:totals.slice(0,4))" :key="t.label+t.asset" class="inline">{{t.label}}
-            <Money v-if="t.minor!=null" :n="t.minor" :asset="t.asset" absolute/><small v-else class="incomplete">Нет курса</small>
+            <Money v-if="t.minor!=null" :class="t.kind" :n="t.minor" :asset="t.asset" absolute/><small v-else class="incomplete">Нет курса</small>
           </span>
           <button v-if="totals.length>4" class="link" @click="prefs.journalTotals=!prefs.journalTotals">{{prefs.journalTotals?'Свернуть':'Ещё '+(totals.length-4)}}</button>
         </div>

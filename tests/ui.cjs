@@ -730,6 +730,7 @@ async function test(browser) {
   assert.equal(await ui(typePicker).innerText(),'Все виды')
   await savePreference('dailyFollowForm',true,()=>pick(typePicker,'Как в форме ввода'))
   const rows=pg.locator('.journal:visible[aria-busy="false"] .entry')
+  const colorOf=locator=>locator.first().evaluate(el=>getComputedStyle(el).color)
   for(const [tab,type,count,heading] of [
     ['Расходы','expense',4,'Журнал расходов'],
     ['Доходы','income',1,'Журнал доходов'],
@@ -737,7 +738,11 @@ async function test(browser) {
     ['Обмены','exchange',1,'Журнал обменов']
   ]){
     await click(tab)
-    await rows.locator('.type-marker.'+type).first().waitFor()
+    const marker=rows.locator('.type-marker.'+type)
+    await marker.first().waitFor()
+    const tone=await colorOf(type==='expense'||type==='income'?marker:rows)
+    assert.equal(await colorOf(rows.locator('.entry-value>.money')),tone,type)
+    assert.equal(await colorOf(ui('.journal-totals .money')),tone,type+' total')
     assert.equal(await rows.count(),count)
     assert.equal(await journalTitle.innerText(),heading)
     await pg.setViewportSize({width:375,height:840})
@@ -956,6 +961,8 @@ async function test(browser) {
   const remaining=entry=>entry.locator('.journal-remaining .money')
   assert.deepEqual(await remaining(transfer).locator('.symbol').allInnerTexts().then(xs=>xs.map(x=>x.trim())),['EURMTL','XLM','€'])
   assert.equal(await remaining(exchange).count(),3)
+  assert.equal(await colorOf(transfer.locator('.entry-value>.money')),await colorOf(transfer))
+  assert.equal(await colorOf(transfer.locator('.entry-value small').filter({hasText:'комиссия'}).locator('.money')),await colorOf(rows.locator('.type-marker.expense')))
   assert.match(await exchange.locator('.op-account').last().innerText(),/Биржа\s*После комиссии\s*124,79\s*\$/)
   await fits()
   await pg.reload()
@@ -1746,7 +1753,9 @@ async function test(browser) {
   await ui('.stats .money').first().filter({hasText:'160,00'}).waitFor()
   await ui('.rank-row').filter({hasText:'Молоко'}).click()
   await ui('.journal-totals').filter({hasText:'80,00'}).waitFor()
-  await ui('.entry-value').filter({hasText:'80,00'}).filter({hasText:/10\s*000/}).waitFor()
+  const convertedExpense=ui('.entry-value').filter({hasText:'80,00'}).filter({hasText:/10\s*000/})
+  await convertedExpense.waitFor()
+  assert.equal(await colorOf(convertedExpense.locator(':scope>.money')),await colorOf(rows.locator('.type-marker.expense')))
   await pg.goBack()
   await ui('.rank-row').filter({hasText:'Молоко'}).waitFor()
   assert.equal(await pg.getByRole('button',{name:'Подстатьи · Продукты'}).getAttribute('aria-expanded'),'true')
