@@ -463,11 +463,6 @@ export function toggleFavorite(kind:FavoriteKind,id:string){
   const ids=favoriteIds(kind)
   prefs[favoriteFields[kind]]=ids.includes(id)?ids.filter(key=>key!==id):[...ids,id]
 }
-export function defaultAccount():string {
-  const rows = accounts.value.filter(x=>!x.hidden)
-  if(rows.some(o=>o.id===prefs.defaultAccount))return prefs.defaultAccount
-  return rows.find(o=>/^нал(ичн| |$)/i.test(o.name)&&!items.value[o.id].debt)?.id || rows[0]?.id || ''
-}
 export function permits(rules:string[], asset:string) {
   return !rules.length || rules.includes(asset) || rules.includes(units.value[asset]?.crypto?'crypto':'fiat')
 }

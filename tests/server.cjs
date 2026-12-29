@@ -253,6 +253,7 @@ async function main(){
     await page.keyboard.press('Escape')
     assert.equal(await page.getByRole('button',{name:'Настроить 2FA'}).count(),0)
     assert.equal(new URL(page.url()).searchParams.get('book'),'family-home')
+    assert.equal(await page.locator('.composer .picker[aria-label^="Счёт ·"]').innerText(),'Кошелёк')
     assert.ok((await page.locator('.local-info').textContent()).includes(' · '+version))
     const cookie=(await page.context().cookies()).find(c=>c.name==='__Host-drengi_session')
     assert.ok(cookie?.secure && cookie.httpOnly && cookie.path==='/' && cookie.sameSite==='Strict')

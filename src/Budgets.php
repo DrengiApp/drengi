@@ -31,7 +31,7 @@ final readonly class Budgets
             self::setId($db,$p,creating:true);
             self::starter($db,$main,$account);
             if ($account!==null) {
-                $db->executeStatement("UPDATE book_members SET timezone=?,preferences=jsonb_build_object('defaultAccount','cash')
+                $db->executeStatement("UPDATE book_members SET timezone=?
                     WHERE book=current_setting('drengi.book') AND member='me'",[$zone]);
             }
         },true,'me');

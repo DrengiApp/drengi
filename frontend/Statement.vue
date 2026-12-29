@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
 import {initial,preference,useView,navigate,card,closeCard,details,destination,rowLinks} from './navigation'
-import {accounts,cutSummary,defaultAccount,displayAsset,iso,items,path,singular,unitOptions,units,viewZone as zone,type Filters,type Go,type Line} from './model'
+import {defaultAccount} from './tree'
+import {accounts,cutSummary,displayAsset,iso,items,path,singular,unitOptions,units,viewZone as zone,type Filters,type Go,type Line} from './model'
 import {useData} from './useData'
 import {initialPeriod} from './periods'
 import {useFilters} from './useFilters'
@@ -22,10 +23,10 @@ import DebtStrip from './DebtStrip.vue'
 const p=defineProps<{initial?:Partial<Filters>;go:Go}>()
 const emit=defineEmits<{receipt:[id:string]}>()
 const prefix=useId()
-const f=ref<Filters>(initialPeriod({account:defaultAccount(),...p.initial}))
+const f=ref<Filters>(initialPeriod({account:defaultAccount.value,...p.initial}))
 const offset=ref(initial.value.offset||0),top=ref<HTMLElement>()
 const account=computed(()=>items.value[f.value.account!])
-watch(account,(next,old)=>{if(old&&!next){if(card.value.item||card.value.openings)closeCard();f.value.account=defaultAccount()}})
+watch(account,(next,old)=>{if(old&&!next){if(card.value.item||card.value.openings)closeCard();f.value.account=defaultAccount.value}})
 const filters=useFilters(f)
 const unit=preference('statementUnit',p.initial?.target)
 const current=preference('statementCurrent',p.initial?.mode?p.initial.mode==='current':undefined)

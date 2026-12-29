@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
-import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,defaultAccount,entryKind,Failure,formatDay,instant,iso,items,kindOf,kinds,label,list,mainAsset,
+import {defaultAccount} from './tree'
+import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,entryKind,Failure,formatDay,instant,iso,items,kindOf,kinds,label,list,mainAsset,
   manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,tagKey,tagPattern,tagsByName,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,offsetText,parseDateTime,seconds,utc} from './dateTime'
@@ -50,7 +51,7 @@ const refs=computed(()=>list(refKind(mode.value)))
 const defaultRef=(kind:Kind)=>state.value?.objects.find(o=>o.is_default&&o.kind===refKind(kind))?.id||''
 
 function part(kind:Kind,old?:Line){
-  const account=old?.account||defaultAccount()
+  const account=old?.account||defaultAccount.value
   const asset=old?.asset||preferred(account)||mainAsset.value
   // В другом часовом поясе позиции одного чека могут попасть на разные дни.
   const when=editing&&old?old.when:''
@@ -87,8 +88,15 @@ const purchase=ref<ReturnType<typeof prepare>[number]>()
 const paused=computed(()=>dateText.value!==null || saving.value || upload.value || !!error.value)
 const keepDay=computed(()=>manualTime.value || hasDraft.value || paused.value)
 defineExpose({hasDraft,keepDay,tick})
-watch(()=>prefs.defaultAccount,()=>{
-  if(!origin)for(const k of Object.keys(kinds) as Kind[])if(!started(drafts[k]))drafts[k]=draft(k)
+watch(defaultAccount,(id,previous)=>{
+  if(origin)return
+  for(const [kind,row] of Object.entries(drafts)){
+    const p=row.parts[0]
+    if(started(row)||p.account!==previous)continue
+    pickAccount(p,id)
+    if(kind==='transfer'&&row.dest===id)row.dest=destination(id)
+    if(row.convert&&row.second===p.asset)row.second=draft(kind as Kind).second
+  }
 })
 // The entry page stays mounted while editing the catalog. Keep any started transaction intact.
 watch(archivedBy,(now,old)=>{
@@ -98,7 +106,7 @@ watch(archivedBy,(now,old)=>{
     for(const line of row.parts)if(line.tags.some(t=>!items.value[t]))line.tags=line.tags.filter(t=>items.value[t])
     if(origin||started(row))continue
     if(!units.value[p.asset]){p.manual=false;pickAccount(p,p.account)}
-    if(replace(p.account))pickAccount(p,defaultAccount())
+    if(replace(p.account))pickAccount(p,defaultAccount.value)
     if((k==='income'||k==='expense')&&replace(p.ref))p.ref=part(k).ref
     if(k==='transfer'&&(replace(row.dest)||row.dest===p.account))row.dest=destination(p.account)
     if(row.convert&&!units.value[row.second])row.second=unitOptions.value.find(u=>!u.hidden&&u.id!==p.asset)?.id||''
