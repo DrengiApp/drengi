@@ -2221,9 +2221,12 @@ async function test(browser) {
   await click('Светлая тема')
   for(const width of [1440,1024,830,768,390,320]){
     await pg.setViewportSize({width,height:840})
+    if(width>820){
+      await ui('#balances[aria-busy=false] .balance-row').first().waitFor()
+      assert.doesNotMatch(await pg.locator('#balances').textContent(),/Сверено по/)
+    }else await pg.locator('#balances').waitFor({state:'detached'})
     assert.equal(await pg.evaluate(()=>document.documentElement.scrollWidth),width)
   }
-  assert.doesNotMatch(await pg.locator('#balances').textContent(),/Сверено по/)
   await click('Расходы')
   await pick('.composer .picker[aria-label^="Счёт ·"]','Основная')
   await field('Сумма').fill('12,34')
