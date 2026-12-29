@@ -138,6 +138,7 @@ final class Editor
             }
             $result = $after===$before ? $before : $this->replace($op,$before,$after);
             if ($after) $links->save($op,...$targets);
+            if ($action==='create') Installation::recordActivity($this->db);
         }
         return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId,$receiptId);
     }

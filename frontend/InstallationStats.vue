@@ -4,9 +4,13 @@ import version from '../VERSION?raw'
 import {local,type InstallationStats} from './model'
 import Icon from './Icon.vue'
 
-const props=defineProps<{stats:InstallationStats}>()
+const props=defineProps<{stats:InstallationStats;busy:boolean}>()
+const emit=defineEmits<{refresh:[];users:[]}>()
 const host=location.host
 const totals={users:['Пользователи','people'],books:['Бюджеты','wallet'],accounts:['Счета','bank'],operations:['Операции','sheet']}
+const activity={newUsers:'Новые пользователи',newBooks:'Новые бюджеты',activeBooks:'Бюджеты с новыми операциями',
+  startedBooks:'Из них с первой операцией',imports:'Успешные импорты'}
+const modes={invite:'Только по приглашениям',telegram:'Свободная через Telegram',open:'Свободная любым доступным способом'}
 const access={sessions:'Действующие сеансы',services:'Сервисные аккаунты',keys:'API-ключи',invites:'Активные приглашения'}
 const storage=computed(()=>{
   const {journal,history,archives,rates,receipts,bytes}=props.stats
@@ -38,6 +42,32 @@ function size(bytes:number){
         <dd>{{stats[key].toLocaleString('ru')}}</dd>
       </div>
     </dl>
+    <section class="activity">
+      <div class="between wrap">
+        <h3>Активность</h3>
+        <button class="link" :disabled="busy" @click="emit('refresh')">
+          <Icon name="refresh" :size="16"/>{{busy?'Обновляю…':'Обновить'}}
+        </button>
+      </div>
+      <table aria-label="Активность на установке">
+        <thead>
+          <tr><th scope="col">За последние</th><th scope="col">24 часа</th><th scope="col">7 дней</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="(label,key) in activity" :key="key">
+            <th scope="row">{{label}}</th>
+            <td>{{stats[`${key}Day`].toLocaleString('ru')}}</td>
+            <td>{{stats[`${key}Week`].toLocaleString('ru')}}</td>
+          </tr>
+        </tbody>
+      </table>
+      <small>Статистика с {{new Date(stats.trackedSince*1000).toLocaleString('ru',{dateStyle:'short',timeStyle:'short'})}}.
+        Учитывается время добавления операций, включая импорт истории. Начальные остатки не считаются.</small>
+      <div class="between wrap">
+        <span class="micro">Регистрация · {{modes[stats.registration]}}</span>
+        <button class="link" :disabled="busy" @click="emit('users')">Пользователи<Icon name="next" :size="16"/></button>
+      </div>
+    </section>
     <section>
       <div class="between wrap">
         <h3>Размер базы</h3>
@@ -84,6 +114,19 @@ dd {font-weight:550}
 .totals dt {font-size:.84rem}
 .totals dd {font-size:clamp(1.25rem,1rem + 1.4cqi,1.66rem);letter-spacing:-.03em;margin-top:3px}
 .totals .icon {color:var(--mint-text)}
+.activity {display:grid;gap:8px}
+table {width:100%;table-layout:fixed;border-spacing:0;background:var(--well);border-radius:12px;text-align:right;font-size:.94rem}
+th,td {padding:9px 14px}
+th {font-weight:500;color:var(--muted)}
+thead th {font-size:.82rem}
+th:first-child {width:54%;text-align:left}
+tbody :is(th,td) {border-top:1px solid var(--rule)}
+tbody th {font-size:.9rem}
+td {font-weight:550}
+@container (max-width:25rem) {
+  th,td {padding:8px 6px}
+  th:first-child {width:50%}
+}
 .distribution {display:flex;height:12px;border-radius:4px;overflow:hidden;margin:12px 0}
 .sizes,.access {display:grid;gap:8px 26px}
 .sizes i {width:9px;height:9px;flex:none;border-radius:3px}

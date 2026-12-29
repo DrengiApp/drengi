@@ -204,6 +204,25 @@ async function main(){
       '--host-resolver-rules=MAP '+host+' 127.0.0.1:'+proxy.address().port]})
     const page=await browser.newPage({ignoreHTTPSErrors:true,colorScheme:'dark',viewport:{width:375,height:810}})
     page.setDefaultTimeout(8000)
+    const checkLayout=async locator=>{
+      const size=page.viewportSize()
+      for(const width of [320,1280]){
+        await page.setViewportSize({width,height:800})
+        const themes=await locator.evaluate(el=>{
+          const root=document.documentElement,previous=root.dataset.theme
+          try{
+            return ['dark','light'].map(theme=>{
+              root.dataset.theme=theme
+              if(el.matches('table') && el.tHead.offsetWidth<el.clientWidth-1)return false
+              return [root,el.closest('dialog,.panel'),el].every(node=>node.scrollWidth<=node.clientWidth+1)
+                && getComputedStyle(el).colorScheme
+            })
+          }finally{root.dataset.theme=previous}
+        })
+        assert.deepEqual(themes,['dark','light'])
+      }
+      await page.setViewportSize(size)
+    }
     const input=(name,value)=>page.locator('input[name="'+name+'"]').fill(value)
     const click=name=>page.getByRole('button',{name,exact:true}).last().click()
     const pick=async(label,text)=>{
@@ -431,6 +450,7 @@ async function main(){
     await click('Закрыть доступ')
     await page.getByRole('heading',{name:'Вход в Дреньги'}).waitFor()
     await page.getByRole('link',{name:'Подробнее о Дреньгах'}).waitFor()
+    await checkLayout(page.getByRole('heading',{name:'Что это?'}))
     assert.equal((await page.context().cookies()).length,0)
     console.log('OK first login, settings, Secure cookie, single owner and sign out')
     server('stop')
@@ -476,9 +496,24 @@ async function main(){
     assert.equal(totals.users,1)
     assert.equal(totals.protectedUsers,1)
     assert.equal(totals.books,1)
+    assert.equal(totals.registration,'invite')
+    assert.equal(totals.newUsersDay,1)
+    assert.equal(totals.newBooksWeek,1)
+    assert.equal(totals.activeBooksDay,1)
+    assert.equal(totals.startedBooksWeek,1)
+    assert.equal(totals.importsDay,0)
     assert.ok(totals.remainingMs>0 && totals.remainingMs<=600000)
     await page.getByText('Размер базы',{exact:true}).waitFor()
+    const activity=page.getByRole('table',{name:'Активность на установке'})
+    await checkLayout(activity)
+    assert.deepEqual(await activity.locator('tbody td').allTextContents(),['1','1','1','1','1','1','1','1','0','0'])
+    await page.getByText('Регистрация · Только по приглашениям').waitFor()
+    const refresh=page.waitForResponse(r=>r.url()===origin+'/api/installationStats')
+    await click('Обновить')
+    assert.equal((await refresh).status(),200)
     assert.ok(await page.locator('dialog[open]').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await click('Пользователи')
+    await page.getByRole('radio',{name:'Только по приглашениям'}).waitFor()
     await page.keyboard.press('Escape')
     assert.equal(sql(until),deadline)
     console.log('OK server owner, fresh TOTP login opens installation totals without extending the deadline')

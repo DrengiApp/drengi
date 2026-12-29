@@ -12,7 +12,7 @@ import Reauthenticate from './Reauthenticate.vue'
 import TelegramSettings from './TelegramSettings.vue'
 
 const props=defineProps<{title:string;screen:'installation'|'users'|'telegram'|'installationAi';back:()=>void}>()
-const emit=defineEmits<{close:[]}>()
+const emit=defineEmits<{close:[];users:[]}>()
 const stats=ref<InstallationStats>(),config=ref<TelegramConfig>()
 const rights=ref<InstallationRights>(),ai=ref<AiConfig>()
 const invites=ref<InstallationInvites>()
@@ -73,7 +73,7 @@ async function load(){
       api(actions[props.screen],{},controller.signal),
       props.screen==='users'?api('installationRights',{},controller.signal):undefined
     ])
-    if(controller.signal.aborted)return
+    if(controller.signal.aborted||reauth.value)return
     rights.value=policy
     if('bot' in data){config.value=data;registration.value=mode.value=data.registration;saved.value=false}
     else if('model' in data)ai.value=data
@@ -85,6 +85,11 @@ async function load(){
     if(e instanceof Failure && e.extras.step==='reauth')expire()
     else error.value=(e as Error).message
   }
+}
+async function refreshStats(){
+  if(busy.value)return
+  busy.value=true
+  try{await load()}finally{busy.value=false}
 }
 function resume(){if(!document.hidden && (stats.value||config.value||ai.value))tick()}
 document.addEventListener('visibilitychange',resume)
@@ -105,7 +110,7 @@ void load()
       <button class="soft" @click="load">Повторить</button>
     </template>
     <template v-else-if="stats||config||ai">
-      <InstallationStatsView v-if="stats" :stats="stats"/>
+      <InstallationStatsView v-if="stats" :stats="stats" :busy="busy" @refresh="refreshStats" @users="emit('users')"/>
       <AiConnection v-else-if="ai" installation :initial="ai" v-model:busy="busy" @expired="expire"/>
       <template v-else-if="config && rights">
         <div class="between wrap">

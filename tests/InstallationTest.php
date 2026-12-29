@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts,Database};
+use Drengi\{Accounts,BookArchive,Budgets,Database,Editor,Reports,TransactionImport};
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 final class InstallationTest extends TestCase
 {
@@ -38,8 +39,10 @@ final class InstallationTest extends TestCase
         $owner = new Accounts($db,'owner');
         self::assertTrue($owner->overview()['user']['installationOwner']);
         self::assertFalse($db->fetchOne('SELECT 1 FROM installation_stats'));
+        self::assertFalse($db->fetchOne('SELECT 1 FROM installation_activity'));
+        self::assertFalse($db->fetchOne("SELECT has_table_privilege(current_user,'installation_events','SELECT')"));
         $db->executeStatement("UPDATE app_users SET otp_secret='fixture',otp_step=1");
-        $stats = $db->fetchAssociative('SELECT * FROM installation_stats');
+        $stats = $db->fetchAssociative('SELECT * FROM installation_stats CROSS JOIN installation_activity');
         self::assertSame(2,$stats['users']);
         self::assertSame(2,$stats['books']);
         self::assertSame(391,$stats['operations']); // Neither openings nor the second line of a transfer count.
@@ -51,6 +54,87 @@ final class InstallationTest extends TestCase
             $user = (new Accounts($db,$digest))->overview()['user'];
             self::assertSame($digest!=='other',$user['installationOwner']);
             self::assertFalse($db->fetchOne('SELECT 1 FROM installation_stats'));
+            self::assertFalse($db->fetchOne('SELECT 1 FROM installation_activity'));
+        }
+    }
+
+    private function confirmOwner(): void
+    {
+        $this->db->executeStatement("UPDATE app_users SET login='owner',password_hash='fixture',
+            otp_secret='fixture',otp_step=1 WHERE launcher");
+        $this->db->executeStatement("INSERT INTO sessions(digest,user_id,expires,verified_until,verified_by)
+            SELECT 'owner',id,now()+interval '1 day',now()+interval '10 minutes','app' FROM app_users WHERE launcher");
+        new Accounts($this->db,'owner');
+        $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
+    }
+
+    public function testActivityUsesLocalWritesAndCountsEachBookOnce(): void
+    {
+        $this->confirmOwner();
+        $db=$this->db;
+        $db->fetchOne("SELECT create_service_account('Robot','robot')");
+        $db->executeStatement("UPDATE books SET first_operation_at='-infinity',last_operation_at=now()-interval '8 days'");
+        $db->fetchOne("SELECT set_config('drengi.book','other',true)");
+        $db->executeStatement("UPDATE books SET first_operation_at=now()-interval '25 hours',last_operation_at=now()-interval '25 hours'");
+        $db->fetchOne("SELECT set_config('drengi.book','personal',true)");
+        $stats=$db->fetchAssociative('SELECT * FROM installation_activity');
+        self::assertSame(1,$stats['newUsersDay']); // Fixture user only. Neither a service nor the pre-existing launcher.
+        self::assertSame(2,$stats['newBooksWeek']);
+        self::assertSame(0,$stats['activeBooksDay']);
+        self::assertSame(1,$stats['activeBooksWeek']);
+        self::assertSame(1,$stats['startedBooksWeek']);
+        $editor=new Editor($db,'UTC');
+        $request=fn()=>$db->fetchOne('SELECT gen_random_uuid()');
+        $account=$editor->run('add',['kind'=>'account','name'=>'Wallet','request'=>$request()])['op'];
+        $editor->run('saveOpenings',['account'=>$account,'request'=>$request(),'revision'=>(new Reports($db,'UTC'))->version(),
+            'rows'=>[['asset'=>'eur','scale'=>2,'minor'=>'100']]]);
+        self::assertSame($stats,$db->fetchAssociative('SELECT * FROM installation_activity'));
+        $line=['kind'=>'expense','when'=>'2012-01-01 12:00:00','asset'=>'eur','minor'=>'-25','account'=>$account,'ref'=>'food'];
+        $save=['lines'=>[$line],'request'=>$request()];
+        $editor->run('save',$save);
+        $editor->run('save',['request'=>$request()]+$save);
+        self::assertSame([1,2,0,1],$db->fetchNumeric('SELECT "activeBooksDay","activeBooksWeek",
+            "startedBooksDay","startedBooksWeek" FROM installation_activity'));
+        $last=$db->fetchOne('SELECT last_operation_at FROM books');
+        self::assertTrue($editor->run('save',$save)['replayed']);
+        self::assertSame($last,$db->fetchOne('SELECT last_operation_at FROM books'));
+        (new Budgets($db))->create(['name'=>'New','profile'=>'Owner']);
+        $editor->run('save',['request'=>$request(),'lines'=>[['ref'=>'uncategorized','account'=>'cash']+$line]]);
+        self::assertSame([3,2,1],$db->fetchNumeric('SELECT "newBooksDay","activeBooksDay","startedBooksDay" FROM installation_activity'));
+    }
+
+    public function testSuccessfulImportsCountFilesAndIgnoreHistoryDatesAndRetries(): void
+    {
+        $this->confirmOwner();
+        $db=$this->db;
+        $path=tempnam(sys_get_temp_dir(),'activity-');
+        $counts=fn()=>$db->fetchNumeric('SELECT "importsDay","importsWeek","activeBooksDay","startedBooksWeek" FROM installation_activity');
+        try {
+            file_put_contents($path,"Дата;Сумма;Валюта;Счёт;Категория\n2012-01-01;-5;EUR;Наличные;Продукты\n2012-01-02;-4;EUR;Наличные;Продукты");
+            $file=new UploadedFile($path,'sample.csv',test:true);
+            $import=new TransactionImport($db,'UTC',(new Budgets($db))->viewer([]),'owner');
+            $preview=$import->run($file,[]);
+            self::assertSame([0,0,0,0],$counts());
+            $save=['request'=>$db->fetchOne('SELECT gen_random_uuid()'),'selected'=>'[1,2]','confirm'=>$preview['confirm']];
+            self::assertSame(2,$import->run($file,$save)['added']);
+            self::assertTrue($import->run($file,$save)['replayed']);
+            self::assertSame([1,1,1,1],$counts());
+            $archive=new BookArchive($db);
+            file_put_contents($path,$archive->export());
+            $file=new UploadedFile($path,'copy.drengi',test:true);
+            $db->beginTransaction();
+            $preview=$archive->import($file,[],'owner');
+            self::assertSame([1,1,1,1],$counts());
+            $db->rollBack(); // Discard the preview's temporary tables.
+            $db->beginTransaction();
+            $archive->import($file,['destination'=>'new','confirm'=>$preview['createConfirm'],'name'=>'Copy','profile'=>'Owner'],'owner');
+            self::assertSame([2,2,2,2],$counts());
+            $db->rollBack();
+            self::assertSame([1,1,1,1],$counts());
+            $archive->import($file,['confirm'=>$preview['confirm']],'owner');
+            self::assertSame([2,2,1,1],$counts()); // Replacing the original book does not start another one.
+        } finally {
+            unlink($path);
         }
     }
 }

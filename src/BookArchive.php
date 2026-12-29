@@ -464,6 +464,7 @@ final readonly class BookArchive
                 }
                 // Reject a book that would make the next export (including undo) impossible before commit.
                 $this->export(originals:false);
+                if (!$undo) Installation::recordActivity($this->db,operations:$after['operations']>0,import:true);
             }
             return compact('format','before','after','warnings','replacementWarnings','replaceError','authors',
                 'confirm','createConfirm','createdBook','applied','canConvert','tagMode')

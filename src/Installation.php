@@ -9,6 +9,18 @@ final readonly class Installation
 {
     public function __construct(private Connection $db) {}
 
+    /** Record the local write, never the date of a purchase or the history carried by a file. */
+    public static function recordActivity(Connection $db, bool $operations=true, bool $import=false): void
+    {
+        if ($operations) {
+            $db->executeStatement(<<<'SQL'
+                UPDATE public.books SET first_operation_at=coalesce(first_operation_at,statement_timestamp()),
+                    last_operation_at=statement_timestamp() WHERE book=current_setting('drengi.book')
+                SQL);
+        }
+        if ($import) $db->executeStatement("INSERT INTO public.installation_events(kind) VALUES ('import')");
+    }
+
     public function manage(string $action, #[\SensitiveParameter] array $p, Accounts $accounts): array
     {
         Problem::check(isset($p['identity']),'Обнови страницу перед управлением установкой.',409);
@@ -16,9 +28,10 @@ final readonly class Installation
         // Release the account lock before counting entries or contacting Telegram. RLS enforces access again.
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
         if ($action==='installationStats') {
-            $out = $this->db->fetchAssociative("SELECT *,pg_total_relation_size('public.receipts')
+            $out = $this->db->fetchAssociative("SELECT *, (SELECT registration FROM login_options) AS registration,
+                pg_total_relation_size('public.receipts')
                 +pg_total_relation_size('public.receipt_rules')+pg_total_relation_size('public.receipt_files') AS receipts
-                FROM installation_stats");
+                FROM installation_stats CROSS JOIN installation_activity");
             if ($out) {
                 $out['invites'] += $this->db->fetchOne('SELECT count(*) FROM installation_invites WHERE expires>now()');
                 $out['exports'] = BookExports::diskUsage();

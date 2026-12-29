@@ -131,6 +131,7 @@ final readonly class TransactionImport
             VALUES(current_setting('drengi.book'),?,'bulk',?,?,?,?,?,?)
             SQL,['import-'.bin2hex(random_bytes(12)),$actor,$member,'Импорт операций · '.$result['added'],
             json_encode($result,JSON_THROW_ON_ERROR),$request,$fingerprint]);
+        Installation::recordActivity($this->db,import:true);
         return ['applied'=>true,'replayed'=>false]+$result;
     }
 

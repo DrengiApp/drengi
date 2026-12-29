@@ -76,6 +76,8 @@ export type InstallationRights = {version:string;users:{id:string;login:string;t
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
+  registration:Registration;trackedSince:number;newUsersDay:number;newUsersWeek:number;newBooksDay:number;newBooksWeek:number;
+  activeBooksDay:number;activeBooksWeek:number;startedBooksDay:number;startedBooksWeek:number;importsDay:number;importsWeek:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number;receipts:number;exports:number}
 export type TelegramBot = {id:string;username:string;name:string}
 type Registration = 'invite'|'telegram'|'open'
