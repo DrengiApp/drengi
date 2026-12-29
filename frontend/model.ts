@@ -647,7 +647,7 @@ type Answers = {
   signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
   telegramStart:{url:string}
   telegramExchange:{step:'login'|'recover'|'link'|'choose'|'reauth';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;otp:boolean;name:string;username:string;login:string|null}
-  telegramComplete:{ok:true;book?:string;chat?:string;backup?:{login:string;password:string};session?:Overview}
+  telegramComplete:{ok:true;book?:string;chat?:string;session?:Overview}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
   installationInvites:InstallationInvites;revokeInstallationInvite:InstallationInvites

@@ -13,12 +13,12 @@ const flow=ref<Awaited<ReturnType<typeof api<'telegramExchange'>>>>()
 const done=ref<Awaited<ReturnType<typeof api<'telegramComplete'>>>>()
 const choice=ref<'login'|'link'|'recover'|'register'|'connect'>('login')
 const profile=ref(''),login=ref(''),password=ref(''),otp=ref(''),error=ref('')
-const manual=ref(false),agreed=ref(false),challenge=ref(false),visible=ref(false),busy=ref(false)
+const agreed=ref(false),challenge=ref(false),visible=ref(false),busy=ref(false)
 const invite=computed(()=>flow.value?.invite)
 const firstBook=computed(()=>choice.value==='register'&&flow.value?.firstBook)
 const budget=ref(firstBookFields())
 const linking=computed(()=>choice.value==='link'||choice.value==='connect')
-const newPassword=computed(()=>choice.value==='recover'||(choice.value==='register'&&manual.value))
+const newPassword=computed(()=>choice.value==='recover')
 const tooLong=computed(()=>password.value.length>256 && [...password.value].length>256)
 const action=computed(()=>{
   if(choice.value==='recover')return 'Сменить пароль'
@@ -57,12 +57,12 @@ async function submit(){
   try{
     const data=choice.value==='link'?{currentPassword:password.value}:
       choice.value==='recover'?{password:password.value}:
-      choice.value==='connect'||newPassword.value?{login:login.value,password:password.value}:{}
+      choice.value==='connect'?{login:login.value,password:password.value}:{}
     done.value=await api('telegramComplete',{state,choice:choice.value,...data,otp:otp.value||undefined,
       firstBook:firstBook.value?budget.value:undefined,
       profile:invite.value&&!invite.value.assigned?profile.value:undefined})
     clearCredentials()
-    if(!done.value.backup && !linking.value && choice.value!=='recover')leave()
+    if(!linking.value && choice.value!=='recover')await leave()
   }catch(e){
     if(e instanceof Failure && e.extras.step==='otp')challenge.value=true
     else{
@@ -92,34 +92,11 @@ async function exchange(){
       return
     }
     if(result.firstBook)budget.value.profile=result.name||'Я'
-    profile.value=result.invite?.profile||''
+    profile.value=result.invite?.profile||result.name
     if(result.step==='choose')choose(result.canCreate)
     else choice.value=result.step
     if(result.step==='login'&&!result.invite&&!result.otp)await submit()
   }catch(e){error.value=(e as Error).message}
-}
-const backup=ref<HTMLElement>(),message=ref('')
-const backupText=computed(()=>{
-  const data=done.value?.backup
-  return data?location.origin+'\nЛогин · '+data.login+'\nПароль · '+data.password:''
-})
-async function copy(){
-  try{
-    await navigator.clipboard.writeText(backupText.value)
-    message.value='Логин и пароль скопированы'
-  }catch{
-    if(!backup.value)return
-    backup.value.focus()
-    window.getSelection()?.selectAllChildren(backup.value)
-    message.value='Скопируй выделенный текст вручную.'
-  }
-}
-function download(){
-  const link=document.createElement('a')
-  link.download='Drengi-login.txt'
-  link.href=URL.createObjectURL(new Blob([backupText.value+'\n'],{type:'text/plain;charset=utf-8'}))
-  link.click()
-  window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 function forget(){
   clearCredentials()
@@ -134,26 +111,14 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
 </script>
 
 <template>
-  <template v-if="done">
-    <template v-if="done.backup">
-      <h1>Сохрани логин и пароль</h1>
-      <p>Они понадобятся для подтверждения важных действий и входа без Telegram. Эти данные видны только сейчас.</p>
-      <code id="telegram-backup" ref="backup" translate="no" tabindex="0">{{backupText}}</code>
-      <div class="flex wrap actions">
-        <button class="soft" @click="copy"><Icon name="copy"/>Скопировать</button>
-        <button class="soft" @click="download"><Icon name="download"/>Скачать .txt</button>
-      </div>
-      <small v-if="message" role="status" class="mint">{{message}}</small>
-      <small>В файле пароль хранится открытым текстом. Перенеси его в менеджер паролей.</small>
-    </template>
-    <template v-else-if="linking || choice==='recover'">
-      <h1 role="status">{{linking?'Telegram подключён':'Пароль изменён'}}</h1>
-      <p>Остальные сеансы завершены.</p>
-      <p v-if="done.chat">Бот @{{done.chat}} уже узнает тебя в личном чате.
-        Чтобы разрешить ему доступ, выбери бюджет и открой «Настройки → Я в бюджете → Предпочтения».</p>
-    </template>
+  <template v-if="done && (linking || choice==='recover')">
+    <h1 role="status">{{linking?'Telegram подключён':'Пароль изменён'}}</h1>
+    <p>Остальные сеансы завершены.</p>
+    <p v-if="done.chat">Бот @{{done.chat}} уже узнает тебя в личном чате.
+      Чтобы разрешить ему доступ, выбери бюджет и открой «Настройки → Я в бюджете → Предпочтения».</p>
     <button class="primary" @click="leave">Готово</button>
   </template>
+  <p v-else-if="done" role="status">Открываю Дреньги…</p>
   <template v-else-if="!flow">
     <p v-if="!error" role="status">Проверяю вход через Telegram…</p>
     <Notice v-else :error="error"/>
@@ -186,20 +151,16 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
     <form :id="'auth-telegram-'+choice" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
       <input v-if="flow.login" type="hidden" name="username" autocomplete="username" :value="flow.login">
       <label v-if="invite && !invite.assigned" class="field">Имя в этом бюджете
-        <input v-model="profile" name="profile" autocomplete="nickname" required maxlength="80">
+        <input v-model="profile" name="profile" autocomplete="nickname" required maxlength="80" pattern=".*\S.*">
       </label>
       <template v-if="choice==='register'">
         <FirstBook v-if="firstBook" v-model="budget" :busy="busy"/>
-        <template v-if="invite || flow.installationInvite">
-          <small>Вход будет доступен через Telegram. Логин и пароль для входа без Telegram можно получить автоматически или задать самому.</small>
-          <label class="inline"><input type="checkbox" v-model="manual" :disabled="busy" @change="clearCredentials">Задать логин и пароль самостоятельно</label>
-        </template>
-        <small v-else-if="!firstBook">Логин и пароль можно добавить позже в настройках.</small>
+        <small v-else>Логин и пароль можно добавить позже в настройках.</small>
       </template>
       <p v-if="choice==='link'">Аккаунт Дренег · <strong>{{flow.login}}</strong></p>
       <small v-if="linking || choice==='register'">Владелец установки увидит твоё имя, @username и ID в Telegram.</small>
       <small v-if="choice==='recover'">Введи новый пароль и код из приложения. После смены пароля остальные сеансы завершатся.</small>
-      <label v-if="choice==='connect'||(choice==='register'&&manual)" class="field">Логин
+      <label v-if="choice==='connect'" class="field">Логин
         <input v-model="login" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" :spellcheck="false" required maxlength="64">
       </label>
       <div v-if="newPassword || linking" class="field">
@@ -224,8 +185,3 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
     </form>
   </template>
 </template>
-
-<style scoped>
-code {white-space:pre-wrap;line-height:1.75;user-select:all}
-.actions button {flex:1;min-height:44px;white-space:nowrap}
-</style>

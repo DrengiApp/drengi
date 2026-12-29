@@ -134,22 +134,15 @@ final readonly class TelegramLogin
             $out = [];
             if ($choice==='register') {
                 Problem::check($digest!==null || $row['registration']!=='invite','Нужно приглашение.',403);
-                $manual = isset($p['login']) || isset($p['password']);
-                if ($digest===null && !$manual) {
-                    $this->accounts->registerTelegram($subject);
+                Problem::check(!isset($p['login']) && !isset($p['password']),
+                    'Начни регистрацию через Telegram заново. Логин и пароль можно добавить после входа в настройках.');
+                if ($digest!==null && !InstallationInvites::matches($digest)) {
+                    $out = $this->budgets->join(['profile'=>$p['profile']??null],$this->accounts,
+                        fn()=>$this->accounts->registerTelegram($subject),$digest);
                 } else {
-                    $data = ['login'=>$p['login']??null,'password'=>$p['password']??null];
-                    if (!$manual) {
-                        $out['backup'] = $data = ['login'=>'user-'.bin2hex(random_bytes(6)),'password'=>bin2hex(random_bytes(16))];
-                    }
-                    if ($digest!==null && !InstallationInvites::matches($digest)) {
-                        $out += $this->budgets->join($data+['profile'=>$p['profile']??null],$this->accounts,true,$digest);
-                    } else {
-                        $this->accounts->credentials($data,null,$digest);
-                    }
-                    $this->accounts->setTelegram($subject,null);
+                    $this->accounts->registerTelegram($subject,$digest);
+                    if ($digest===null && isset($p['firstBook'])) $out = $this->budgets->firstBook($p['firstBook']);
                 }
-                if ($digest===null && isset($p['firstBook'])) $out += $this->budgets->firstBook($p['firstBook']);
             } elseif ($choice==='link') {
                 $user = $this->accounts->current($p);
                 $this->accounts->setTelegram($subject,['identity'=>$user['id']]+$p);
@@ -164,7 +157,7 @@ final readonly class TelegramLogin
                     $book = $this->budgets->preview([],$digest)['book'];
                     if (!$this->db->fetchOne('SELECT 1 FROM my_books WHERE book=?',[$book])) {
                         $this->budgets->join(['identity'=>$this->accounts->current([])['id'],'profile'=>$p['profile']??null],
-                            $this->accounts,false,$digest);
+                            $this->accounts,digest:$digest);
                     }
                     $out['book'] = $book;
                 }

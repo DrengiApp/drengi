@@ -156,7 +156,7 @@ final readonly class Budgets
         return $invite;
     }
 
-    public function join(array $p, Accounts $accounts, bool $register, ?string $digest=null): array
+    public function join(array $p, Accounts $accounts, ?callable $register=null, ?string $digest=null): array
     {
         $book = $this->invitation($p,$digest)['book'];
         return Database::inBook($this->db,$book,function () use ($p,$accounts,$register,$book,$digest) {
@@ -165,7 +165,7 @@ final readonly class Budgets
             $invitation = $this->invitation($p,$digest);
             Problem::check(!$register || !$invitation['returning_member'],'Войди в прежний аккаунт этого участника.',409);
             Problem::check(!$register || $invitation['canRegister'],'По этой ссылке можно войти только с существующим аккаунтом.',403);
-            if ($register) $accounts->credentials($p,null);
+            if ($register) $register();
             // Reactivating a former membership must take the same lock as inserting a new user_id.
             else $this->db->fetchOne('SELECT 1 FROM app_users WHERE id=? FOR KEY SHARE',[$p['identity']]);
             $accounts->current($register ? [] : $p);

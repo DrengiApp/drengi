@@ -304,7 +304,7 @@ final class Api
                     $accounts->withPasswordVerification(fn()=>$accounts->signIn($p,$user));
                     $out = $accounts->overview();
                 } else {
-                    $out = $budgets->join($p,$accounts,true);
+                    $out = $budgets->join($p,$accounts,fn()=>$accounts->credentials($p,null));
                 }
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
@@ -336,7 +336,7 @@ final class Api
                 $accounts->moveBook($p,$user);
                 return new JsonResponse(['ok'=>true]);
             }
-            if ($action==='join') return new JsonResponse($budgets->join($p,$accounts,false));
+            if ($action==='join') return new JsonResponse($budgets->join($p,$accounts));
             if ($action==='createBook') return new JsonResponse($budgets->create($p));
             if ($action==='sessions' || $action==='revokeSession') {
                 Problem::check(isset($p['identity']),'Обнови страницу перед управлением сеансами.',409);

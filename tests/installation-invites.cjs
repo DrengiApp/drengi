@@ -70,6 +70,7 @@ module.exports=async({browser,page,guest,origin,sql,api,click,checkThemes,press,
   await api(guest,'signup',{token,login:'other',password:randomUUID()},403)
   await api(guest,'join',{token,identity:issuedTo.id},410)
   await press('Выйти и создать новый аккаунт')
+  await press('Создать аккаунт с паролем')
   await guest.locator('#auth-signup').waitFor()
   assert.equal(guest.url(),origin+'/')
   assert.equal(await guest.locator('input[name=profile]').count(),0)

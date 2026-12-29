@@ -89,10 +89,11 @@ async function changeUser(){
         <button class="link" :disabled="busy" @click="changeUser">Выйти и создать новый аккаунт</button>
       </template>
       <template v-else>
-        <button v-if="telegramLogin" class="soft" :disabled="busy" @click="telegram('login')">
+        <button v-if="telegramLogin" class="primary" :disabled="busy" @click="telegram('login')">
           <Icon name="send"/>Создать аккаунт через Telegram
         </button>
-        <Credentials mode="signup" @busy="busy=$event"/>
+        <button v-if="telegramLogin && !password" class="link" :disabled="busy" @click="password=true">Создать аккаунт с паролем</button>
+        <Credentials v-else mode="signup" @busy="busy=$event"/>
         <a class="link" href="/">Войти в свой аккаунт без изменения прав</a>
       </template>
     </template>
@@ -114,16 +115,21 @@ async function changeUser(){
         <button class="link" :disabled="busy" @click="changeUser">Выйти и сменить аккаунт</button>
       </template>
       <template v-else>
-        <button v-if="telegramLogin" class="soft" :disabled="busy" @click="telegram('login')">
-          <Icon name="send"/>Присоединиться через Telegram
-        </button>
         <p v-if="invite.returning_member">Чтобы вернуть доступ, войди в прежний аккаунт этого участника.</p>
         <p v-else-if="!invite.canRegister">По этой ссылке можно присоединиться только с существующим аккаунтом. Войди в него.</p>
-        <div v-else class="flex auth-tabs">
-          <button class="soft" :aria-pressed="register" :disabled="busy" @click="register=true">Новый аккаунт</button>
-          <button class="soft" :aria-pressed="!register" :disabled="busy" @click="existingAccount">Уже есть аккаунт</button>
-        </div>
-        <Credentials :key="String(register)" :mode="register?'register':'signIn'" :invite="invite" @busy="busy=$event" @done="signedIn"/>
+        <button v-if="telegramLogin" class="primary" :disabled="busy" @click="telegram('login')">
+          <Icon name="send"/>Присоединиться через Telegram
+        </button>
+        <button v-if="telegramLogin && !password" class="link" :disabled="busy" @click="password=true">
+          {{invite.canRegister?'Войти или зарегистрироваться с паролем':'Войти с паролем'}}
+        </button>
+        <template v-else>
+          <div v-if="invite.canRegister" class="flex auth-tabs">
+            <button class="soft" :aria-pressed="register" :disabled="busy" @click="register=true">Новый аккаунт</button>
+            <button class="soft" :aria-pressed="!register" :disabled="busy" @click="existingAccount">Уже есть аккаунт</button>
+          </div>
+          <Credentials :key="String(register)" :mode="register?'register':'signIn'" :invite="invite" @busy="busy=$event" @done="signedIn"/>
+        </template>
       </template>
     </template>
     <p v-else-if="!error" role="status">Проверяю приглашение…</p>

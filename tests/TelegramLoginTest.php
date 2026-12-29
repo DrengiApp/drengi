@@ -180,7 +180,7 @@ final class TelegramLoginTest extends TestCase
         self::assertTrue($delete(['confirm'=>$review['confirm'],'allData'=>true])['deleted']);
     }
 
-    public function testRegistrationBackupAndFederatedLoginWithoutElevatedAccess(): void
+    public function testInvitedAccountCanAddPasswordLaterAndTelegramLoginDoesNotElevateAccess(): void
     {
         $link = (new InstallationInvites($this->db))->manage('createInstallationInvite',
             ['canCreateBook'=>false,'canInviteUser'=>false]);
@@ -194,10 +194,19 @@ final class TelegramLoginTest extends TestCase
         self::assertFalse($user['installationOwner']);
         self::assertTrue($user['telegram']);
         self::assertSame(9876543210,$this->db->fetchOne('SELECT chat_id FROM telegram_links'));
-        self::assertSame($user['login'],$result['backup']['login']);
+        self::assertArrayNotHasKey('backup',$result);
+        self::assertNull($user['login']);
+        self::assertTrue($this->db->fetchOne('SELECT password_hash IS NULL FROM app_users WHERE id=?',[$user['id']]));
         $this->refused(410,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+
+        $credentials = ['identity'=>$user['id'],'login'=>'invited','password'=>bin2hex(random_bytes(16))];
+        $this->refused(403,fn()=>$this->accounts->credentials($credentials,$user));
+        $confirm = $this->begin($flow,['intent'=>'reauth','identity'=>$user['id']]);
+        $flow->exchange($confirm,$this->verifier);
+        $flow->complete($confirm+['choice'=>'reauth','identity'=>$user['id']],$this->verifier);
+        $this->accounts->credentials($credentials,$user);
         $other = new Accounts($this->db,'other');
-        $other->withPasswordVerification(fn()=>$other->signIn($result['backup'],null));
+        $other->withPasswordVerification(fn()=>$other->signIn($credentials,null));
         self::assertSame($user['id'],$other->current([])['id']);
 
         $flow = $this->flow();
@@ -205,11 +214,11 @@ final class TelegramLoginTest extends TestCase
         $info = $flow->exchange($p,$this->verifier);
         self::assertSame('login',$info['step']);
         self::assertSame('Ира',$info['name']);
-        self::assertStringNotContainsString($user['login'],json_encode($info));
+        self::assertStringNotContainsString($credentials['login'],json_encode($info));
         $signed = $flow->complete($p+['choice'=>'login'],$this->verifier);
         self::assertSame($user['id'],$this->accounts->current([])['id']);
         $public = json_encode([$overview,$info,$signed]);
-        foreach (['test-sub',$result['backup']['password'],$this->verifier] as $private) {
+        foreach (['test-sub',$credentials['password'],$this->verifier] as $private) {
             self::assertStringNotContainsString($private,$public);
         }
         $this->refused(403,fn()=>$this->accounts->requireRecent(['identity'=>$user['id']],allowPassword:true));
@@ -435,12 +444,20 @@ final class TelegramLoginTest extends TestCase
         self::assertTrue($info['canCreate']);
         self::assertSame('personal',$info['invite']['book']);
         self::assertStringNotContainsString($invite['token'],json_encode($info));
-        $register = $p+['choice'=>'register','login'=>'new-user'];
-        $this->refused(422,fn()=>$flow->complete($register+['password'=>'short'],$this->verifier));
-        $result = $flow->complete($register+['password'=>bin2hex(random_bytes(16))],$this->verifier);
+        $register = $p+['choice'=>'register'];
+        $this->refused(422,fn()=>$flow->complete($register+['login'=>'old-form','password'=>bin2hex(random_bytes(16))],$this->verifier));
+        $this->refused(422,fn()=>$flow->complete($register+['profile'=>'  '],$this->verifier));
+        self::assertFalse($this->db->fetchOne("SELECT 1 FROM app_users WHERE telegram_sub='test-sub'"));
+        $result = $this->flow()->complete($register+['firstBook'=>['name'=>'Лишний','profile'=>'Автор']],$this->verifier);
         self::assertArrayNotHasKey('backup',$result);
         self::assertSame('personal',$result['book']);
-        self::assertFalse($this->accounts->overview()['books'][0]['admin']);
+        $overview = $this->accounts->overview();
+        self::assertNull($overview['user']['login']);
+        self::assertTrue($overview['user']['telegram']);
+        self::assertTrue($this->db->fetchOne("SELECT password_hash IS NULL FROM app_users WHERE telegram_sub='test-sub'"));
+        self::assertCount(1,$overview['books']);
+        self::assertSame('Ира',$overview['books'][0]['profile']);
+        self::assertFalse($overview['books'][0]['admin']);
         $this->refused(410,fn()=>$this->budgets->preview($invite));
         $member = $this->db->fetchOne('SELECT member FROM my_books');
         new Accounts($this->db,'verified');
@@ -478,8 +495,10 @@ final class TelegramLoginTest extends TestCase
         $result = $flow->complete($p+['choice'=>'register','canInviteUser'=>true,'book'=>'personal',
             'firstBook'=>['name'=>'Лишний','profile'=>'Автор']],$this->verifier);
         self::assertArrayNotHasKey('book',$result);
-        self::assertArrayHasKey('backup',$result);
+        self::assertArrayNotHasKey('backup',$result);
         $overview = $this->accounts->overview();
+        self::assertNull($overview['user']['login']);
+        self::assertTrue($overview['user']['telegram']);
         self::assertSame([],$overview['books']);
         self::assertTrue($overview['user']['canCreateBook']);
         self::assertFalse($overview['user']['canInviteUser']);
@@ -506,6 +525,22 @@ final class TelegramLoginTest extends TestCase
         $flow = $this->flow();
         $this->refused(410,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
         self::assertSame(2,$this->db->fetchOne('SELECT count(*) FROM app_users'));
+    }
+
+    public function testConcurrentBindingKeepsInstallationInvitationAndRightsIntact(): void
+    {
+        $links = new InstallationInvites($this->db);
+        $grant = ['name'=>'Ира','canCreateBook'=>true,'canInviteUser'=>true];
+        $link = $links->manage('createInstallationInvite',$grant);
+        $version = $this->db->fetchOne('SELECT version FROM installation_rights');
+        $flow = $this->flow();
+        $p = $this->begin($flow,['token'=>$link['token']]);
+        $flow->exchange($p,$this->verifier);
+        $this->db->executeStatement("UPDATE app_users SET telegram_sub='test-sub' WHERE login='fixture'");
+        $this->refused(409,fn()=>$flow->complete($p+['choice'=>'register'],$this->verifier));
+        self::assertSame($grant,$links->preview(InstallationInvites::digest($link['token'])));
+        new Accounts($this->db,'verified');
+        self::assertSame($version,$this->db->fetchOne('SELECT version FROM installation_rights'));
     }
 
     public function testInvitationPermissionIsCheckedAgainAfterTelegramExchange(): void

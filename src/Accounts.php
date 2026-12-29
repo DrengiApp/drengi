@@ -202,13 +202,16 @@ final class Accounts
         if (!$current || $factor!==null) $this->start($user['id'],$factor);
     }
 
-    public function registerTelegram(string $subject): void
+    public function registerTelegram(string $subject, ?string $installationInvite=null): void
     {
         try {
-            $id = $this->db->fetchOne('INSERT INTO app_users(telegram_sub) VALUES(?) RETURNING id',[$subject]);
+            $id = $installationInvite===null
+                ? $this->db->fetchOne('INSERT INTO app_users(telegram_sub) VALUES(?) RETURNING id',[$subject])
+                : $this->db->fetchOne('SELECT register_invited_user(?,NULL,NULL,?)',[$installationInvite,$subject]);
         } catch (UniqueConstraintViolationException) {
             throw new Problem('Этот Telegram уже подключён. Начни вход заново.',409);
         }
+        Problem::check((bool)$id,InstallationInvites::GONE,410);
         $this->start($id);
     }
 
