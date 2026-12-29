@@ -47,6 +47,7 @@ final readonly class ReceiptFiles
 
     public function save(string $id, array $files): void
     {
+        if ($files) ResourcePolicy::installed()?->originals($this->db,array_sum(array_column($files,'bytes')));
         foreach ($files as $i=>$file) {
             $this->db->executeStatement("INSERT INTO receipt_files(receipt,page,mime,bytes,checksum,payload)
                 VALUES(?,?,?,?,?,decode(?,'base64'))",
@@ -233,6 +234,8 @@ final readonly class ReceiptFiles
             }
         }
         Problem::check(!$names,'В архиве чеков есть лишние файлы.');
+        // Only missing originals were restored. Check their actual combined size before commit.
+        if ($added) ResourcePolicy::installed()?->originals($this->db,0);
         foreach (array_keys($changed) as $id) {
             $this->db->executeStatement('UPDATE receipts SET revision=revision+1 WHERE id=?',[$id]);
         }

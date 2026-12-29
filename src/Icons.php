@@ -135,6 +135,7 @@ final class Icons
             $db->executeStatement('UPDATE icons SET png=coalesce(?,png)'.($reset?',public_id=DEFAULT':'').' WHERE id=?',[$png,$id]);
             return [$id,['name'=>'Иконка счёта'],['name'=>$reset?'Новая ссылка':'Иконка заменена','icon'=>$id]];
         }
+        ResourcePolicy::installed()?->addIcon($db);
         $id = 'i'.bin2hex(random_bytes(10));
         $db->executeStatement("INSERT INTO icons (book,id,png) VALUES (current_setting('drengi.book'),?,?)",[$id,$png]);
         return [$id,null,['name'=>'Иконка счёта','icon'=>$id]];

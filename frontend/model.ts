@@ -70,7 +70,8 @@ export function telegramLabel({name,username,id}:TelegramProfile){
   return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
 }
 export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
-  canCreateBook:boolean;canInviteUser:boolean}
+  canCreateBook:boolean;canInviteUser:boolean;bookQuota?:{label:string;used:number;limit:number;owned:string[]}}
+export type ResourceUsage = {label:string;used:number;limit:number;unit?:'bytes'}
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
 export type InstallationRights = {version:string;users:{id:string;login:string|null;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
@@ -623,7 +624,7 @@ type Counts = {name:string;operations:number;entries:number;openings:number;acco
   users:number;icons:number;linkedIcons:number;history:number;from:string|null;to:string|null}
 export type ArchivePreview = ImportTags & {tagMode:TagMode;format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
   authors:{id:string;name:string;total:number;canReplace:boolean;grouped:boolean}[];
-  replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createdBook:string|null}
+  replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createError:string|null;createdBook:string|null}
 export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:boolean;confirm:string}
 export type ActiveSession = {id:string;created:number;expires:number;current:boolean}
 const catalogWrites=['add','settings','asset','move','remove','bulk','icon'] as const
@@ -660,6 +661,7 @@ type Answers = {
   otpEnable:Overview&{recoveryCodes:string[]}; otpRegenerate:Overview&{recoveryCodes:string[]}
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo|InstallationInvite
   deleteBook:BookDeletion|{deleted:true}
+  resourceUsage:{items:ResourceUsage[]}
   sessions:{sessions:ActiveSession[]}; revokeSession:{sessions:ActiveSession[]}
   people:{people:Person[];invitations:Invitation[];canInviteUser:boolean}; peopleTotals:{totals:Record<string,number>}
   invite:{id:string;token:string;expires:number;canRegister:boolean}; revoke:{ok:boolean}

@@ -111,7 +111,7 @@ function check(){
 async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=review?.tagMode||'link'){
   const create=!!file && destination.value==='new' && !!review
   const confirm=create?review?.createConfirm:review?.confirm
-  if(pending.value || (review && (!confirm || (!create && (!confirmed.value || review.replaceError)))))return
+  if(pending.value || (review && (!confirm || (create ? review.createError : !confirmed.value || review.replaceError))))return
   confirmed.value=false
   pending.value=create?'Создаю бюджет…':confirm?'Заменяю данные…':file?'Проверяю файл…':'Проверяю копию…'
   error.value=idError.value=''
@@ -291,7 +291,8 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
           </select>
           <small :id="id+'-author-help'">В операциях выбранного профиля будет твоё имя.<template v-if="authors.find(a=>a.id===selfAuthor)?.grouped"> Это касается и всех авторов, уже связанных с ним в файле.</template> Остальные профили можно связать с участниками после импорта.</small>
         </div>
-        <template v-if="destination==='new'">
+        <Notice v-if="destination==='new' && preview.createError" :error="preview.createError"/>
+        <template v-else-if="destination==='new'">
           <p>Доступ к новому бюджету будет только у тебя. Данные, участники и приглашения текущего бюджета не изменятся.</p>
           <label class="field" :for="id+'-name'">Название нового бюджета
             <input :id="id+'-name'" name="name" v-model="name" autocomplete="off" required maxlength="80" pattern=".*\S.*" :disabled="!!pending">
@@ -318,7 +319,7 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
         </template>
         <div class="flex wrap">
           <button type="button" class="soft" :disabled="!!pending" @click="back">Назад</button>
-          <button v-if="destination==='new'" type="submit" class="primary" :disabled="!!pending">Создать и импортировать</button>
+          <button v-if="destination==='new'" type="submit" class="primary" :disabled="!!pending||!!preview.createError">Создать и импортировать</button>
           <button v-else type="submit" class="danger" :disabled="!confirmed||!!pending||!!preview.replaceError">Заменить данные</button>
         </div>
       </form>

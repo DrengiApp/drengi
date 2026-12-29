@@ -136,6 +136,7 @@ final class Editor
                 $this->db->executeStatement("UPDATE books SET fee_category=? WHERE book=current_setting('drengi.book')
                     AND public.book_admin() AND fee_category IS NOT DISTINCT FROM CAST(? AS text)",[$after[2]['ref'],$data['previousFee']]);
             }
+            if ($action!=='edit') ResourcePolicy::installed()?->operations($this->db,$action==='create' ? 1 : -1);
             $result = $after===$before ? $before : $this->replace($op,$before,$after);
             if ($after) $links->save($op,...$targets);
             if ($action==='create') Installation::recordActivity($this->db);

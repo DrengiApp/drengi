@@ -405,7 +405,7 @@ final readonly class BookArchive
                 && hash_equals($new ? $createConfirm : $confirm,$p['confirm'])),
                 'Изменился файл или бюджет. Проверь архив заново.',409);
             $before = $this->counts($current['name']);
-            $replaceError = $createdBook = null;
+            $createError = $replaceError = $createdBook = null;
             [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$origin] =
                 $this->stage($zip,$sourceZone,$convert,$undo,tagMode:$tagMode);
             $zip->close();
@@ -421,8 +421,18 @@ final readonly class BookArchive
             $historical = $data->historicalOwner();
             $same = $undo || ($native && $origin===$current['archive_id']);
             $authors = $undo ? [] : $data->authors($historical,$same);
+            $policy = ResourcePolicy::installed();
+            if ($policy && $canCreate && (!$applied || $new)) {
+                try {
+                    $policy->checkArchive($this->db,$after['operations'],true,false);
+                } catch (Problem $e) {
+                    if ($applied) throw $e;
+                    $createError = $e->getMessage();
+                }
+            }
             try {
                 $replacementWarnings = array_merge($replacementWarnings,$data->profileWarnings($same));
+                if (!$new) $policy?->checkArchive($this->db,$after['operations'],false,$undo);
             } catch (Problem $e) {
                 if ($applied && !$new) throw $e;
                 $replaceError = $e->getMessage();
@@ -452,6 +462,7 @@ final readonly class BookArchive
                     if (isset($self)) $self['id'] = $map[$self['id']]??$self['id'];
                     $data->replace($this->export(originals:false),$settings,$native,$undo);
                 }
+                $policy?->operations($this->db,$after['operations'],replace:true);
                 if (isset($self)) {
                     $viewer = $budgets->viewer([]);
                     // A saved profile can include earlier imports. Keep those links direct.
@@ -467,7 +478,7 @@ final readonly class BookArchive
                 if (!$undo) Installation::recordActivity($this->db,operations:$after['operations']>0,import:true);
             }
             return compact('format','before','after','warnings','replacementWarnings','replaceError','authors',
-                'confirm','createConfirm','createdBook','applied','canConvert','tagMode')
+                'confirm','createConfirm','createError','createdBook','applied','canConvert','tagMode')
                 +['mentioned'=>array_values($data->notes->mentioned??[]),'newTags'=>$data->newTags];
         } catch (\Doctrine\DBAL\Exception\DriverException $e) {
             if (in_array(substr($e->getSQLState()??'',0,2), ['22','23'],true)) {

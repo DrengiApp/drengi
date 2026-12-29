@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref} from 'vue'
-import {account,api,books,bookTint,bookUrl,currencyList,prefs,savePreferences,state,useSession} from './model'
+import {account,api,books,bookTint,bookUrl,currencyList,prefs,savePreferences,state,useSession,type ResourceUsage} from './model'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Picker from './Picker.vue'
@@ -12,6 +12,12 @@ const emit=defineEmits<{close:[]}>()
 const form=ref(false), busy=ref(false), error=ref(''), listError=ref('')
 const name=ref(''), bookId=ref(''), profile=ref(''), main=ref('eur')
 const created=ref('')
+const quota=computed(()=>account.value?.bookQuota)
+const full=computed(()=>quota.value && quota.value.used>=quota.value.limit)
+const usage=ref<ResourceUsage[]>([])
+function amount(value:number,unit?:'bytes'){
+  return unit==='bytes'?(value/1_000_000).toLocaleString('ru',{maximumFractionDigits:6})+' МБ':value.toLocaleString('ru')
+}
 const choices=computed(()=>books.value.map(b=>({...b,tint:bookTint(b.book===state.value?.book.book?prefs.headerColor:b.headerColor)})))
 const sortable=computed(()=>choices.value.length>1)
 const savingOrder=ref(false), steps=ref(''), status=ref('')
@@ -124,7 +130,9 @@ async function refresh(){
   const current=books.value
   try{
     const info=await api('session')
-    if(books.value===current&&(!grab||!info.user))useSession(info)
+    if(books.value!==current||(grab&&info.user))return
+    useSession(info)
+    if(info.user?.bookQuota&&state.value)usage.value=(await api('resourceUsage')).items
   }catch(e){listError.value=(e as Error).message}
 }
 void refresh()
@@ -161,7 +169,7 @@ async function save(){
           :target="draft&&b.book!==state?.book.book?'_blank':undefined" rel="noopener"
           @click.exact="choose(b.book,$event)">
           <Icon name="wallet" class="book-icon" :size="20"/>
-          <span><strong>{{b.name}}</strong><small>{{b.profile}} · {{b.admin?'Администратор':'Участник'}}</small></span>
+          <span><strong>{{b.name}}</strong><small>{{b.profile}} · {{b.admin?'Администратор':'Участник'}}<template v-if="quota?.owned.includes(b.book)"> · Свой бюджет</template></small></span>
           <Icon v-if="state?.book.book===b.book" name="check"/>
           <small v-else-if="created===b.book" class="mint">Создан</small>
           <Icon v-else name="next" :size="15"/>
@@ -179,7 +187,18 @@ async function save(){
     </TransitionGroup>
     <p v-else-if="account?.canCreateBook">Пока нет доступных бюджетов. Создай свой или открой ссылку с приглашением.</p>
     <p v-else>Пока нет доступных бюджетов. Открой ссылку с приглашением или попроси владельца установки разрешить создание бюджетов.</p>
-    <button v-if="account?.canCreateBook" class="primary" @click="open"><Icon name="add"/>Создать бюджет</button>
+    <div v-if="quota" class="quotas">
+      <div class="between"><strong>{{quota.label}}</strong><strong>{{quota.used}} из {{quota.limit}}</strong></div>
+      <small v-if="full">Все места заняты. По приглашению по-прежнему можно вступить в чужой бюджет.</small>
+      <details v-if="usage.length && state" :open="usage.some(row=>row.used>=row.limit*.8)">
+        <summary>Лимиты бюджета «{{state.book.name}}»</summary>
+        <div v-for="row in usage" :key="row.label" class="quota-item" :class="{near:row.used>=row.limit*.8}">
+          <div class="between"><span>{{row.label}}</span><span>{{amount(row.used,row.unit)}} из {{amount(row.limit,row.unit)}}</span></div>
+          <div class="track"><div :style="{width:Math.min(100,100*row.used/row.limit)+'%'}"/></div>
+        </div>
+      </details>
+    </div>
+    <button v-if="account?.canCreateBook" class="primary" :disabled="!!full" @click="open"><Icon name="add"/>Создать бюджет</button>
   </div>
   <Modal v-if="form && account?.canCreateBook" title="Новый бюджет" :busy="busy" @close="form=false">
     <form class="stack" method="post" @submit.prevent="save">
@@ -200,3 +219,13 @@ async function save(){
     </form>
   </Modal>
 </template>
+<style scoped>
+.quotas {display:grid;gap:8px;padding:12px 14px;background:var(--layer);border-radius:12px}
+.quotas summary {cursor:pointer}
+.quotas .between {flex-wrap:wrap;gap:2px 8px}
+.quota-item {margin-top:10px;font-size:.9rem}
+.track {height:4px;border-radius:4px;overflow:hidden;margin-top:4px;background:var(--edge)}
+.track div {height:100%;background:var(--mint)}
+.near {color:var(--gold)}
+.near .track div {background:currentColor}
+</style>

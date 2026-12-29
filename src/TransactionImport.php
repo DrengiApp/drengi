@@ -97,6 +97,7 @@ final readonly class TransactionImport
                           string $request, string $fingerprint): array
     {
         Problem::check(max($selected)<=$file->count,'Проверь номера выбранных строк.');
+        ResourcePolicy::installed()?->operations($this->db,count($selected));
         $wanted = array_fill_keys($selected,true);
         $created = $batch = [];
         $member = $this->viewer['member'];

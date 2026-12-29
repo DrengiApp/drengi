@@ -40,6 +40,7 @@ final class Accounts
     {
         $user = $this->current([]);
         $user += $this->db->fetchAssociative('SELECT * FROM my_rights') ?: [];
+        if ($policy=ResourcePolicy::installed()) $user['bookQuota'] = $policy->account($this->db);
         if ($user['telegram']) {
             $profile = $this->db->fetchOne('SELECT telegram_profile FROM app_users WHERE id=?',[$user['id']]);
             if ($profile) $user['telegramProfile'] = json_decode($profile,true);

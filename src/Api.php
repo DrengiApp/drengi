@@ -486,6 +486,7 @@ final class Api
             'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
             'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),
             'peopleTotals' => $budgets->peopleTotals(),
+            'resourceUsage' => ['items'=>ResourcePolicy::installed()?->usage($db)??[]],
             'createServiceAccount' => $budgets->createServiceAccount($p),
             'apiKeys' => (new ApiKeys($db))->listing($p['owner']??$viewer['member'],$viewer) + [
                 'root'=>$this->origin().ApiV1::PATHS['root'],

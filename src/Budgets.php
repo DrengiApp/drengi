@@ -34,6 +34,7 @@ final readonly class Budgets
         Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$main,$account,$zone,$p) {
             InstallationRights::requireCreation($db);
             $db->fetchOne('SELECT create_book(?,?)',[$title,$profile]);
+            ResourcePolicy::installed()?->created($db);
             self::setId($db,$p,creating:true);
             self::starter($db,$main,$account);
             if ($account!==null) {
@@ -58,6 +59,7 @@ final readonly class Budgets
             $db->fetchOne('SELECT public.create_import_book(?,?,?,
                 (SELECT jsonb_agg(to_jsonb(u)) FROM pg_temp.archive_users u))',[$title,$profile,$creator]);
             $db->fetchOne("SELECT set_config('drengi.member',?,true)",[$creator]);
+            ResourcePolicy::installed()?->created($db);
             self::setId($db,$p,creating:true);
             if (!$historical) $db->executeStatement("DELETE FROM pg_temp.objects WHERE id='me'");
         },true);
@@ -67,6 +69,7 @@ final readonly class Budgets
     {
         $db->executeStatement("INSERT INTO book_members(book,member,user_id,admin)
             SELECT 'personal','me',id,true FROM app_users WHERE launcher");
+        ResourcePolicy::installed()?->created($db);
     }
 
     public static function starter(Connection $db, string $main='eur', ?string $account=null): void
@@ -174,6 +177,7 @@ final readonly class Budgets
             $member = 'u'.bin2hex(random_bytes(12));
             Problem::check((bool)$this->db->fetchOne('SELECT accept_invitation(?,?)',[$name,$member]),
                 'Профиль уже занят или у тебя есть другая запись в этом бюджете. Ссылка не принята.',409);
+            ResourcePolicy::installed()?->joined($this->db);
             return compact('book');
         },true);
     }
@@ -300,6 +304,7 @@ final readonly class Budgets
         Problem::check(empty($row['service']) || $role==='leave','Сервисному аккаунту нельзя назначить роль.',403);
         Problem::check($row && $row['name']===($p['previous']??null) && $row['admin']===($p['wasAdmin']??null),
             'Участник уже изменился. Обнови список.',409);
+        ResourcePolicy::installed()?->changeAccess($this->db,$target,$role);
         Problem::check((bool)$this->db->fetchOne('SELECT change_access(?,?)',[$target,$role]),
             'В бюджете должен остаться хотя бы один администратор.',409);
         return ['ok'=>true];

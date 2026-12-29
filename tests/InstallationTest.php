@@ -68,6 +68,18 @@ final class InstallationTest extends TestCase
         $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
     }
 
+    public function testStandardBuildHasNoResourcePolicy(): void
+    {
+        $this->confirmOwner();
+        $accounts = new Accounts($this->db,'owner');
+        $budgets = new Budgets($this->db);
+        $before = count($accounts->overview()['books']);
+        for ($i=1; $i<=4; ++$i) $budgets->create(['name'=>"Проект $i",'profile'=>'Владелец']);
+        $overview = $accounts->overview();
+        self::assertCount($before+4,$overview['books']);
+        self::assertArrayNotHasKey('bookQuota',$overview['user']);
+    }
+
     public function testActivityUsesLocalWritesAndCountsEachBookOnce(): void
     {
         $this->confirmOwner();
