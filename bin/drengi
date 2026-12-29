@@ -85,6 +85,25 @@ prepare() {
   compose up -d --no-build --wait db
   migrate
 }
+sandbox_images() {
+  # Include untagged builds that a container still needed during the previous update.
+  docker image ls --all -q --no-trunc --filter 'label=com.docker.compose.project=drengi-clean' \
+    --filter 'label=com.docker.compose.service=app' | sort -u
+}
+clean_sandbox_images() {
+  local images id digests tags used removed=0
+  # Only inspect pre-build IDs. A rebuild can move the same version tag to a new image.
+  images=$(xargs docker image inspect --format '{{.Id}} {{len .RepoDigests}} {{join .RepoTags " "}}' <<< "$1") || return 1
+  while read -r id digests tags; do
+    [[ $digests == 0 && $tags != "$DRENGI_IMAGE" ]] || continue
+    [[ -z $tags || $tags =~ ^drengi-clean:[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    used=$(docker ps -aq --filter "ancestor=$id") || return 1
+    [[ -z $used ]] || continue
+    docker image rm --no-prune "$id" >/dev/null || return 1
+    ((++removed))
+  done <<< "$images"
+  if ((removed)); then echo "Удалено старых образов песочницы: $removed"; fi
+}
 start() {
   local services=(app receipts) disabled=()
   if [[ -n $DRENGI_ORIGIN ]]; then services+=(debts); fi
@@ -140,9 +159,16 @@ if [[ $project == drengi-server* ]]; then
 fi
 case "${1:-}" in
   setup|update)
+    old_images=''
+    if [[ $project == drengi-clean && $1 == update ]]; then
+      old_images=$(sandbox_images) || old_images=''
+    fi
     prepare
     if [[ $1 == setup ]]; then admin php bin/console init; fi
-    start ;;
+    start
+    if [[ -n $old_images ]]; then
+      clean_sandbox_images "$old_images" || echo 'Песочница обновлена. Не все старые образы удалось удалить.' >&2
+    fi ;;
   start) start ;;
   stop) compose --profile prices stop ;;
   reset-2fa)

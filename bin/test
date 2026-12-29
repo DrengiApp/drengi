@@ -13,6 +13,7 @@ cleanup_tests() {
 trap cleanup_tests EXIT
 
 if [[ $mode == ci ]]; then
+  bash tests/sandbox.sh
   archive=$(bin/drengi bundle)
   mv "$archive" "$work/server.tar.gz"
   python3 tools/check_bundle.py "$work/server.tar.gz"
