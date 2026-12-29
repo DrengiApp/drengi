@@ -27,7 +27,9 @@ final readonly class Installation
         Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM installation_owner'),'Доступно только владельцу установки.',403);
         // Release the account lock before counting entries or contacting Telegram. RLS enforces access again.
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
-        if ($action==='installationStats') {
+        if ($action==='resourceAdmin') {
+            $out = $this->db->transactional(fn()=>ResourcePolicy::required()->manage($this->db,$p));
+        } elseif ($action==='installationStats') {
             $out = $this->db->fetchAssociative("SELECT *, (SELECT registration FROM login_options) AS registration,
                 pg_total_relation_size('public.receipts')
                 +pg_total_relation_size('public.receipt_rules')+pg_total_relation_size('public.receipt_files') AS receipts

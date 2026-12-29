@@ -375,6 +375,7 @@ final readonly class Budgets
 
     public function deleteBook(array $p, Accounts $accounts, string $secret): array
     {
+        ResourcePolicy::installed()?->deleting($this->db);
         // Review and execution both take the book lock. Always count rows again, including both transfer legs.
         $book = $this->db->fetchAssociative(<<<'SQL'
             SELECT book,name,generation,

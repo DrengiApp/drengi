@@ -165,6 +165,7 @@ final readonly class Receipts
             return ['id'=>$known['id'],'duplicate'=>true];
         }
 
+        ResourcePolicy::installed()?->writable($this->db);
         $data = ['upload'=>$upload,'zone'=>$this->zone,'account'=>$p['account']??'','asset'=>$p['asset']??'',
             'fallback'=>$fallback,'items'=>[],'currency'=>$qr['currency']??'','total'=>$qr['total']??'']
             + ReceiptDocument::time($qr['instant']??'now',$this->zone);
@@ -214,6 +215,7 @@ final readonly class Receipts
             $confirmation = hash('sha256',json_encode([$this->member,$p['version']??null,$p['data']??null],JSON_THROW_ON_ERROR));
             if ($row['completed'] && ($row['data']['confirmation']??null)===$confirmation) return $this->show($id);
         }
+        ResourcePolicy::installed()?->writable($this->db);
         Problem::check($row['revision']===($p['version']??null),'Чек уже изменился. Обнови данные перед сохранением.',409);
         if ($action==='delete') {
             (new ReceiptFiles($this->db))->remove($id);

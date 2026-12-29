@@ -10,7 +10,7 @@ final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','timeChange','icon','myTimezone','import','convert',
         'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','releaseReceiptFiles','prepareExport','debtChange',
-        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend'];
+        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend','resourceChange'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -229,6 +229,19 @@ final class Api
 
     public function call(Request $request, string $action): Response
     {
+        if ($action==='resource-callback') {
+            if (!getenv('DRENGI_ORIGIN') || !$this->validHost($request) || $request->headers->has('Origin')
+                || $request->headers->has('Cookie') || $request->getContentTypeFormat()!=='json'
+                || strlen($request->getContent())>65536) return new Response('',403);
+            try {
+                ResourcePolicy::required()->callback(Database::open(),$request);
+                return new Response('',204);
+            } catch (Problem $e) {
+                return new Response('',$e->getCode());
+            } catch (\Throwable) {
+                return new Response('',503);
+            }
+        }
         try {
             $upload = in_array($action,['import','convert','append','uploadReceipt','restoreReceiptFiles'],true);
             $server = (bool)getenv('DRENGI_ORIGIN');
@@ -318,7 +331,7 @@ final class Api
                 $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p,$user['masked']) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
-            if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave',
+            if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave','resourceAdmin',
                 'installationInvites','createInstallationInvite','revokeInstallationInvite',
                 'telegramSettings','telegramCheck','telegramSave','telegramRemove','installationAi','saveInstallationAi'],true)) {
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
@@ -356,6 +369,7 @@ final class Api
             Problem::check(is_string($book) && $book!=='' && strlen($book)<=128 && !str_contains($book,"\0"),'Недоступный бюджет.',403);
             $out = Database::inBook($db,$book,
                 fn() => $this->execute($db,$budgets,$accounts,$action,$p,$request), in_array($action,self::WRITE,true));
+            if ($out instanceof \Closure) $out = $out(); // Network I/O after the book transaction commits.
             return $out instanceof Response ? $out : new JsonResponse($out);
         } catch (Problem $e) {
             return new JsonResponse(['error'=>$e->getMessage()] + $e->fields,$e->getCode());
@@ -367,11 +381,11 @@ final class Api
         }
     }
 
-    private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|Response
+    private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|Response|\Closure
     {
         $viewer = $budgets->viewer($p);
         if ($action==='oauthPreview') return (new OAuth($this->origin()))->preview($p['oauth'],$viewer);
-        $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable','receiptFile','exportReceiptFiles'],true);
+        $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable','receiptFile','exportReceiptFiles','resourceInfo'],true);
         if ((isset($p['generation']) || $requireContext)
             && ($p['generation']??null)!==$viewer['generation']) {
             throw new Problem('Данные бюджета заменены. Перезагрузи страницу.',409,['replaced'=>true]);
@@ -384,11 +398,18 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
+        if ($action==='resourceInfo' || $action==='resourceChange') {
+            Problem::check(isset($p['identity']),'Открой бюджет заново.',409);
+            return ResourcePolicy::required()->book($db,$viewer,$p,$action==='resourceChange');
+        }
         if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook',
             'export','import','convert','budgetAi','saveBudgetAi','receiptBatches','exportReceiptFiles','restoreReceiptFiles',
             'prepareExport','exportStatus','storedReceipts','releaseReceiptFiles'],true)
             || ($action==='settings' && (array_key_exists('feeCategory',$p) || array_key_exists('exceptionTags',$p)))) {
             Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
+        }
+        if (in_array($action,['restoreReceiptFiles','debtChange','assignAuthor','invite','renameBook','createServiceAccount'],true)) {
+            ResourcePolicy::installed()?->writable($db);
         }
         $personal = $viewer['timezone']??$viewer['default_timezone'];
         $zone = $p['zone'] ?? (!$personal || $personal==='device' ? 'UTC' : $personal);

@@ -5,6 +5,7 @@ import {useData} from './useData'
 import {settingsTitles as titles,type Screen} from './views'
 import {closeCard,protect,showCard} from './navigation'
 import {lazy} from './lazy'
+import {extension} from './extension'
 import BookId from './BookId.vue'
 import Credentials from './Credentials.vue'
 import DeleteBook from './DeleteBook.vue'
@@ -47,6 +48,7 @@ watch(admin,ok=>{if(!ok && screen.value==='properties'){closeAi();back()}})
 const management=computed(()=>account.value?.installationOwner && account.value.otp)
 const installationScreen=computed(()=>{
   const s=screen.value
+  if(s==='resourceAdmin' && extension)return s
   if(s==='installation'||s==='telegram'||s==='users'||s==='installationAi')return s
 })
 watch(management,ok=>{if(!ok && installationScreen.value)back()})
@@ -145,6 +147,9 @@ async function save(){
       </section>
       <section v-if="state" class="settings-group">
         <h3>{{admin?'Управление бюджетом':'Бюджет'}}</h3>
+        <button v-if="extension" :autofocus="last==='resources'" @click="screen='resources'">
+          <Icon name="wallet"/><span>{{titles.resources}}</span><Icon name="next" :size="16"/>
+        </button>
         <button v-if="admin" :aria-label="titles.properties" aria-describedby="properties-hint" :autofocus="last==='properties'" @click="properties">
           <Icon name="wallet"/><span>{{titles.properties}}<small id="properties-hint">Название, ID, комиссия, теги и нейросеть</small></span><Icon name="next" :size="16"/>
         </button>
@@ -173,6 +178,9 @@ async function save(){
           <button :autofocus="last==='telegram'" @click="screen='telegram'">
             <Icon name="send"/><span>{{titles.telegram}}</span><Icon name="next" :size="16"/>
           </button>
+          <button v-if="extension" :autofocus="last==='resourceAdmin'" @click="screen='resourceAdmin'">
+            <Icon name="server"/><span>{{titles.resourceAdmin}}</span><Icon name="next" :size="16"/>
+          </button>
           <button :autofocus="last==='installationAi'" @click="screen='installationAi'">
             <Icon name="key"/><span>{{titles.installationAi}}</span><Icon name="next" :size="16"/>
           </button>
@@ -180,6 +188,7 @@ async function save(){
       </section>
       <small v-if="notice" role="status" class="mint">{{notice}}</small>
     </template>
+    <component v-else-if="extension && state && screen==='resources'" :is="extension.book" v-model:busy="busy"/>
     <template v-else-if="screen==='account'">
       <small>Один вход для всех твоих бюджетов.</small>
       <p v-if="account?.telegram && !account.login">Логин и пароль позволят тебе войти без Telegram. Вход через Telegram тоже сохранится.</p>

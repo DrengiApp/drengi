@@ -78,6 +78,9 @@ final class InstallationTest extends TestCase
         $overview = $accounts->overview();
         self::assertCount($before+4,$overview['books']);
         self::assertArrayNotHasKey('bookQuota',$overview['user']);
+        $this->expectException(Drengi\Problem::class);
+        $this->expectExceptionCode(404);
+        Drengi\ResourcePolicy::required();
     }
 
     public function testActivityUsesLocalWritesAndCountsEachBookOnce(): void

@@ -36,6 +36,7 @@ final class Editor
             }
             return ['op'=>$cached['op'],'version'=>$cached['version'],'replayed'=>true];
         }
+        ResourcePolicy::installed()?->writable($this->db);
         $op = $data['op'] ?? '';
         $reason = self::text($data['reason']??'', 500);
         if ($action==='receipt' && $apiKeyId!==null && $receiptId!==null) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drengi;
 
 use Doctrine\DBAL\Connection;
+use Symfony\Component\HttpFoundation\Request;
 
 /** Optional installation code. A policy can refuse an action with Problem, never grant access. */
 abstract class ResourcePolicy
@@ -14,7 +15,19 @@ abstract class ResourcePolicy
         return class_exists(LocalResourcePolicy::class) ? ($policy ??= new LocalResourcePolicy()) : null;
     }
 
+    public static function required(): self
+    {
+        return self::installed() ?? throw new Problem('Раздел недоступен в этой сборке.',404);
+    }
+
+    // Installation owner with fresh verification, current member, or an independent signed notification.
+    public function manage(Connection $db, #[\SensitiveParameter] array $p): array { throw new Problem('Раздел недоступен.',404); }
+    public function book(Connection $db, array $viewer, array $p, bool $write): array|\Closure { throw new Problem('Раздел недоступен.',404); }
+    public function callback(Connection $db, Request $request): void { throw new Problem('Обработчик недоступен.',404); }
+
     // These run inside the same write transaction and book lock as the change.
+    public function writable(Connection $db): void {}
+    public function deleting(Connection $db): void {}
     abstract public function created(Connection $db): void;
     abstract public function joined(Connection $db): void;
     abstract public function changeAccess(Connection $db, string $member, string $role): void;

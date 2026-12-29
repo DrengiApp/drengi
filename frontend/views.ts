@@ -1,8 +1,10 @@
 import {account,bookUrl,closePeriod,items,kinds,pages,state,timezones,units,viewZone,type Filters,type Kind,type Page} from './model'
 import {precisePeriod} from './dateTime'
 import {presets} from './periods'
+import {extension} from './extension'
 
 export const settingsTitles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
+  resources:extension?.bookTitle,resourceAdmin:extension?.adminTitle,
   sessions:'Активные сеансы',keys:'API и MCP',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
   installationAi:'Нейросеть установки',users:'Пользователи',linking:'Вход через Telegram',installation:'Сведения об установке',telegram:'Telegram-бот'}
 export type Screen=keyof typeof settingsTitles
@@ -73,6 +75,8 @@ export function address(page:Page,view:View={},card:Card={}){
 }
 
 export function canOpen(screen:Screen){
+  if(screen==='resources')return !!(extension && state.value)
+  if(screen==='resourceAdmin')return !!(extension && account.value?.installationOwner && account.value.otp)
   if(screen==='properties')return !!state.value?.viewer.admin
   if(['installation','telegram','users','installationAi'].includes(screen))return !!(account.value?.installationOwner&&account.value.otp)
   return true

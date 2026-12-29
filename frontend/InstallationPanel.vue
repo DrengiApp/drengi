@@ -10,8 +10,10 @@ import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import Reauthenticate from './Reauthenticate.vue'
 import TelegramSettings from './TelegramSettings.vue'
+import {extension} from './extension'
 
-const props=defineProps<{title:string;screen:'installation'|'users'|'telegram'|'installationAi';back:()=>void}>()
+const props=defineProps<{title:string;screen:'installation'|'users'|'telegram'|'installationAi'|'resourceAdmin';back:()=>void}>()
+const resources=ref<{remainingMs:number}>()
 const emit=defineEmits<{close:[];users:[]}>()
 const stats=ref<InstallationStats>(),config=ref<TelegramConfig>()
 const rights=ref<InstallationRights>(),ai=ref<AiConfig>()
@@ -52,7 +54,7 @@ let until=0,timer=0
 const controller=new AbortController()
 function expire(){
   clearTimeout(timer)
-  stats.value=config.value=rights.value=invites.value=ai.value=undefined
+  stats.value=config.value=rights.value=invites.value=ai.value=resources.value=undefined
   busy.value=false
   reauth.value=true
 }
@@ -68,6 +70,13 @@ async function load(){
   error.value=''
   const start=Date.now()
   try{
+    if(props.screen==='resourceAdmin'){
+      const result=await api('resourceAdmin',{},controller.signal)
+      if(controller.signal.aborted||reauth.value)return
+      resources.value=result
+      until=start+result.remainingMs
+      return tick()
+    }
     const actions={installation:'installationStats',installationAi:'installationAi',users:'telegramSettings',telegram:'telegramSettings'} as const
     const [data,policy]=await Promise.all([
       api(actions[props.screen],{},controller.signal),
@@ -91,7 +100,7 @@ async function refreshStats(){
   busy.value=true
   try{await load()}finally{busy.value=false}
 }
-function resume(){if(!document.hidden && (stats.value||config.value||ai.value))tick()}
+function resume(){if(!document.hidden && (stats.value||config.value||ai.value||resources.value))tick()}
 document.addEventListener('visibilitychange',resume)
 onUnmounted(()=>{
   controller.abort()
@@ -104,13 +113,14 @@ void load()
   <Reauthenticate v-if="reauth" app-only @verified="load" @cancel="back">
     Для управления установкой подтверди вход и введи свежий код из приложения.
   </Reauthenticate>
-  <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='users'" :busy="busy" @close="emit('close')">
+  <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='users'||screen==='resourceAdmin'" :busy="busy" @close="emit('close')">
     <template v-if="error && !config">
       <Notice :error="error"/>
       <button class="soft" @click="load">Повторить</button>
     </template>
-    <template v-else-if="stats||config||ai">
-      <InstallationStatsView v-if="stats" :stats="stats" :busy="busy" @refresh="refreshStats" @users="emit('users')"/>
+    <template v-else-if="stats||config||ai||resources">
+      <component v-if="extension && resources" :is="extension.admin" :initial="resources" v-model:busy="busy" @expired="expire"/>
+      <InstallationStatsView v-else-if="stats" :stats="stats" :busy="busy" @refresh="refreshStats" @users="emit('users')"/>
       <AiConnection v-else-if="ai" installation :initial="ai" v-model:busy="busy" @expired="expire"/>
       <template v-else-if="config && rights">
         <div class="between wrap">

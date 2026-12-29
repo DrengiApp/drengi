@@ -11,6 +11,7 @@ import TelegramReturn from './TelegramReturn.vue'
 import OAuthConsent from './OAuthConsent.vue'
 import Books from './Books.vue'
 import Settings from './Settings.vue'
+import {extension} from './extension'
 import OtpOffer from './OtpOffer.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -170,6 +171,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
         </div>
       </div>
     </header>
+    <component v-if="extension" :is="extension.header" :key="state.book.book" class="frame"/>
     <OtpOffer class="frame" @setup="openSettings('otp')"/>
     <aside v-if="importedPeople" class="frame panel stack" role="status">
       <strong>Импорт завершён</strong>

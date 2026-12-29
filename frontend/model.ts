@@ -72,6 +72,7 @@ export function telegramLabel({name,username,id}:TelegramProfile){
 export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
   canCreateBook:boolean;canInviteUser:boolean;bookQuota?:{label:string;used:number;limit:number;owned:string[]}}
 export type ResourceUsage = {label:string;used:number;limit:number;unit?:'bytes'}
+export const resourceLimit=shallowRef<{resource:string;message:string}>()
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
 export type InstallationRights = {version:string;users:{id:string;login:string|null;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
@@ -662,6 +663,7 @@ type Answers = {
   createBook:{book:string}; join:{book:string}; register:{book:string}; setup:{book:string}; inviteInfo:InviteInfo|InstallationInvite
   deleteBook:BookDeletion|{deleted:true}
   resourceUsage:{items:ResourceUsage[]}
+  resourceInfo:unknown;resourceChange:unknown;resourceAdmin:{remainingMs:number}
   sessions:{sessions:ActiveSession[]}; revokeSession:{sessions:ActiveSession[]}
   people:{people:Person[];invitations:Invitation[];canInviteUser:boolean}; peopleTotals:{totals:Record<string,number>}
   invite:{id:string;token:string;expires:number;canRegister:boolean}; revoke:{ok:boolean}
@@ -684,6 +686,7 @@ export class Failure extends Error {
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){
+  resourceLimit.value=undefined
   exportJob.value=null
   state.value=undefined;replaced.value=false;networkError.value='';notice.value=''
   for(const k of Object.keys(pending) as (keyof Preferences)[])delete pending[k]
@@ -724,7 +727,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','maskAmounts','moveBook','createBook','inviteInfo','join','logout',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
-    'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi',
+    'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi','resourceAdmin',
     'installationInvites','createInstallationInvite','revokeInstallationInvite',
     'telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
@@ -767,6 +770,8 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   if(answer?.step==='passwordReset' && account.value)account.value={...account.value,passwordReset:true}
   if(res.status===403 && answer?.unavailable && !unavailable.value)closeBook({error:answer.error})
   if(res.status===409 && answer?.replaced===true) replaced.value=true
+  if(res.status===409 && answer?.code==='resource_limit' && state.value && (!global || action==='createBook'))
+    resourceLimit.value={resource:answer.resource,message:answer.error}
   if(!res.ok || !answer || (download&&!binary)) throw new Failure(answer?.error||'Не удалось прочитать ответ сервера.', answer||{},res.status)
   if(binary){
     const name=res.headers.get('Content-Disposition')?.match(/^attachment; filename="(Drengi-[a-z0-9_-]+\.(?:csv|xlsx|ods|drengi|zip)|receipt-[a-f0-9-]{36}\.(?:jpg|png|webp|pdf))"$/)?.[1]
