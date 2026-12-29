@@ -756,6 +756,7 @@ async function test(browser) {
   await savePreference('dailyFollowForm',true,()=>pick(typePicker,'Как в форме ввода'))
   const rows=pg.locator('.journal:visible[aria-busy="false"] .entry')
   const colorOf=locator=>locator.first().evaluate(el=>getComputedStyle(el).color)
+  const checkNoteColor=async row=>assert.equal(await colorOf(row.locator('.note')),await colorOf(row))
   const tones={}
   const checkExchange=async amounts=>assert.deepEqual(
     await amounts.evaluateAll(els=>els.map(el=>[el.textContent[0],getComputedStyle(el).color])),
@@ -893,6 +894,7 @@ async function test(browser) {
   await waitText('Тест перевода')
   const transfer=ui('.entry').filter({hasText:'Тест перевода'})
   assert.deepEqual(await transfer.locator('.op-account').allTextContents(),['Стеллар','→Наличные'])
+  await checkNoteColor(transfer)
   const operationResponse=pg.waitForResponse(base+'api/operation')
   await transfer.click()
   const operation=await (await operationResponse).json()
@@ -903,7 +905,7 @@ async function test(browser) {
   await checkExchange(opCard.locator('.pair-amount .money'))
   assert.match(await opCard.locator('.pair-fee').innerText(),/−0,0000001\s*XLM/)
   assert.equal(await opCard.getByText('Тест перевода',{exact:true}).count(),1)
-  assert.equal(await colorOf(opCard.locator('.note')),await colorOf(opCard))
+  await checkNoteColor(opCard)
   const [historyLink,deleteLink]=await Promise.all(['История правок','Удалить'].map(name=>
     pg.getByRole('dialog').getByRole('button',{name,exact:true}).boundingBox()))
   assert.ok(historyLink.x<deleteLink.x && Math.abs(historyLink.y-deleteLink.y)<1)
@@ -1063,6 +1065,7 @@ async function test(browser) {
   await pick('.picker[aria-label^="Счёт выписки"]','Стеллар')
   await peer.locator('.icon').waitFor()
   assert.equal(await peer.textContent(),'→Наличные')
+  await checkNoteColor(posted)
   const movement=posted.locator('.statement-amount .money')
   assert.match(await movement.innerText(),/^−12,1234567/)
   assert.equal(await colorOf(movement),tones.expense)

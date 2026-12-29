@@ -50,7 +50,7 @@ const split=computed(()=>{
 })
 </script>
 <template>
-  <div class="line-list" :class="{split,detail}">
+  <div class="line-list" :class="{split}">
     <div v-if="split" class="split-head">
       <strong v-if="split.ref" :title="path(split.ref)">{{label(split.ref)}}</strong>
       <AccountName v-if="split.account" :account="split.account"/>
