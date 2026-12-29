@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,useId} from 'vue'
 import {account,api,Failure,state,zone,type ApiKey,type KeyDirectory,type Person} from './model'
+import {settingsTitles} from './views'
 import ApiConnection from './ApiConnection.vue'
 import Credentials from './Credentials.vue'
 import KeyRights,{actions,canMerge,catalogActions,scopes} from './KeyRights.vue'
@@ -88,9 +89,9 @@ async function revoke(){
 }
 </script>
 <template>
-  <section class="people-list" aria-label="API-ключи" :aria-busy="busy">
+  <section class="people-list" :aria-label="settingsTitles.keys" :aria-busy="busy">
     <div class="between wrap">
-      <h3 v-if="p.person" class="inline"><Icon name="key"/>API-ключи</h3>
+      <h3 v-if="p.person" class="inline"><Icon name="key"/>{{settingsTitles.keys}}</h3>
       <small v-else>{{person.name}} · {{state?.book.name}}</small>
       <div class="inline">
         <button class="iconbtn" aria-label="Обновить ключи" title="Обновить ключи" :disabled="busy" @click="refresh"><Icon name="exchange"/></button>
@@ -125,10 +126,7 @@ async function revoke(){
             @click="selected=key;show('revoke')">Отозвать</button>
         </div>
       </div>
-      <details class="rules" v-if="canIssue">
-        <summary>Адреса API</summary>
-        <ApiConnection v-if="!screen" :directory="directory"/>
-      </details>
+      <ApiConnection v-if="canIssue&&!screen" class="setup-heading" :directory="directory"/>
     </template>
     <small v-else-if="busy" role="status">Загружаю ключи…</small>
     <small class="mint" role="status">{{message}}</small>

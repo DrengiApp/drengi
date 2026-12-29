@@ -275,8 +275,7 @@ async function main(){
     ).status),404)
     await page.keyboard.press('Escape')
     await click('Настройки')
-    await click('API-ключи')
-    await page.getByText('Адреса API',{exact:true}).click()
+    await click('API и MCP')
     const endpoint=origin+'/api/v1/budgets/family-home'
     await page.getByText(endpoint,{exact:true}).waitFor()
     await page.getByText(origin+'/mcp/family-home',{exact:true}).waitFor()
@@ -352,7 +351,7 @@ async function main(){
       JSON.parse(fs.readFileSync('contracts/openapi.json','utf8'))])
     await click('Готово')
     await page.getByText('Проверка HTTPS',{exact:true}).waitFor()
-    await page.getByRole('region',{name:'API-ключи'}).locator('time').waitFor()
+    await page.getByRole('region',{name:'API и MCP'}).locator('time').waitFor()
     await page.keyboard.press('Escape')
     console.log('OK HTTPS discovery, bundled OpenAPI, Bearer writes and DST without cookies or redirects')
     await post('/api/setup',{code:valid},410)

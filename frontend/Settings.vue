@@ -128,7 +128,7 @@ async function save(){
           <Icon name="filter"/><span>Предпочтения<small id="preferences-hint">Часовой пояс, ввод и остатки{{telegramLogin?', Telegram':''}}</small></span><Icon name="next" :size="16"/>
         </button>
         <button :autofocus="last==='keys'" @click="screen='keys'">
-          <Icon name="key"/><span>API-ключи</span><Icon name="next" :size="16"/>
+          <Icon name="key"/><span>{{titles.keys}}</span><Icon name="next" :size="16"/>
         </button>
       </section>
       <section v-if="state" class="settings-group">

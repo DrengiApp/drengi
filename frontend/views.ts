@@ -3,7 +3,7 @@ import {precisePeriod} from './dateTime'
 import {presets} from './periods'
 
 export const settingsTitles={menu:'Настройки',account:'Логин и пароль',otp:'Одноразовые коды',profile:'Мой профиль',preferences:'Предпочтения',
-  sessions:'Активные сеансы',keys:'API-ключи',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
+  sessions:'Активные сеансы',keys:'API и MCP',properties:'Свойства бюджета',people:'Участники и приглашения',archive:'Импорт и экспорт',
   installationAi:'Нейросеть установки',users:'Пользователи',linking:'Вход через Telegram',installation:'Сведения об установке',telegram:'Telegram-бот'}
 export type Screen=keyof typeof settingsTitles
 export type Card={op?:string;receipt?:string;settings?:Screen;member?:string;item?:string;openings?:boolean;change?:number}

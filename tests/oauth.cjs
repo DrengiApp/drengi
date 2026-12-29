@@ -192,7 +192,7 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   assert.equal((await api(pg,'oauthExtend',extend(key),403)).step,'reauth')
   await pg.goto(base+'?book='+book)
   await click(pg,'Настройки')
-  await click(pg,'API-ключи')
+  await click(pg,'API и MCP')
   const summary='Справочники — добавлять, редактировать, удалять'
   await pg.getByText(summary,{exact:true}).waitFor()
   await click(pg,'Продлить')
