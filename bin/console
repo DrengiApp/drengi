@@ -88,7 +88,7 @@ $app->addCommand((new Command('init'))->setDescription('Создать пуст�
         $db->executeStatement("INSERT INTO objects (book,id,name,kind) VALUES ('personal','me','Вы · Дреньги','author')");
         Drengi\Budgets::localOwner($db);
         Drengi\Starter::install($db);
-    },true);
+    },true,'me');
     return Command::SUCCESS;
 }));
 $app->run();

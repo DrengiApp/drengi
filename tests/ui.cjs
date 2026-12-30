@@ -2416,7 +2416,7 @@ async function test(browser) {
     return {name,mimeType:'application/octet-stream',buffer}
   }
   const upload=async file=>{
-    await field('Файл .drengi или ZIP').setInputFiles(file)
+    await field('Файл для импорта').setInputFiles(file)
     const tz=ui('.archive .picker[aria-label^="Часовой пояс импорта"]')
     if(file===process.env.DRENGI_TEST_ZIP){
       assert.match(await tz.innerText(),/Берлин/)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,onMounted,ref,shallowRef,useId} from 'vue'
+import {computed,nextTick,onMounted,ref,shallowRef} from 'vue'
 import {api,bootstrap,changes,Failure,hidden,label,requestKey,state,timezones,zone,zoneName,type ImportChoice,type ImportPreview,type ImportResult} from './model'
 import Icon from './Icon.vue'
 import Picker from './Picker.vue'
@@ -10,9 +10,9 @@ import ImportMentions from './ImportMentions.vue'
 import type {TagMode} from './model'
 import TransactionReview from './TransactionReview.vue'
 
-const props=defineProps<{initial?:File;initialZone:string;initialTagMode?:TagMode;toSettings:()=>void}>()
+const props=defineProps<{initial:File;initialZone:string;initialTagMode?:TagMode}>()
 defineEmits<{close:[];back:[]}>()
-const id=useId(),request=requestKey()
+const request=requestKey()
 const viewer=computed(()=>state.value!.viewer)
 const authors=computed(()=>(state.value?.objects||[]).filter(o=>o.kind==='author'&&!o.assigned_to)
   .map(o=>({id:o.id,icon:o.icon,name:o.name+(o.id===viewer.value.member?' · Я':'')})))
@@ -22,9 +22,8 @@ const fields:Record<string,string>={'':'Пропустить',date:'Дата и 
   group:'Группа позиций',user:'Автор в файле (пропустить)',accountId:'ID счёта',toId:'ID получателя',assetId:'ID валюты',refId:'ID статьи'}
 const sourceZone=ref(props.initialZone),author=ref(viewer.value.member)
 const plan=shallowRef<ImportPreview>(),result=shallowRef<ImportResult>()
-const file=shallowRef(props.initial)
-const title=ref<HTMLElement>(),input=ref<HTMLInputElement>()
-const pending=ref(''),error=ref(''),reviewed=ref(''),revision=ref(0),dragging=ref(false)
+const title=ref<HTMLElement>()
+const pending=ref(''),error=ref(''),reviewed=ref(''),revision=ref(0)
 const choices=ref<Record<string,ImportChoice>>({})
 type Columns={roles:string[];header:boolean}
 const columns=ref<Columns>()
@@ -53,22 +52,6 @@ function checkTags(mode:TagMode){
   tagMode.value=mode
   review()
 }
-function select(next?:File){
-  error.value=''
-  file.value=next
-  dragging.value=false
-}
-function startOver(){
-  plan.value=undefined
-  sourceZone.value=props.initialZone
-  tagMode.value='link'
-  columns.value=undefined
-  sheet.value=loadedSheet.value=0
-  editedColumns.value=false
-  choices.value={}
-  select()
-  nextTick(()=>input.value?.focus())
-}
 function selectSheet(index:number){
   sheet.value=index
   columns.value=undefined
@@ -89,26 +72,10 @@ function edit(key:number,value:string|boolean){
   editedColumns.value=true
   error.value=''
 }
-function sample(){
-  const data=['Дата;Сумма;Валюта;Счёт;Категория;Комментарий;Куда;Теги',
-    '2026-01-12 10:15;-12,50;EUR;Кошелёк;Продукты;Рынок;;Дом',
-    '2026-01-13 18:30;1200;EUR;Карта;Зарплата;Аванс;;',
-    '2026-01-13 19:00;-50;EUR;Карта;;Банкомат;Кошелёк;']
-  const a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob(['\ufeff',data.join('\r\n')],{type:'text/csv;charset=UTF-8'}))
-  a.download='Drengi-example.csv'
-  a.click()
-  window.setTimeout(()=>URL.revokeObjectURL(a.href),2000)
-}
 async function review(selected?:number[]){
   if(pending.value||hidden.value||selected&&(!plan.value||dirty.value))return
-  if(!file.value?.size||file.value.size>64*1024*1024){
-    error.value='Выбери непустой файл размером до 64 МиБ.'
-    input.value?.focus()
-    return
-  }
   const body=new FormData()
-  body.set('file',file.value)
+  body.set('file',props.initial)
   body.set('sourceZone',sourceZone.value)
   body.set('author',author.value)
   body.set('options',options.value)
@@ -126,7 +93,6 @@ async function review(selected?:number[]){
     if(answer.applied){
       result.value=answer
       plan.value=undefined
-      file.value=undefined
       await bootstrap()
       changes.value++
     }else{
@@ -150,11 +116,11 @@ async function review(selected?:number[]){
       :(e as Error).message
   }finally{pending.value=''}
 }
-onMounted(()=>{if(file.value&&!hidden.value)review()})
+onMounted(()=>{if(!hidden.value)review()})
 </script>
 
 <template>
-  <Modal title="Добавить операции" class="tx-import" :back="!viewer.admin&&!plan&&!result?toSettings:undefined" :class="{reviewing:!!plan&&!hidden}" :busy="!!pending" @close="$emit('close')">
+  <Modal title="Добавить операции" class="tx-import" :class="{reviewing:!!plan&&!hidden}" :busy="!!pending" @close="$emit('close')">
     <div v-if="result" class="stack done">
       <h3 ref="title" tabindex="-1" class="mint">Добавлено операций · {{result.added.toLocaleString('ru')}}</h3>
       <p>{{state?.book.name}} · Новых записей в справочниках {{result.created.toLocaleString('ru')}}</p>
@@ -163,32 +129,17 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
     </div>
     <div v-else-if="hidden" class="stack">
       <p>Для проверки выписки нужно видеть суммы.</p>
-      <button class="primary" @click="hidden=false">Показать суммы</button>
+      <button class="primary" @click="hidden=false;review()">Показать суммы</button>
+      <button class="link" @click="$emit('back')">Другой файл</button>
     </div>
     <div v-else class="tx-body">
       <fieldset class="stack" :disabled="!!pending">
         <div class="between wrap heading">
           <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
-          <h3 v-if="plan" ref="title" tabindex="-1">{{file?.name}} <small>· {{plan.format}} · Операций {{plan.rows.length.toLocaleString('ru')}}</small></h3>
-          <button v-if="plan" class="link" @click="startOver">Другой файл</button>
-          <button v-else-if="viewer.admin" class="link" @click="$emit('back')">К импорту и экспорту</button>
+          <h3 ref="title" tabindex="-1">{{initial.name}} <small v-if="plan">· {{plan.format}} · Операций {{plan.rows.length.toLocaleString('ru')}}</small></h3>
+          <button class="link" @click="$emit('back')">Другой файл</button>
         </div>
-        <div v-if="!plan" class="stack archive">
-          <label class="drop field" :class="{dragging}" @dragover.prevent="dragging=true" @dragleave="dragging=false"
-            @drop.prevent="select($event.dataTransfer?.files[0])">
-            <Icon name="upload" :size="26"/>
-            <strong>Файл с операциями</strong>
-            <small :id="id">CSV, TSV, TXT, XLSX, ODS, ZIP или .drengi до 64 МиБ</small>
-            <input ref="input" type="file" name="file" aria-label="Файл с операциями" :aria-describedby="id"
-              accept=".csv,.tsv,.txt,.xlsx,.ods,.drengi,.zip" @change="select(input?.files?.[0])">
-            <span v-if="file&&input?.files?.[0]!==file" class="mint">{{file.name}}</span>
-          </label>
-          <div class="field">
-            <small>Подойдёт таблица из банка или выгрузка Дребеденег. Из полного архива возьмём только операции. Данные бюджета сохранятся.</small>
-            <button class="link" @click="sample"><Icon name="download" :size="16"/>Скачать пример CSV</button>
-          </div>
-        </div>
-        <div v-else-if="plan.openings||plan.warnings.length" class="field notes">
+        <div v-if="plan&&(plan.openings||plan.warnings.length)" class="field notes">
           <small v-if="plan.openings">Пропущено начальных остатков · {{plan.openings.toLocaleString('ru')}}</small>
           <small v-for="message in plan.warnings" :key="message">{{message}}</small>
         </div>
@@ -262,7 +213,7 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
       </fieldset>
       <div class="stack send" v-if="!plan||dirty">
         <Notice :error="error"/>
-        <button class="primary" :disabled="!!pending||!file" @click="review()">
+        <button class="primary" :disabled="!!pending" @click="review()">
           {{pending||(plan?'Обновить предпросмотр':'Проверить файл')}}
         </button>
       </div>
@@ -290,11 +241,7 @@ dialog.tx-import.reviewing {width:min(1100px,calc(100% - 26px));scroll-padding-b
 .tools details[open] {grid-column:1/-1}
 .tools details {border:1px solid var(--edge);border-radius:12px}
 .tools .setup {padding:0 14px 12px}
-.drop {border:1px dashed var(--edge);border-radius:14px;background:var(--well);padding:20px 12px;align-items:center;text-align:center;cursor:pointer}
-.drop strong,.setup strong {color:var(--ink);font-size:1rem}
-.drop.dragging,.drop:focus-within {border-color:var(--mint-text);background:var(--soft)}
-.drop :deep(svg) {color:var(--mint-text)}
-.drop input[type=file] {background:transparent;border:none;padding:7px 0 0;margin-top:2px;font-size:.9rem}
+.setup strong {color:var(--ink);font-size:1rem}
 .setup,.column-grid {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
 .setup .field,.column-grid label {justify-content:space-between}
 .setup strong {padding:9px 0}

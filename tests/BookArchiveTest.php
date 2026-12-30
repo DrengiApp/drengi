@@ -612,6 +612,40 @@ final class BookArchiveTest extends TestCase
         self::assertSame(0,$read->history(['timeOnly'=>true])['changeCount']);
     }
 
+    public function testInitialImportNeedsTheCreatorsUnchangedBook(): void
+    {
+        $db = $this->db;
+        $account = new Drengi\Accounts($db,'');
+        $account->start($db->fetchOne('SELECT id FROM app_users WHERE launcher'));
+        $books = new Budgets($db);
+        SnapshotFixture::create($this->path);
+        self::assertFalse($this->load()['starter']);
+        $book = $books->create(['name'=>'Дом','profile'=>'Автор'])['book'];
+        $db->fetchOne("SELECT set_config('drengi.book',?,true)",[$book]);
+        $preview = $this->load();
+        self::assertTrue($preview['starter']);
+        $books->preferences(['values'=>['zeros'=>false]]);
+        self::assertTrue($this->load()['starter']);
+        $editor = new Editor($db,'UTC');
+        foreach ([
+            fn()=>$books->rename(['name'=>'Семья','previous'=>'Дом']),
+            fn()=>$editor->run('add',['request'=>$db->fetchOne('SELECT gen_random_uuid()'),'kind'=>'category','name'=>'Рыбалка']),
+            fn()=>$editor->run('saveOpenings',['request'=>$db->fetchOne('SELECT gen_random_uuid()'),'account'=>'cash',
+                'revision'=>0,'rows'=>[['asset'=>'eur','scale'=>2,'minor'=>'100']]]),
+        ] as $change) {
+            $db->beginTransaction();
+            $change();
+            $changed = $this->load();
+            self::assertSame(0,$changed['before']['operations']);
+            self::assertFalse($changed['starter']);
+            self::assertNotSame($preview['confirm'],$changed['confirm']);
+            $db->rollBack();
+        }
+        self::assertTrue($this->load($preview['confirm'])['applied']);
+        self::assertFalse($this->load(undo:true)['starter']);
+        self::assertFalse($this->load()['starter']);
+    }
+
     public function testConversionAndTwoFullRestores(): void
     {
         // Compare in a clean book. A real second participant is intentionally retained across imports.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,ref,shallowRef,useId} from 'vue'
-import {api,exportJob,Failure,iso,locked,replaced,saveDownload,state,timezones,zone,type ArchivePreview} from './model'
+import {api,exportJob,Failure,hidden,iso,locked,replaced,saveDownload,state,timezones,zone,type ArchivePreview} from './model'
 import Picker from './Picker.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -14,13 +14,16 @@ import BookId from './BookId.vue'
 defineProps<{toSettings:()=>void}>()
 defineEmits<{close:[]}>()
 const id=useId()
-const sourceZone=ref(zone.value), external=ref(false)
-const append=ref(false)
-const operationsFile=shallowRef<File>()
+const admin=computed(()=>state.value?.viewer.admin)
+const sourceZone=ref(zone.value), dragging=ref(false)
+const selected=shallowRef<File>(),operationsFile=shallowRef<File>()
+const table=computed(()=>/\.(csv|tsv|txt|xlsx|ods)$/i.test(selected.value?.name||''))
 const input=ref<HTMLInputElement>(), title=ref<HTMLElement>(), undo=ref<HTMLButtonElement>()
 const preview=shallowRef<ArchivePreview & {file:File|null}>()
-const destination=ref<'new'|'replace'>('new'), name=ref(''), bookId=ref(''), profile=ref('')
+const destination=ref<'new'|'replace'|''>(''), name=ref(''), bookId=ref(''), profile=ref('')
 const selfAuthor=ref(''), idError=ref('')
+const createError=computed(()=>preview.value?.createError||(!preview.value?.createConfirm?
+  'Чтобы создавать бюджеты, попроси владельца установки дать тебе это право.':''))
 const authors=computed(()=>preview.value?.authors.filter(a=>destination.value==='new'||a.canReplace)??[])
 const confirmed=ref(false), converted=ref(false), pending=ref(''), error=ref('')
 const media=shallowRef<Awaited<ReturnType<typeof api<'receiptBatches'>>>>()
@@ -95,25 +98,42 @@ function back(){
   preview.value=undefined;confirmed.value=false;converted.value=false;error.value=''
   nextTick(()=>target.value?.focus())
 }
-function check(){
-  const file=input.value?.files?.[0]
-  if(!file)return
-  if(!file.size||file.size>64*1024*1024){
-    error.value='Выбери непустой файл .drengi или ZIP размером до 64 МиБ.'
+function sample(){
+  const data=['Дата;Сумма;Валюта;Счёт;Категория;Комментарий;Куда;Теги',
+    '2026-01-12 10:15;-12,50;EUR;Наличные;Продукты;Рынок;;Путешествия',
+    '2026-01-13 18:30;1200;EUR;Карточка;Зарплата;Аванс;;',
+    '2026-01-13 19:00;-50;EUR;Карточка;;Банкомат;Наличные;']
+  saveDownload(new File(['\ufeff',data.join('\r\n')],'Drengi-example.csv',{type:'text/csv;charset=UTF-8'}))
+}
+function select(file?:File){
+  if(input.value && input.value.files?.[0]!==file)input.value.value=''
+  selected.value=file
+  error.value=''
+  dragging.value=false
+}
+function another(){
+  operationsFile.value=preview.value=undefined
+  select()
+  sourceZone.value=zone.value
+  nextTick(()=>input.value?.focus())
+}
+function check(onlyOperations=false){
+  const file=selected.value
+  if(!file?.size||file.size>64*1024*1024){
+    error.value='Выбери непустой файл размером до 64 МиБ.'
     input.value?.focus()
     return
   }
-  if(/\.(csv|tsv|txt|xlsx|ods)$/i.test(file.name)){
-    operationsFile.value=file
-    append.value=true
-  }else transfer(file)
+  if(onlyOperations||!admin.value||table.value)operationsFile.value=file
+  else transfer(file)
 }
 async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=review?.tagMode||'link'){
   const create=!!file && destination.value==='new' && !!review
   const confirm=create?review?.createConfirm:review?.confirm
-  if(pending.value || (review && (!confirm || (create ? review.createError : !confirmed.value || review.replaceError))))return
+  if(pending.value || (review && (!destination.value || !confirm || (create ? review.createError :
+    review.replaceError || (!review.starter && !confirmed.value)))))return
   confirmed.value=false
-  pending.value=create?'Создаю бюджет…':confirm?'Заменяю данные…':file?'Проверяю файл…':'Проверяю копию…'
+  pending.value=create?'Создаю бюджет…':confirm?'Загружаю бюджет…':file?'Проверяю файл…':'Проверяю копию…'
   error.value=idError.value=''
   try{
     const body=new FormData()
@@ -130,12 +150,14 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
     const result=await api('import',body)
     if(result.applied)return
     if(confirm||!result.confirm)throw new Failure('Проверь данные заново.')
-    if(preview.value&&preview.value.file===file){
+    const canCreate=result.createConfirm && !result.createError
+    if(preview.value&&preview.value.file===file&&preview.value.starter===result.starter&&
+      (destination.value==='new'?canCreate:!result.replaceError)){
       converted.value=false
       preview.value={...result,file}
       return
     }
-    destination.value=file && result.createConfirm?'new':'replace'
+    destination.value=!file||result.starter&&!result.replaceError?'replace':canCreate?'new':''
     bookId.value=''
     selfAuthor.value=''
     const suffix=result.after.name===result.before.name?' · Копия':''
@@ -147,7 +169,6 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
   }catch(e){
     if(file&&!confirm&&e instanceof Failure&&e.extras.transactionsOnly){
       operationsFile.value=file
-      append.value=true
       return
     }
     if(create && e instanceof Failure && e.extras.field==='bookId'){
@@ -164,17 +185,52 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
 </script>
 
 <template>
-  <TransactionImport v-if="append||!state?.viewer.admin" :initial="preview?.file||operationsFile" :initial-zone="sourceZone" :initial-tag-mode="preview?.tagMode"
-    @close="$emit('close')" @back="append=false;operationsFile=undefined" :to-settings="toSettings"/>
-  <Modal v-else title="Импорт и экспорт" :back="!preview?toSettings:undefined" :wide="!!preview" :busy="!!pending" @close="$emit('close')">
+  <TransactionImport v-if="operationsFile" :initial="operationsFile" :initial-zone="sourceZone" :initial-tag-mode="preview?.tagMode"
+    @close="$emit('close')" @back="another"/>
+  <Modal v-else :title="admin?'Импорт и экспорт':'Добавить операции'" :back="!preview?toSettings:undefined" :wide="!!preview" :busy="!!pending" @close="$emit('close')">
     <div class="archive stack">
       <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
-      <form v-show="!preview" class="stack" action="/api/import" method="post" enctype="multipart/form-data"
-        aria-label="Загрузка бюджета" @submit.prevent="check">
-        <div class="field">
-          <button type="button" class="primary" :disabled="!!pending" @click="append=true"><Icon name="add"/>Добавить операции</button>
-          <small>Выписка в CSV, XLSX, ODS или архив. Выбери строки, сопоставь счета и проверь дубли. Текущие данные сохранятся.</small>
-        </div>
+      <div v-if="!admin&&hidden" class="stack">
+        <p>Для проверки выписки нужно видеть суммы.</p>
+        <button class="primary" @click="hidden=false">Показать суммы</button>
+      </div>
+      <form v-else v-show="!preview" class="stack" action="/api/import" method="post" enctype="multipart/form-data"
+        aria-label="Загрузка файла" @submit.prevent="check()">
+        <fieldset class="stack" :disabled="!!pending">
+          <label class="drop field" :class="{dragging}" @dragover.prevent="dragging=true" @dragleave="dragging=false"
+            @drop.prevent="!pending&&select($event.dataTransfer?.files[0])">
+            <Icon name="upload" :size="26"/>
+            <strong>{{admin?'Выписка или копия бюджета':'Файл с операциями'}}</strong>
+            <small :id="id+'-help'">CSV, TSV, TXT, XLSX, ODS, ZIP или .drengi до 64 МиБ</small>
+            <input ref="input" type="file" name="file" :aria-label="admin?'Файл для импорта':'Файл с операциями'" :aria-describedby="id+'-help'"
+              accept=".csv,.tsv,.txt,.xlsx,.ods,.drengi,.zip" @change="select(input?.files?.[0])">
+            <span v-if="selected&&input?.files?.[0]!==selected" class="mint">{{selected.name}}</span>
+          </label>
+          <div v-if="!admin||selected&&!/\.drengi$/i.test(selected.name)" class="field">
+            <span>Часовой пояс для записей без смещения</span>
+            <Picker v-model="sourceZone" :options="timezones" :label="admin?'Часовой пояс импорта':'Часовой пояс файла'" glyph="time"/>
+          </div>
+          <div class="field">
+            <button type="submit" class="primary" :disabled="!selected"><Icon name="upload"/>Проверить файл</button>
+            <small>Проверка ничего не меняет. {{admin?'Из полной копии можно взять только операции.':'Из архива добавятся только операции от твоего имени.'}}</small>
+            <button v-if="admin&&selected&&!table" type="button" class="link" @click="check(true)">Взять только операции</button>
+          </div>
+          <Notice :error="error"/>
+          <div class="field formats">
+            <strong>Таблица из банка или другой программы</strong>
+            <small>Достаточно даты и суммы. Расходы со знаком минус, доходы со знаком плюс или без знака.</small>
+            <div class="flex wrap">
+              <button type="button" class="link" @click="sample"><Icon name="download" :size="16"/>Скачать пример CSV</button>
+              <a class="link" href="https://about.drengi.app/ru/docs/import/#file" target="_blank" rel="noopener noreferrer">Как подготовить таблицу ↗</a>
+            </div>
+            <small><a class="link" href="https://about.drengi.app/ru/docs/drebedengi/#move" target="_blank" rel="noopener noreferrer">Из Дребеденег ↗</a>
+              — выбери «Удобный для бэкапа, в формате импорта». Загрузи ZIP без распаковки.</small>
+            <small><a class="link" href="https://about.drengi.app/ru/docs/budget/backup/#contents" target="_blank" rel="noopener noreferrer">Из Дренег ↗</a>
+              — файл .drengi с бюджетом или только операциями.</small>
+          </div>
+        </fieldset>
+      </form>
+      <template v-if="state?.viewer.admin&&!preview">
         <h3>Экспорт</h3>
         <div v-if="media&&(media.batches.length||exportJob)" class="field">
           <strong>Бюджет и оригиналы в одном ZIP</strong>
@@ -221,31 +277,16 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
             <small v-if="restored!==undefined" role="status">Восстановлено файлов — {{restored}}.</small>
           </div>
         </details>
-        <h3>Бюджет целиком</h3>
-        <div class="field">
-          <label :for="id">Файл .drengi или ZIP</label>
-          <small :id="id+'-help'">До 64 МиБ. Подойдут резервная копия в формате импорта, расширенный снимок или старый ZIP Drengi.</small>
-          <input ref="input" :id="id" type="file" name="file" required accept=".drengi,.zip,application/zip"
-            :aria-describedby="id+'-help'" :disabled="!!pending" @change="error='';external=!!input?.files?.[0]&&!/\.drengi$/i.test(input.files[0].name)">
-        </div>
-        <div class="field" v-if="external">
-          <span>Часовой пояс для записей без смещения</span>
-          <Picker v-model="sourceZone" :options="timezones" label="Часовой пояс импорта" glyph="time" :disabled="!!pending"/>
-        </div>
-        <div class="field">
-          <button type="submit" class="soft" :disabled="!!pending"><Icon name="upload"/>Проверить файл</button>
-          <small>Проверка не меняет бюджет. На следующем шаге выбери, как использовать данные файла.</small>
-        </div>
         <button v-if="state?.book.can_undo===true" ref="undo" class="soft" type="button" :disabled="!!pending" @click="transfer(null)">
           <Icon name="undo"/>Вернуть предыдущую копию
         </button>
-      </form>
+      </template>
       <form v-if="preview" class="stack" action="/api/import" method="post" :aria-labelledby="id+'-review'"
         @submit.prevent="transfer(preview.file,preview)">
         <h3 ref="title" :id="id+'-review'" tabindex="-1">Предпросмотр</h3>
         <ImportMentions v-if="preview.canConvert" :plan="preview" :pending="!!pending" :model-value="preview.tagMode"
           @update:model-value="transfer(preview!.file,undefined,$event)"/>
-        <button type="button" v-if="preview.file" class="soft" :disabled="!!pending" @click="append=true">
+        <button type="button" v-if="preview.file" class="soft" :disabled="!!pending" @click="operationsFile=preview.file">
           <Icon name="add"/>Взять только операции
         </button>
         <div v-if="preview.canConvert && preview.file" class="field">
@@ -270,19 +311,22 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
         <ul v-if="preview.warnings.length">
           <li v-for="warning in preview.warnings" :key="warning">{{warning}}</li>
         </ul>
-        <fieldset v-if="preview.file && preview.createConfirm" class="flex wrap" :disabled="!!pending" @change="confirmed=false;selfAuthor=''">
+        <fieldset v-if="preview.file" class="destinations" :disabled="!!pending" @change="confirmed=false;selfAuthor=''">
           <legend><strong>Куда импортировать</strong></legend>
           <label class="inline" :for="id+'-new'">
-            <input :id="id+'-new'" type="radio" name="destination" value="new" v-model="destination">
+            <input :id="id+'-new'" type="radio" name="destination" value="new" v-model="destination" :disabled="!!createError"
+              :aria-describedby="createError?id+'-create-error':undefined">
             Создать новый бюджет
           </label>
+          <small v-if="createError" :id="id+'-create-error'">{{createError}}</small>
           <label class="inline" :for="id+'-replace'">
-            <input :id="id+'-replace'" type="radio" name="destination" value="replace" v-model="destination">
-            Заменить текущий бюджет
+            <input :id="id+'-replace'" type="radio" name="destination" value="replace" v-model="destination" :disabled="!!preview.replaceError"
+              :aria-describedby="preview.replaceError?id+'-replace-error':undefined">
+            {{preview.starter?'Заполнить этот бюджет':'Заменить текущий бюджет'}}
           </label>
+          <small v-if="preview.replaceError" :id="id+'-replace-error'">{{preview.replaceError}}</small>
         </fieldset>
-        <small v-else-if="preview.file">Чтобы импортировать файл в новый бюджет, попроси владельца установки разрешить создание бюджетов.</small>
-        <div v-if="preview.file && authors.length" class="field">
+        <div v-if="preview.file && destination && authors.length" class="field">
           <label :for="id+'-author'">Кто из них я?</label>
           <select :id="id+'-author'" name="selfAuthor" v-model="selfAuthor" :disabled="!!pending"
             :aria-describedby="id+'-author-help'" @change="confirmed=false">
@@ -291,8 +335,7 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
           </select>
           <small :id="id+'-author-help'">В операциях выбранного профиля будет твоё имя.<template v-if="authors.find(a=>a.id===selfAuthor)?.grouped"> Это касается и всех авторов, уже связанных с ним в файле.</template> Остальные профили можно связать с участниками после импорта.</small>
         </div>
-        <Notice v-if="destination==='new' && preview.createError" :error="preview.createError"/>
-        <template v-else-if="destination==='new'">
+        <template v-if="destination==='new'">
           <p>Доступ к новому бюджету будет только у тебя. Данные, участники и приглашения текущего бюджета не изменятся.</p>
           <label class="field" :for="id+'-name'">Название нового бюджета
             <input :id="id+'-name'" name="name" v-model="name" autocomplete="off" required maxlength="80" pattern=".*\S.*" :disabled="!!pending">
@@ -303,9 +346,10 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
             <input :id="id+'-profile'" name="profile" v-model="profile" autocomplete="nickname" required maxlength="80" pattern=".*\S.*" :disabled="!!pending">
           </label>
         </template>
-        <template v-else>
+        <p v-else-if="destination&&preview.starter">В бюджете «{{state?.book.name}}» только стартовые данные. Файл заменит стартовые справочники и может изменить название бюджета. Несохранённый ввод пропадёт. Предыдущую копию можно вернуть.</p>
+        <template v-else-if="destination">
           <h3>Заменить данные бюджета «{{state?.book.name}}»</h3>
-          <Notice v-if="preview.replaceError" :error="preview.replaceError"/>
+          <Notice v-if="!preview.file&&preview.replaceError" :error="preview.replaceError"/>
           <ul>
             <li v-for="warning in preview.replacementWarnings" :key="warning">{{warning}}</li>
             <li>Текущие участники сохранят доступ, имена, аватары и личные настройки.</li>
@@ -320,18 +364,28 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
         <div class="flex wrap">
           <button type="button" class="soft" :disabled="!!pending" @click="back">Назад</button>
           <button v-if="destination==='new'" type="submit" class="primary" :disabled="!!pending||!!preview.createError">Создать и импортировать</button>
-          <button v-else type="submit" class="danger" :disabled="!confirmed||!!pending||!!preview.replaceError">Заменить данные</button>
+          <button v-else-if="destination&&preview.starter" type="submit" class="primary" :disabled="!!pending||!!preview.replaceError">Заполнить бюджет из файла</button>
+          <button v-else-if="destination" type="submit" class="danger" :disabled="!confirmed||!!pending||!!preview.replaceError">Заменить данные</button>
         </div>
       </form>
       <div v-if="pending" class="inline" role="status"><progress :aria-label="pending"/>{{pending}}</div>
-      <Notice v-if="!preview" :error="error"/>
     </div>
   </Modal>
   <ReceiptStorage v-if="storage" @close="storage=false" @changed="batches"/>
 </template>
 
 <style scoped>
+fieldset {min-inline-size:0}
 fieldset label {cursor:pointer}
+.destinations small {display:block;margin:-3px 0 5px 26px}
+.formats {padding:12px 14px;border-radius:12px;background:var(--layer);gap:8px}
+.formats .link {min-height:32px}
+.drop {border:1px dashed var(--edge);border-radius:14px;background:var(--well);padding:20px 12px;align-items:center;text-align:center;cursor:pointer}
+.drop strong {color:var(--ink);font-size:1rem}
+.drop.dragging,.drop:focus-within {border-color:var(--mint-text);background:var(--soft)}
+.drop :deep(svg) {color:var(--mint-text)}
+.drop input[type=file] {background:transparent;border:none;padding:7px 0 0;margin-top:2px;font-size:.9rem}
+
 select {width:100%;text-overflow:ellipsis;color:var(--ink)}
 input[type=radio]:focus-visible {outline:2px solid var(--ring);outline-offset:2px}
 </style>

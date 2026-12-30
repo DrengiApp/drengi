@@ -628,7 +628,7 @@ export type ImportPreview = ImportTags & {applied:false;confirm:string;format:st
 export type ImportResult = {applied:true;added:number;created:number;replayed:boolean}
 type Counts = {name:string;operations:number;entries:number;openings:number;accounts:number;assets:number;
   users:number;icons:number;linkedIcons:number;history:number;from:string|null;to:string|null}
-export type ArchivePreview = ImportTags & {tagMode:TagMode;format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
+export type ArchivePreview = ImportTags & {starter:boolean;tagMode:TagMode;format:string;before:Counts;after:Counts;warnings:string[];canConvert:boolean;confirm:string;applied:boolean;
   authors:{id:string;name:string;total:number;canReplace:boolean;grouped:boolean}[];
   replacementWarnings:string[];replaceError:string|null;createConfirm:string|null;createError:string|null;createdBook:string|null}
 export type BookDeletion = {deleted:false;name:string;entries:number;sensitive:boolean;confirm:string}

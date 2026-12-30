@@ -99,7 +99,7 @@ async function save(){
 
 <template>
   <People v-if="screen==='profile'||screen==='people'" :self="screen==='profile'" :go="go" :back="back" @close="emit('close')"/>
-  <Archive v-else-if="screen==='archive'" :to-settings="back" @close="emit('close')"/>
+  <Archive v-else-if="screen==='archive'" :key="String(admin)" :to-settings="back" @close="emit('close')"/>
   <InstallationPanel v-else-if="management && installationScreen" :key="installationScreen"
     :title="titles[installationScreen]" :screen="installationScreen" :back="back" @users="screen='users'" @close="emit('close')"/>
   <Modal v-else :key="screen" :class="{'settings-menu':screen==='menu'}" :title="titles[screen]" :back="screen!=='menu'?back:undefined" :busy="busy" @close="emit('close')">

@@ -355,6 +355,28 @@ final readonly class BookArchive
         return [$data,$settings,$format,$native,$legacy,$warnings,$replacementWarnings,$controls,$meta['origin']??null];
     }
 
+    // Reuse the replacement check at creation. A missing or changed stamp never suggests filling this book.
+    public static function replacementState(Connection $db): array
+    {
+        $current = $db->fetchAssociative(<<<'SQL'
+            SELECT book,name,generation,archive_id,default_timezone,first_operation_at,fee_category,exception_tags,
+                (SELECT md5(string_agg(id::text||revision::text,'' ORDER BY id)) FROM public.receipts WHERE book=b.book) AS receipts,
+                (SELECT json_agg(id ORDER BY id) FROM public.debt_links WHERE book=b.book AND (expires IS NULL OR expires>now())) AS debt_links,
+                (SELECT count(*) FROM public.debt_marks WHERE book=b.book) AS debt_marks,
+                (SELECT timezone FROM public.book_members WHERE member=current_setting('drengi.member') AND book=b.book) AS viewer_timezone,
+                (SELECT json_agg(p ORDER BY id) FROM public.book_people p WHERE linked) AS linked,
+                (SELECT json_agg(id ORDER BY id) FROM public.book_invitations WHERE book=b.book AND expires>now()) AS pending,
+                (SELECT json_agg(id ORDER BY id) FROM public.book_key_ids) AS keys,
+                (SELECT json_agg(u ORDER BY id) FROM public.archive_users u) AS people,
+                (SELECT id FROM public.telegram_access WHERE book=b.book AND member=current_setting('drengi.member')) AS telegram,
+                EXISTS(SELECT FROM public.entries WHERE book=b.book) AS entries,
+                (SELECT coalesce(max(version),0) FROM public.history WHERE book=b.book) AS revision
+            FROM public.books b WHERE book=current_setting('drengi.book')
+            SQL);
+        $current['stamp'] = hash('sha256',json_encode($current,JSON_THROW_ON_ERROR));
+        return $current;
+    }
+
     // Both calls validate the same bytes. Only a confirmed request can reach the swap.
     public function import(?UploadedFile $file, array $p, string $session, bool $convert=false): array|string
     {
@@ -381,20 +403,12 @@ final readonly class BookArchive
             }
             $zip = new ZipArchive();
             Problem::check($zip->open($path,ZipArchive::RDONLY|ZipArchive::CHECKCONS)===true,'Не удалось открыть ZIP.');
-            $current = $this->db->fetchAssociative('SELECT book,name,generation,archive_id,default_timezone,
-                (SELECT md5(string_agg(id::text||revision::text,\'\' ORDER BY id)) FROM public.receipts) AS receipts,
-                (SELECT json_agg(id ORDER BY id) FROM public.debt_links WHERE expires IS NULL OR expires>now()) AS debt_links,
-                (SELECT count(*) FROM public.debt_marks) AS debt_marks,
-                (SELECT timezone FROM public.book_members) AS viewer_timezone,
-                (SELECT json_agg(p ORDER BY id) FROM public.book_people p WHERE linked) AS linked,
-                (SELECT json_agg(id ORDER BY id) FROM public.book_invitations WHERE expires>now()) AS pending,
-                (SELECT json_agg(id ORDER BY id) FROM public.book_key_ids) AS keys,
-                (SELECT json_agg(u ORDER BY id) FROM public.archive_users u) AS people FROM books');
-            $version = (new Reports($this->db,$this->zone))->version();
+            $current = self::replacementState($this->db);
+            $starter = !$undo && $current['stamp']===$this->db->fetchOne("SELECT preferences->>'starter' FROM book_members WHERE member=current_setting('drengi.member')");
             $sourceZone = Clock::zone($p['sourceZone']??$this->zone)->getName();
             $tagMode=TagNotes::mode($p['tagMode']??'link');
             $digest = hash_file('sha256',$path);
-            $confirm = hash_hmac('sha256',json_encode([$current,$version,$undo,$this->zone,$sourceZone,$tagMode,$digest],JSON_THROW_ON_ERROR),$session);
+            $confirm = hash_hmac('sha256',json_encode([$current['stamp'],$starter,$undo,$this->zone,$sourceZone,$tagMode,$digest],JSON_THROW_ON_ERROR),$session);
             // This new book ID can be used once. Its token cannot authorize replacement.
             $id = $new && is_string($p['confirm']) ? substr($p['confirm'],0,25) : 'b'.bin2hex(random_bytes(12));
             $canCreate = !$undo && InstallationRights::canCreateBook($this->db);
@@ -477,7 +491,7 @@ final readonly class BookArchive
                 $this->export(originals:false);
                 if (!$undo) Installation::recordActivity($this->db,operations:$after['operations']>0,import:true);
             }
-            return compact('format','before','after','warnings','replacementWarnings','replaceError','authors',
+            return compact('format','before','after','starter','warnings','replacementWarnings','replaceError','authors',
                 'confirm','createConfirm','createError','createdBook','applied','canConvert','tagMode')
                 +['mentioned'=>array_values($data->notes->mentioned??[]),'newTags'=>$data->newTags];
         } catch (\Doctrine\DBAL\Exception\DriverException $e) {

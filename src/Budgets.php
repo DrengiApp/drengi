@@ -36,11 +36,11 @@ final readonly class Budgets
             $db->fetchOne('SELECT create_book(?,?)',[$title,$profile]);
             ResourcePolicy::installed()?->created($db);
             self::setId($db,$p,creating:true);
-            Starter::install($db,$main,$account);
             if ($account!==null) {
                 $db->executeStatement("UPDATE book_members SET timezone=?
                     WHERE book=current_setting('drengi.book') AND member='me'",[$zone]);
             }
+            Starter::install($db,$main,$account);
         },true,'me');
         return compact('book');
     }
@@ -87,6 +87,7 @@ final readonly class Budgets
             throw new Problem('Доступ к бюджету изменился. Открой его заново.',403,['unavailable'=>true]);
         }
         $viewer['preferences'] = json_decode($viewer['preferences'],false,16,JSON_THROW_ON_ERROR);
+        unset($viewer['preferences']->starter);
         return $viewer+$access;
     }
 
