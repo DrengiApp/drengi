@@ -39,6 +39,14 @@ final readonly class Receipts
         }
     }
 
+    /** Older workers stored a mixed payment warning even when only one amount was nonzero. */
+    private static function reviewPayments(array $payments, string &$issue): array
+    {
+        $active = ReceiptLedger::activePayments($payments);
+        if ($issue===ReceiptLedger::MULTIPLE_PAYMENTS && count($active)<=1) $issue = '';
+        return $active;
+    }
+
     public function listing(array $p): array
     {
         $filter = !empty($p['completed']) ? 'completed' : 'NOT completed';
@@ -49,6 +57,7 @@ final readonly class Receipts
             CASE WHEN NOT completed AND op IS NOT NULL AND EXISTS(
                 SELECT FROM entries e JOIN objects a ON a.id=e.account WHERE e.op=r.op AND e.moment<=a.through
             ) THEN 'Период закрыт сверкой счёта.' ELSE issue END AS issue,
+            CASE WHEN issue=? THEN data->'payments' END AS payments,
             CASE WHEN NOT completed AND op IS NULL THEN
                 (SELECT through FROM objects WHERE id=r.data->>'account') END AS through,
             data->>'zone' AS zone,(data->>'fold')::integer AS fold,
@@ -56,10 +65,13 @@ final readonly class Receipts
             data->>'currency' AS currency, data->>'total' AS total,data->>'account' AS account,
             jsonb_array_length(data->'items') AS items, data->>'ai'='true' AS ai,
             CASE WHEN op IS NOT NULL THEN EXISTS(SELECT FROM entries e WHERE e.op=r.op) END AS posted
-            FROM receipts r WHERE $filter ORDER BY created DESC,id LIMIT 51 OFFSET ?",[$offset]);
+            FROM receipts r WHERE $filter ORDER BY created DESC,id LIMIT 51 OFFSET ?",[ReceiptLedger::MULTIPLE_PAYMENTS,$offset]);
         foreach ($rows as &$row) {
+            if ($row['payments']!==null) {
+                self::reviewPayments(json_decode($row['payments'],true,48,JSON_THROW_ON_ERROR),$row['issue']);
+            }
             if (self::closed($row,$row['through'])) $row['issue'] = 'Период закрыт сверкой счёта.';
-            unset($row['through'],$row['zone'],$row['fold']);
+            unset($row['through'],$row['zone'],$row['fold'],$row['payments']);
         }
         return ['rows'=>array_slice($rows,0,50),'more'=>count($rows)>50,'count'=>$this->count()];
     }
@@ -93,6 +105,7 @@ final readonly class Receipts
         $row = $this->row($id);
         $row['files'] = (new ReceiptFiles($this->db))->listing($id);
         $data = &$row['data'];
+        if (isset($data['payments'])) $data['payments'] = self::reviewPayments($data['payments'],$row['issue']);
         $ledger = $this->ledger($data['zone']);
         $matches = [];
         $original = null;

@@ -8,6 +8,8 @@ use Doctrine\DBAL\Connection;
 /** All calls that change a purchase run inside the same book lock as the receipt. */
 final class ReceiptLedger
 {
+    public const MULTIPLE_PAYMENTS = 'Несколько способов оплаты. Разнеси оплату вручную.';
+
     private Reports $read;
     private array $assets;
     private array $visible;
@@ -64,9 +66,16 @@ final class ReceiptLedger
         }
     }
 
+    /** A printed zero is a placeholder. A missing or unreadable amount may still be a payment. */
+    public static function activePayments(array $payments): array
+    {
+        return array_values(array_filter($payments,
+            static fn($payment)=>!preg_match('/^0+(?:[.,]0+)?$/D',trim($payment['amount']??''))));
+    }
+
     public function defaults(array &$data, array $preferences): void
     {
-        $method = $data['payments'][0]['method']??'';
+        $method = self::activePayments($data['payments']??[])[0]['method']??'';
         if (empty($data['account'])) {
             $account = $preferences['receiptAccounts'][$method]??(($data['fallback']??'') ?: ($preferences['defaultAccount']??''));
             $accounts = array_keys($this->visible,'account',true);
@@ -124,7 +133,7 @@ final class ReceiptLedger
     public function automatic(array $data): ?array
     {
         Problem::check(empty($data['unpaid']),'Проверь, оплачен ли документ.');
-        Problem::check(count($data['payments']??[])<=1,'Несколько способов оплаты. Разнеси оплату вручную.');
+        Problem::check(count(self::activePayments($data['payments']??[]))<=1,self::MULTIPLE_PAYMENTS);
         [$minor] = $this->amounts($data);
         if ($minor==='0') return null;
         Problem::check(($this->visible[$data['account']??'']??null)==='account','Выбери счёт списания.');
@@ -153,7 +162,8 @@ final class ReceiptLedger
 
     public function confirm(array $row, array &$data, bool $different): ?array
     {
-        Problem::check(count($data['payments']??[])<=1,'Разбор оплаты с нескольких счетов пока недоступен.');
+        $payments = self::activePayments($data['payments']??[]);
+        Problem::check(count($payments)<=1,'Разбор оплаты с нескольких счетов пока недоступен.');
         ['debit'=>$debit,'amounts'=>$amounts] = $this->allocation($data);
         $account = $data['account']??'';
         $asset = $data['asset'];
@@ -208,7 +218,7 @@ final class ReceiptLedger
                 ON CONFLICT(book,id) DO UPDATE SET ref=excluded.ref,template=excluded.template,unit=excluded.unit
                 SQL,[json_encode(array_values($rules),JSON_THROW_ON_ERROR)]);
         }
-        $method = $data['payments'][0]['method']??'';
+        $method = $payments[0]['method']??'';
         if ($result && $row['buyer']===$this->member && (!$old || $old['author']===$this->member) && $method!=='') {
             $this->db->executeStatement("UPDATE book_members SET preferences=preferences||jsonb_build_object(
                 'receiptAccounts',coalesce(preferences->'receiptAccounts','{}')||jsonb_build_object(?::text,?::text))

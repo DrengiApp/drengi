@@ -339,11 +339,64 @@ final class ReceiptLedgerTest extends TestCase
         self::assertSame('',$this->inbox->show($row['id'])['receipt']['issue']);
         self::assertTrue($this->inbox->change($this->confirm($row))['receipt']['completed']);
         $mixed = $this->process($this->add(2)['receipt']['id'],['paymentMethod'=>[
-            ['typeCode'=>'BANKNOTE','amount'=>2],['typeCode'=>'CARD','amount'=>3]]])['receipt'];
+            ['typeCode'=>'BANKNOTE','amount'=>2],['typeCode'=>'OTHER','amount'=>0],['typeCode'=>'CARD','amount'=>3]]])['receipt'];
         self::assertNull($mixed['op']);
         self::assertStringContainsString('Несколько способов',$mixed['issue']);
         (new Budgets($this->db))->preferences(['values'=>['receiptAuto'=>false]]);
         self::assertNull($this->process($this->add(3)['receipt']['id'])['receipt']['op']);
+        $input = $this->confirm($mixed);
+        $input['data']['payments'] = [];
+        $this->expectException(Problem::class);
+        $this->expectExceptionMessage('Разбор оплаты с нескольких счетов пока недоступен.');
+        $this->inbox->change($input);
+    }
+
+    public function testZeroCardPaymentDoesNotSelectOrTeachTheCardAccount(): void
+    {
+        $cash = ['paymentMethod'=>[['typeCode'=>'CARD','amount'=>0],['typeCode'=>'BANKNOTE','amount'=>5]]];
+        $row = $this->process($this->add(1,['account'=>'cash'])['receipt']['id'],$cash)['receipt'];
+        self::assertSame(['CASH'],array_column($row['data']['payments'],'method'));
+        self::assertSame(['CARD','CASH'],array_column($this->inbox->fiscal($row['id'])['document']['payments'],'method'));
+        self::assertSame(['-500'],array_column($this->read->lines($row['op']),'minor'));
+        $done = $this->inbox->change($this->confirm($row))['receipt'];
+        self::assertSame($row['op'],$done['op']);
+        self::assertSame(['-300','-200'],array_column($this->read->lines($row['op']),'minor'));
+
+        $next = $this->process($this->add(2,['account'=>''],'bank')['receipt']['id'],$cash)['receipt'];
+        self::assertSame('cash',$next['data']['account']);
+        $card = $this->process($this->add(3,['account'=>''],'bank')['receipt']['id'])['receipt'];
+        self::assertSame('bank',$card['data']['account']);
+    }
+
+    public function testOldDraftWithAZeroPaymentCanBeConfirmedWithoutRecognition(): void
+    {
+        $id = $this->add()['receipt']['id'];
+        $row = $this->process($id)['receipt'];
+        $draft = $this->inbox->change(['action'=>'draft']+$this->confirm($row))['receipt'];
+        $this->db->executeStatement("UPDATE receipts SET data=jsonb_set(data,'{payments}',?::jsonb) WHERE id=?",
+            [json_encode([['method'=>'CARD','amount'=>'5'],['method'=>'CASH','amount'=>'0,00']]),$id]);
+        $saved = $this->inbox->show($id)['receipt'];
+        self::assertSame($draft['revision'],$saved['revision']);
+        self::assertSame(['CARD'],array_column($saved['data']['payments'],'method'));
+        $done = $this->inbox->change(['action'=>'confirm','id'=>$id,'version'=>$saved['revision'],'data'=>$saved['data']])['receipt'];
+        self::assertTrue($done['completed']);
+        self::assertSame($row['op'],$done['op']);
+        self::assertSame(['Бананы, 1,7 кг','Кефир'],array_column($this->read->lines($row['op']),'note'));
+        self::assertSame(0,$this->inbox->count());
+    }
+
+    public function testOnlyObsoleteMixedPaymentWarningsDisappearFromTheQueue(): void
+    {
+        $id = $this->add()['receipt']['id'];
+        $row = $this->process($id,['paymentMethod'=>[['typeCode'=>'BANKNOTE','amount'=>5],['typeCode'=>'CARD']]])['receipt'];
+        self::assertNull($row['op']);
+        self::assertStringContainsString('Несколько способов',$this->inbox->listing([])['rows'][0]['issue']);
+        $this->db->executeStatement("UPDATE receipts SET data=jsonb_set(data,'{payments,1,amount}',to_jsonb('0.00'::text)) WHERE id=?",[$id]);
+        self::assertSame('',$this->inbox->listing([])['rows'][0]['issue']);
+        $saved = $this->inbox->show($id)['receipt'];
+        self::assertSame('',$saved['issue']);
+        self::assertNull($saved['op']);
+        self::assertTrue($this->inbox->change($this->confirm($saved))['receipt']['completed']);
     }
 
     public function testReconciliationShowsOnlyPendingReceiptsAlreadyInTheBalance(): void
