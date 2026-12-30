@@ -151,7 +151,7 @@ final readonly class Passkeys
                     $this->accounts->start($person);
                 }
                 try {
-                    $this->db->executeStatement('INSERT INTO passkeys(credential,handle,name,record) VALUES(?,?,?,?)',
+                    return $this->db->fetchOne('INSERT INTO passkeys(credential,handle,name,record) VALUES(?,?,?,?) RETURNING id',
                         [$id,$handle,$attempt['name'],$record]);
                 } catch (UniqueConstraintViolationException) {
                     throw new Problem('Этот ключ уже зарегистрирован. Попробуй другое хранилище.',409);
@@ -160,8 +160,9 @@ final readonly class Passkeys
             if ($invitation!==null && !InstallationInvites::matches($invitation)) {
                 $out = $this->budgets->join(['profile'=>$p['profile']??null],$this->accounts,$save,$invitation);
             } else {
-                $save();
+                $addedKeyId = $save();
                 $out = $intent==='signup' && $invitation===null && isset($p['firstBook']) ? $this->budgets->firstBook($p['firstBook']) : [];
+                if ($intent==='add') $out['addedKeyId'] = $addedKeyId;
             }
             return $out+$this->accounts->overview();
         });

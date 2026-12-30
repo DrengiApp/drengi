@@ -9,6 +9,7 @@ import Reauthenticate from './Reauthenticate.vue'
 
 const busy=defineModel<boolean>('busy',{required:true})
 const keys=ref<Passkey[]>(),selected=ref<Passkey>()
+const addedKeyId=ref<string>()
 const name=ref(''),error=ref(''),revoked=ref(false)
 const reauth=ref<{passwordOnly:boolean}>()
 const timestamp=(seconds:number)=>new Date(seconds*1000).toLocaleString('ru',{timeZone:zone.value})
@@ -18,7 +19,9 @@ async function run(action:'load'|'add'|'revoke'){
   busy.value=true;error.value='';revoked.value=false
   try{
     if(action==='add'){
-      useSession(await passkey('add',{name:name.value}))
+      const result=await passkey('add',{name:name.value})
+      useSession(result)
+      addedKeyId.value=result.addedKeyId
       name.value=''
     }
     const result=action==='revoke'?await api('passkeyRevoke',{id:selected.value!.id}):await api('passkeyList')
@@ -41,7 +44,7 @@ onMounted(()=>run('load'))
   <section class="people-list" aria-label="Мои ключи" :aria-busy="busy" aria-live="polite">
     <small v-if="busy && !keys" role="status">Загружаю ключи…</small>
     <small v-if="keys && !keys.length">Пока нет ключей доступа.</small>
-    <div v-for="key in keys" :key="key.id" class="identity between">
+    <div v-for="key in keys" :key="key.id" class="identity between" :class="{added:key.id===addedKeyId}">
       <span>
         <strong><bdi>{{key.name}}</bdi></strong>
         <small>Создан {{timestamp(key.created)}}</small>
@@ -80,5 +83,6 @@ onMounted(()=>run('load'))
 <style scoped>
 summary {color:var(--mint-text);font-size:.94rem;padding-block:6px}
 .user-id {display:block;margin-top:6px;overflow-wrap:anywhere;user-select:all}
+.identity.added {outline:2px solid var(--green);outline-offset:-2px}
 .identity span,.revoke {min-width:0;overflow-wrap:anywhere}
 </style>

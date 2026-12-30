@@ -106,7 +106,7 @@ final class PasskeysTest extends TestCase
         $enroll = $this->device->response($keys,$add);
         $this->refuse(410,fn()=>$this->keys('backup')->finish($enroll,$browser));
         $keys = $this->keys('verified');
-        $keys->finish($enroll,$browser);
+        $added = $keys->finish($enroll,$browser);
         $this->db->executeStatement('UPDATE app_users SET password_hash=? WHERE launcher',[Accounts::DISABLED_PASSWORD]);
         $keys = $this->keys('locked');
         $blocked = $this->device->response($keys,['intent'=>'login']);
@@ -131,6 +131,7 @@ final class PasskeysTest extends TestCase
         $keys = $this->keys($login);
         $list = $keys->manage('passkeyList',$id)['keys'];
         self::assertSame('Телефон',$list[0]['name']);
+        self::assertSame($list[0]['id'],$added['addedKeyId']);
         self::assertArrayNotHasKey('record',$list[0]);
         $keys->finish($this->device->response($keys,['intent'=>'reauth']+$id),$browser);
         $keys->manage('passkeyRevoke',$id+['id'=>$list[0]['id']]);

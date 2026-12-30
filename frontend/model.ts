@@ -651,7 +651,7 @@ type Answers = {
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; maskAmounts:{ok:boolean}; moveBook:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
   passkeyStart:PublicKeyCredentialCreationOptionsJSON|PublicKeyCredentialRequestOptionsJSON
-  passkeyFinish:Overview&{book?:string};passkeyList:Overview&{keys:Passkey[]};passkeyRevoke:Overview&{keys:Passkey[]}
+  passkeyFinish:Overview&{book?:string;addedKeyId?:string};passkeyList:Overview&{keys:Passkey[]};passkeyRevoke:Overview&{keys:Passkey[]}
   signup:Overview; registrationSave:TelegramConfig&{remainingMs:number}; telegramUnlink:Overview
   telegramStart:{url:string}
   telegramExchange:{step:'login'|'recover'|'link'|'choose'|'reauth';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;otp:boolean;name:string;username:string;login:string|null}
