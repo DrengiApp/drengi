@@ -235,7 +235,8 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
       <Books :draft="entry?.hasDraft" @close="directory=false"/>
     </Modal>
     <Modal v-if="logout" title="Закрыть доступ?" @close="logout=false">
-      <p v-if="account?.telegram && !account.login && !telegramLogin" class="warn">Вход через Telegram выключен. Если закроешь сеанс, войти снова получится только после включения Telegram владельцем установки.</p>
+      <p v-if="account?.passkey">Сеанс завершится во всех вкладках этого браузера. Снова войти можно ключом доступа.</p>
+      <p v-else-if="account?.telegram && !account.login && !telegramLogin" class="warn">Вход через Telegram выключен. Если закроешь сеанс, войти снова получится только после включения Telegram владельцем установки.</p>
       <p v-else>Сеанс завершится во всех вкладках этого браузера. Для повторного входа {{account?.telegram && telegramLogin ? (account.login?'используй Telegram или логин и пароль':'используй Telegram') : local&&!account?.login?'открой личный файл Drengi.html':'используй логин и пароль'}}.{{account?.otp?' Также понадобится одноразовый код.':''}}</p>
       <p class="warn" v-if="problem">{{problem}}</p>
       <div class="flex wrap"><button class="soft" @click="logout=false">Остаться</button><button class="primary" @click="exit">Закрыть доступ</button></div>

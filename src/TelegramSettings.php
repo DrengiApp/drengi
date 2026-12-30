@@ -80,9 +80,10 @@ final readonly class TelegramSettings
 
     public function handle(string $action, #[\SensitiveParameter] array $p): array
     {
-        $row = $this->db->fetchAssociative('SELECT version,box,registration,login_box IS NOT NULL AS enabled,
+        $row = $this->db->fetchAssociative('SELECT version,box,registration,passkeys,login_box IS NOT NULL AS enabled,
             chat_box IS NOT NULL AS chatting FROM installation_telegram');
         Problem::check((bool)$row,'Подтверди доступ к управлению установкой.',403);
+        $row['passkeys'] = Passkeys::mode($row['passkeys']);
         $version = $row['version'];
         $config = $row['box']===null ? null : $this->box->read($row['box']);
         if ($action!=='telegramSettings') Problem::check(($p['version']??null)===$version,self::CHANGED,409);
@@ -92,9 +93,22 @@ final readonly class TelegramSettings
             Problem::check($mode!=='open' || !ResourcePolicy::installed()?->requiresTelegram(),
                 'На этой установке регистрация доступна только через Telegram.',403);
             Problem::check($mode!=='telegram' || $row['enabled'],'Сначала настрой вход через Telegram.');
-            $version = $this->db->fetchOne('UPDATE installation_telegram SET registration=?,version=gen_random_uuid()
-                WHERE version=? RETURNING version',[$mode,$version]);
-            Problem::check(is_string($version),self::CHANGED,409);
+            $keys = $p['passkeys']??$row['passkeys'];
+            Problem::check(in_array($keys,['off','login','signup'],true),'Выбери режим ключей доступа.');
+            Problem::check($keys===Passkeys::mode($keys),'Регистрация с ключом здесь недоступна.',403);
+            $version = $this->db->transactional(function () use ($mode,$keys,$version) {
+                $this->db->fetchOne("SELECT pg_advisory_xact_lock(0,hashtext('drengi.registration'))");
+                $next = $this->db->fetchOne('UPDATE installation_telegram SET registration=?,passkeys=?,version=gen_random_uuid()
+                    WHERE version=? RETURNING version',[$mode,$keys,$version]);
+                Problem::check(is_string($next),self::CHANGED,409);
+                if ($keys==='off') {
+                    Problem::check(!$this->db->fetchOne('SELECT 1 FROM app_users WHERE passkey_handle IS NOT NULL
+                        AND login IS NULL AND (telegram_sub IS NULL OR (SELECT login_box IS NULL FROM login_options))'),
+                        'Есть аккаунты, которые могут войти только с ключом. Попроси их добавить запасной вход.',409);
+                }
+                return $next;
+            });
+            $row['passkeys'] = $keys;
             $row['registration'] = $mode;
         }
         if ($action==='telegramCheck') {
@@ -126,7 +140,9 @@ final readonly class TelegramSettings
             if (!$row['enabled'] && $row['registration']==='telegram') $row['registration']='invite';
         }
         return ['registration'=>$row['registration'],'enabled'=>$row['enabled'],'chatting'=>$row['chatting'],
-            'telegramOnly'=>$this->db->fetchOne('SELECT count(*) FROM app_users WHERE telegram_sub IS NOT NULL AND login IS NULL'),
+            'passkeys'=>$row['passkeys'],
+            'telegramOnly'=>$this->db->fetchOne("SELECT count(*) FROM app_users WHERE telegram_sub IS NOT NULL AND login IS NULL
+                AND (passkey_handle IS NULL OR ?='off')",[$row['passkeys']]),
             'version'=>$version,'bot'=>$config['bot']??null,'login'=>isset($config['clientSecret']),'chat'=>$config['chat']??false];
     }
 }

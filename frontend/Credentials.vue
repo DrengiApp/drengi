@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,Failure,firstBookFields,inviteToken,offerFirstBook,openNewAccount,passwordRules,useSession,type InviteInfo} from './model'
+import {account,api,Failure,firstBookFields,inviteToken,offerFirstBook,passkeyMode,openNewAccount,passwordRules,useSession,type InviteInfo} from './model'
 import FirstBook from './FirstBook.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
@@ -81,7 +81,7 @@ async function submit(){
     <div v-else class="field">
       <label for="username">Логин</label>
       <small v-if="newPassword" id="login-help">Начни с буквы или цифры. Дальше можно добавить точку, дефис и подчёркивание.</small>
-      <input type="text" id="username" name="username" v-model="login" required autocomplete="username" autocapitalize="none"
+      <input type="text" id="username" name="username" v-model="login" required :autocomplete="mode==='signIn' && passkeyMode!=='off'?'username webauthn':'username'" autocapitalize="none"
         :pattern="newPassword?loginPattern:undefined"
         :spellcheck="false" autocorrect="off" enterkeyhint="next" maxlength="64" :aria-describedby="newPassword?'login-help':undefined">
     </div>

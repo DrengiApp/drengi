@@ -250,6 +250,9 @@ final class Api
                 $request->getContentTypeFormat()===($upload?'form':'json') &&
                 $request->headers->get('X-Drengi')==='1' &&
                 $request->headers->get('Sec-Fetch-Site','same-origin')==='same-origin','Запрос отклонён.',403);
+            if ($action==='passkeyStart' || $action==='passkeyFinish') {
+                Problem::check(strlen($request->getContent())<=65536,'Слишком большой ответ ключа доступа.',413);
+            }
             $db = Database::open();
             $key = $this->digest($request);
             $p = $upload ? $request->request->all() : json_decode($request->getContent(),true,32,JSON_THROW_ON_ERROR);
@@ -268,6 +271,20 @@ final class Api
                 Problem::check(!$server || !(new Installation($db))->pending(),'Сначала настрой установку.',403);
                 return $this->telegramLogin($request,$action,$p,$db,$accounts,$budgets);
             }
+            if (in_array($action,['passkeyStart','passkeyFinish','passkeyList','passkeyRevoke'],true)) {
+                Problem::check($server && !(new Installation($db))->pending(),'Для ключей доступа нужен настроенный HTTPS-сервер.',403);
+                $keys = new Passkeys($db,$accounts,$budgets,$this->origin());
+                $cookie = $this->cookie().'_passkey';
+                $binding = $request->cookies->getString($cookie);
+                if ($action==='passkeyStart') {
+                    if (!preg_match('/^[a-f0-9]{64}$/D',$binding)) $binding = bin2hex(random_bytes(32));
+                    $response = new JsonResponse($keys->begin($p,$binding));
+                    $response->headers->setCookie(Cookie::create($cookie,$binding,time()+360,'/',null,true,true,false,'strict'));
+                    return $response;
+                }
+                $out = $action==='passkeyFinish' ? $keys->finish($p,$binding) : $keys->manage($action,$p);
+                return $accounts->cookie(new JsonResponse($out),$this->cookie());
+            }
             $user = $accounts->current($p,in_array($action,['session','signIn','register','signup','setup'],true));
             $telegramRequired = ResourcePolicy::installed()?->requiresTelegram() ?? false;
             if ($action==='session') {
@@ -277,7 +294,8 @@ final class Api
                     $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
                 }
                 $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin",
-                    first_book AS "firstBook" FROM login_options');
+                    first_book AS "firstBook",passkeys FROM login_options');
+                $out['passkeys'] = $server ? Passkeys::mode($out['passkeys']) : 'off';
                 return new JsonResponse($out);
             }
             if ($telegramRequired && ($action==='signup' || $action==='register')) {
@@ -331,7 +349,7 @@ final class Api
                 Problem::check(isset($p['identity']),'Обнови страницу перед изменением аккаунта.',409);
             }
             if ($otp || $action==='reauthenticate') {
-                Problem::check($user['login']!==null || ($otp && $user['telegram']),'Сначала задай логин и пароль в настройках аккаунта.',403);
+                Problem::check($user['login']!==null || ($otp && ($user['telegram'] || $user['passkey'])),'Сначала задай логин и пароль в настройках аккаунта.',403);
                 if (in_array($action,['otpSetup','otpEnable','reauthenticate'],true)) $accounts->limit($user);
                 $out = $accounts->withPasswordVerification(fn()=>$otp ? $accounts->changeOtp($action,$p,$user['masked']) : $accounts->reauthenticate($p));
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
@@ -342,7 +360,7 @@ final class Api
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));
             }
             if ($action==='credentials') {
-                if ($user['login']!==null || $user['telegram']) $accounts->limit($user);
+                if ($user['login']!==null || $user['telegram'] || $user['passkey']) $accounts->limit($user);
                 $accounts->withPasswordVerification(fn()=>$accounts->credentials($p,$user));
                 return $accounts->cookie(new JsonResponse($accounts->overview()),$this->cookie());
             }
@@ -509,7 +527,7 @@ final class Api
             'storedReceipts' => ['batches'=>array_values($media->batches(null,$p['period']))],
             'releaseReceiptFiles' => $media->release($p['token'],$p['period'],($p['confirmed']??false)===true),
             'changeReceipt' => $receipts->change($p),
-            'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->current($p)['otp']),
+            'people' => $budgets->people($viewer['admin'],$viewer['admin'] && $accounts->canConfirm($p)),
             'resetMemberOtp' => $budgets->resetMemberOtp($p,$accounts),
             'peopleTotals' => $budgets->peopleTotals(),
             'resourceUsage' => ['items'=>ResourcePolicy::installed()?->usage($db)??[]],

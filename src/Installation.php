@@ -50,6 +50,8 @@ final readonly class Installation
         }
         $remaining = $this->db->fetchOne('SELECT floor(extract(epoch FROM deadline-clock_timestamp())*1000)::bigint
             FROM installation_owner WHERE confirmed');
+        // Turning off the current verification method closes the panel immediately, after a successful save.
+        if ($action==='registrationSave' && $out['passkeys']==='off' && !$remaining) return ['remainingMs'=>0]+$out;
         if (!$out || $remaining<=0) throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>true]);
         return ['remainingMs'=>$remaining]+$out;
     }

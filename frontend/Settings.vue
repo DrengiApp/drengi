@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,dark,headerMark,headerTint,icon,list,local,notice,path,prefs,requestKey,state,tagOptions,telegramLogin,theme,timezones,toast,unitOptions,type Go} from './model'
+import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,dark,headerMark,headerTint,icon,list,local,notice,passkeyMode,path,prefs,requestKey,state,tagOptions,telegramLogin,theme,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import {settingsTitles as titles,type Screen} from './views'
 import {closeCard,protect,showCard} from './navigation'
@@ -20,6 +20,7 @@ import TelegramAccount from './TelegramAccount.vue'
 import TelegramAccess from './TelegramAccess.vue'
 import TwoFactor from './TwoFactor.vue'
 
+const Passkeys=lazy(()=>import('./Passkeys.vue'))
 const ApiKeys=lazy(()=>import('./ApiKeys.vue'))
 const Archive=lazy(()=>import('./Archive.vue'))
 const InstallationPanel=lazy(()=>import('./InstallationPanel.vue'))
@@ -45,7 +46,7 @@ const editingAi=ref(false)
 const {data:ai,error:aiError,refresh:refreshAi}=useData('budgetAi',()=>screen.value==='properties' && admin.value?{}:null)
 function closeAi(){editingAi.value=false}
 watch(admin,ok=>{if(!ok && screen.value==='properties'){closeAi();back()}})
-const management=computed(()=>account.value?.installationOwner && account.value.otp)
+const management=computed(()=>account.value?.installationOwner && (account.value.otp || account.value.passkey))
 const installationScreen=computed(()=>{
   const s=screen.value
   if(s==='resourceAdmin' && extension)return s
@@ -105,12 +106,15 @@ async function save(){
     <template v-if="screen==='menu'">
       <section class="settings-group">
         <h3>Мой аккаунт</h3>
-        <small v-if="account?.telegram && !account.login" class="backup-hint" :class="{warn:!telegramLogin}">
-          {{telegramLogin?'Сейчас ты входишь только через Telegram. Добавь логин и пароль на случай потери доступа.':'Владелец установки отключил вход через Telegram. Сохрани этот сеанс и обратись к владельцу.'}}
+        <small v-if="account?.telegram && !account.login && !account.passkey" class="backup-hint" :class="{warn:!telegramLogin}">
+          {{telegramLogin?'Сейчас ты входишь только через Telegram. Добавь запасной способ входа на случай потери доступа.':'Владелец установки отключил вход через Telegram. Сохрани этот сеанс и обратись к владельцу.'}}
         </small>
         <small v-if="account?.passwordReset" class="warn" role="alert">Пароль сброшен. Кто-то 30 раз подряд ввёл верный пароль и неверный код. Этот сеанс остаётся открытым. За новым паролем обратись к администратору установки.</small>
         <button :autofocus="last==='account'" @click="screen='account'">
-          <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><small v-else-if="account?.telegram" class="mint">Добавить</small><Icon name="next" :size="16"/>
+          <Icon name="lock"/><span>Логин и пароль</span><small v-if="account?.login">{{account.login}}</small><small v-else-if="account?.telegram || account?.passkey" class="mint">Добавить</small><Icon name="next" :size="16"/>
+        </button>
+        <button v-if="passkeyMode!=='off'" :aria-label="titles.passkeys" :autofocus="last==='passkeys'" @click="screen='passkeys'">
+          <Icon name="key"/><span>{{titles.passkeys}}</span><small v-if="account?.passkey" class="mint">Подключены</small><Icon name="next" :size="16"/>
         </button>
         <button v-if="telegramLogin||account?.telegram" :aria-label="titles.linking" :autofocus="last==='linking'" @click="screen='linking'">
           <Icon name="send"/><span>{{titles.linking}}</span><small v-if="account?.telegram" class="mint">Подключён</small><Icon name="next" :size="16"/>
@@ -165,8 +169,8 @@ async function save(){
       </section>
       <section v-if="account?.installationOwner" class="settings-group">
         <h3>Управление установкой</h3>
-        <button v-if="!account.otp" @click="screen='otp'">
-          <Icon name="lock"/><span>Настроить двухфакторную защиту<small>Нужна для управления установкой</small></span><Icon name="next" :size="16"/>
+        <button v-if="!management" @click="screen='otp'">
+          <Icon name="lock"/><span>Настроить двухфакторную защиту<small>{{passkeyMode==='off'?'Нужна для управления установкой':'Для управления нужны одноразовые коды или ключ доступа'}}</small></span><Icon name="next" :size="16"/>
         </button>
         <template v-else>
           <button :autofocus="last==='installation'" @click="screen='installation'">
@@ -195,6 +199,7 @@ async function save(){
       <small v-if="local && account?.launcher && !account.otp">Твой личный файл Drengi.html продолжит открывать этот аккаунт. Не пересылай файл.</small>
       <Credentials mode="credentials" @busy="busy=$event" @done="back();toast('Логин и пароль сохранены')"/>
     </template>
+    <Passkeys v-else-if="screen==='passkeys'" v-model:busy="busy"/>
     <TelegramAccount v-else-if="screen==='linking'" v-model:busy="busy" @done="back();toast('Telegram отключён')" @credentials="screen='account'"/>
     <TwoFactor v-else-if="screen==='otp'" v-model:busy="busy" @done="back" @credentials="screen='account'"/>
     <Sessions v-else-if="screen==='sessions'" v-model:busy="busy"/>

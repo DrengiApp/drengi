@@ -10,8 +10,8 @@ use Symfony\Component\HttpFoundation\{Cookie,Response};
 final class Accounts
 {
     // Not a password hash. NULL is reserved for accounts without a login, including the local launcher.
-    private const DISABLED_PASSWORD = '!';
-    private const RESET_MESSAGE = 'Пароль сброшен после 30 неверных кодов подряд. Обратись за новым паролем к администратору установки.';
+    public const DISABLED_PASSWORD = '!';
+    public const RESET_MESSAGE = 'Пароль сброшен после 30 неверных кодов подряд. Обратись за новым паролем к администратору установки.';
     private ?string $cookieValue = null;
     private readonly string $ipBucket;
 
@@ -26,6 +26,7 @@ final class Accounts
     {
         $user = $this->db->fetchAssociative('SELECT u.id,u.login,u.launcher,s.public_id AS "sessionId",s.masked,
             u.telegram_sub IS NOT NULL AS telegram,u.otp_secret IS NOT NULL AS otp,
+            u.passkey_handle IS NOT NULL AND (SELECT passkeys<>\'off\' FROM login_options) AS passkey,
             cardinality(u.otp_recovery) AS "recoveryLeft", u.password_hash IS NOT DISTINCT FROM ? AS "passwordReset"
             FROM app_users u JOIN sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>now() AND NOT u.service',
             [self::DISABLED_PASSWORD,$this->digest]);
@@ -34,6 +35,12 @@ final class Accounts
         Problem::check(!array_key_exists('identity',$p) || $user['id']===$p['identity'],
             'В этом браузере сменился аккаунт. Войди заново.',401);
         return $user;
+    }
+
+    public function canConfirm(array $p): bool
+    {
+        $user = $this->current($p);
+        return $user['otp'] || $user['passkey'];
     }
 
     public function overview(): array
@@ -109,6 +116,15 @@ final class Accounts
         return $login;
     }
 
+    private static function newLogin(array $p): string
+    {
+        $login = self::login($p);
+        // Validate new names here so a previously registered account can still sign in.
+        Problem::check(preg_match('/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,63}$/uD',$login)===1,
+            'Начни логин с буквы или цифры. Допустимы буквы, цифры, точка, дефис и подчёркивание.');
+        return $login;
+    }
+
     private static function passwordInput(#[\SensitiveParameter] mixed $s): string
     {
         Problem::check(is_string($s) && mb_check_encoding($s,'UTF-8'),'Введи пароль.');
@@ -136,9 +152,35 @@ final class Accounts
         });
     }
 
+    // Console only. A passwordless account can be recovered without changing its ID or memberships.
+    public static function resetPasskeys(Connection $db, string $id, ?string $login, #[\SensitiveParameter] ?string $password): void
+    {
+        $db->transactional(static function () use ($db,$id,$login,$password) {
+            $row = $db->fetchAssociative('SELECT login,passkey_handle,telegram_sub IS NOT NULL AND
+                (SELECT login_box IS NOT NULL FROM login_options) AS telegram FROM app_users
+                WHERE id::text=? AND NOT service AND passkey_handle IS NOT NULL FOR UPDATE',[$id]);
+            Problem::check((bool)$row,'Аккаунт с таким ID Дренег и ключами доступа не найден.');
+            if ($login!==null) {
+                Problem::check($row['login']===null,'У аккаунта уже есть логин. Для смены пароля используй reset-password.');
+                $name = self::newLogin(['login'=>$login]);
+                $hash = password_hash(self::newPassword($password),PASSWORD_ARGON2ID);
+                try {
+                    $db->executeStatement('UPDATE app_users SET login=?,password_hash=? WHERE id=?',[$name,$hash,$id]);
+                } catch (UniqueConstraintViolationException) {
+                    throw new Problem('Этот логин уже занят.');
+                }
+            } else {
+                Problem::check($row['login']!==null || $row['telegram'],'Для восстановления доступа укажи новый логин после ID Дренег.');
+            }
+            $db->executeStatement('DELETE FROM passkeys WHERE handle=?',[$row['passkey_handle']]);
+            $db->executeStatement('UPDATE app_users SET passkey_handle=NULL WHERE id=?',[$id]);
+            $db->executeStatement('DELETE FROM sessions WHERE user_id=?',[$id]);
+        });
+    }
+
     private static function limitBucket(array $credentials): string
     {
-        // The ID of a Telegram-only account comes from the database, never from the sign-in form.
+        // The ID of an account without a login comes from the database, never from the sign-in form.
         return hash('sha256',!isset($credentials['login']) && isset($credentials['id'])
             ? 'telegram:'.$credentials['id'] : 'login:'.self::login($credentials));
     }
@@ -293,12 +335,13 @@ final class Accounts
         return $factor;
     }
 
-    private function lockedAccount(array $p): array
+    public function lockedAccount(array $p): array
     {
-        $row = $this->db->fetchAssociative('SELECT id,login,launcher,password_hash,otp_secret,otp_step,telegram_sub IS NOT NULL AS telegram
+        $row = $this->db->fetchAssociative('SELECT id,login,launcher,password_hash,otp_secret,otp_step,
+            passkey_handle,telegram_sub IS NOT NULL AS telegram
             FROM app_users WHERE id=? FOR UPDATE',[$p['identity']]);
         // A concurrent password change or factor reset may have revoked this session while we waited.
-        $this->current($p);
+        $row['passkey'] = $this->current($p)['passkey'];
         return $row;
     }
 
@@ -327,16 +370,19 @@ final class Accounts
     {
         $row = $this->lockedAccount($p);
         $passwordOnly = $row['otp_secret']===null;
-        Problem::check(!$passwordOnly || $allowPassword,'Сначала подключи одноразовые коды в своём аккаунте.',403);
-        if ($row['password_hash']===null && !$row['telegram']) {
+        $key = $row['passkey'];
+        Problem::check(!$passwordOnly || $allowPassword || $key,'Сначала подключи одноразовые коды или ключ доступа.',403);
+        if ($row['password_hash']===null && !$row['telegram'] && !$key) {
             throw new Problem('Сначала задай логин и пароль в настройках аккаунта.',403,['step'=>'credentials']);
         }
         $factor = $this->db->fetchOne('SELECT verified_by FROM sessions WHERE digest=? AND user_id=?
             AND expires>clock_timestamp() AND verified_until>clock_timestamp() FOR SHARE',[$this->digest,$row['id']]);
-        $verified = $passwordOnly ? ($factor==='password' && $row['password_hash']!==null) || ($factor==='telegram' && $row['telegram'])
+        if ($factor==='passkey' && $key) return;
+        $verified = $passwordOnly ? $allowPassword &&
+            (($factor==='password' && $row['password_hash']!==null) || ($factor==='telegram' && $row['telegram']))
             : $factor==='app' || ($allowRecovery && $factor==='recovery');
         if (!$verified) {
-            throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery,'passwordOnly'=>$passwordOnly]);
+            throw new Problem('Подтверди вход ещё раз.',403,['step'=>'reauth','appOnly'=>!$allowRecovery,'passwordOnly'=>$passwordOnly && $allowPassword]);
         }
     }
 
@@ -344,6 +390,7 @@ final class Accounts
     {
         $id = $p['identity'];
         if ($action==='otpDisable' || $action==='otpRegenerate') {
+            Problem::check($this->current($p)['otp'],'Сначала подключи одноразовые коды.',403);
             $this->requireRecent($p,allowRecovery:true);
             if ($action==='otpDisable') {
                 TwoFactor::reset($this->db,$id);
@@ -351,10 +398,10 @@ final class Accounts
                 return $this->overview();
             }
         } else {
-            if ($action==='otpSetup' && ($p['telegram']??false)===true) {
+            if ($action==='otpSetup' && (($p['telegram']??false)===true || ($p['recent']??false)===true)) {
                 $this->requireRecent($p,allowPassword:true);
                 $row = $this->lockedAccount($p);
-                Problem::check($row['telegram'],'Telegram не подключён.',403);
+                if (($p['telegram']??false)===true) Problem::check($row['telegram'],'Telegram не подключён.',403);
             } else {
                 $row = $action==='otpEnable' ? $this->lockedAccount($p) : $this->confirm($p);
             }
@@ -384,12 +431,9 @@ final class Accounts
     // The caller must enforce the installation policy, invitation or initial setup code.
     public function credentials(array $p, ?array $user, ?string $installationInvite=null): void
     {
-        $login = self::login($p);
-        // Validate new names here so a previously registered account can still sign in.
-        Problem::check(preg_match('/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,63}$/uD',$login)===1,
-            'Начни логин с буквы или цифры. Допустимы буквы, цифры, точка, дефис и подчёркивание.');
+        $login = self::newLogin($p);
         $password = self::newPassword($p['password']??'');
-        if ($user && $user['login']===null && $user['telegram']) {
+        if ($user && $user['login']===null && ($user['telegram'] || $user['passkey'])) {
             $this->requireRecent($p,allowPassword:true);
             $this->reservePasswordCheck();
         } elseif ($user) $this->confirm($p,allowRecovery:true);

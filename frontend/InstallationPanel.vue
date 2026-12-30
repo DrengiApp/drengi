@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref} from 'vue'
-import {api,Failure,registration,telegramRequired,type AiConfig,type InstallationInvites,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
+import {api,Failure,local,passkeyMode,registration,telegramRequired,useSession,type AiConfig,type InstallationInvites,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
 import Icon from './Icon.vue'
 import AiConnection from './AiConnection.vue'
 import InstallationStatsView from './InstallationStats.vue'
@@ -35,12 +35,17 @@ async function invite(){
   }finally{busy.value=false}
 }
 const mode=ref<TelegramConfig['registration']>('invite'),saved=ref(false)
+const keys=ref<TelegramConfig['passkeys']>('off')
+const changed=computed(()=>config.value && (mode.value!==config.value.registration || keys.value!==config.value.passkeys))
 async function save(){
-  if(busy.value || !config.value || mode.value===config.value.registration)return
+  if(busy.value || !config.value || !changed.value)return
   busy.value=true;saved.value=false;error.value=''
   try{
-    config.value=await api('registrationSave',{registration:mode.value,version:config.value.version})
-    registration.value=config.value.registration
+    const result=await api('registrationSave',{registration:mode.value,passkeys:keys.value,version:config.value.version})
+    config.value=result
+    registration.value=result.registration
+    if(!local && passkeyMode.value!==result.passkeys)useSession(await api('session'))
+    if(!result.remainingMs)return props.back()
     saved.value=true
   }catch(e){
     if(e instanceof Failure && e.status===403)expire()
@@ -84,7 +89,7 @@ async function load(){
     ])
     if(controller.signal.aborted||reauth.value)return
     rights.value=policy
-    if('bot' in data){config.value=data;registration.value=mode.value=data.registration;saved.value=false}
+    if('bot' in data){config.value=data;registration.value=mode.value=data.registration;keys.value=data.passkeys;saved.value=false}
     else if('model' in data)ai.value=data
     else stats.value=data
     // Measure the server's remaining time from request start. Opening a screen never restarts it.
@@ -111,7 +116,7 @@ void load()
 </script>
 <template>
   <Reauthenticate v-if="reauth" app-only @verified="load" @cancel="back">
-    Для управления установкой подтверди вход и введи свежий код из приложения.
+    Для управления установкой подтверди вход ключом доступа или с кодом из приложения.
   </Reauthenticate>
   <Modal v-else class="installation" :title="title" :back="back" :wide="screen==='installation'||screen==='users'||screen==='resourceAdmin'" :busy="busy" @close="emit('close')">
     <template v-if="error && !config">
@@ -138,9 +143,18 @@ void load()
           </fieldset>
           <small v-if="telegramRequired">Для регистрации, в том числе по приглашению, нужен Telegram. Привязка к аккаунту постоянная.</small>
           <small v-else-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
+          <fieldset v-if="!local" class="radio-options" :disabled="busy">
+            <legend>Ключи доступа</legend>
+            <label><input v-model="keys" type="radio" name="passkeys" value="off">Выключены</label>
+            <label><input v-model="keys" type="radio" name="passkeys" value="login">Вход и подтверждение действий</label>
+            <label v-if="!telegramRequired"><input v-model="keys" type="radio" name="passkeys" value="signup">Вход, подтверждение и регистрация</label>
+            <small v-if="keys==='off'">Сохранённые ключи останутся в аккаунтах. Для входа понадобится другой способ.</small>
+            <small v-else-if="keys==='login'">Добавить ключ можно после входа в свой аккаунт.</small>
+            <small v-else>{{mode==='open'?'С ключом можно зарегистрироваться и без приглашения.':'С ключом можно зарегистрироваться только по приглашению, разрешающему новый аккаунт.'}}</small>
+          </fieldset>
           <Notice :error="error"/>
-          <small v-if="saved && mode===config.registration" role="status" class="mint">Режим регистрации сохранён</small>
-          <button v-if="mode!==config.registration" class="primary" :disabled="busy">Сохранить регистрацию</button>
+          <small v-if="saved && !changed" role="status" class="mint">Режим регистрации сохранён</small>
+          <button v-if="changed" class="primary" :disabled="busy">Сохранить регистрацию</button>
         </form>
         <h3>Права пользователей</h3>
         <UserRights :initial="rights" v-model:busy="busy" @expired="expire"/>

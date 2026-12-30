@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,inviteToken,local,offerFirstBook,operationLink,viewLink,registration,startTelegram,telegramLogin,telegramRequired,useSession,type InstallationInvite,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,findBook,inviteToken,local,offerFirstBook,passkeyMode,operationLink,viewLink,registration,startTelegram,telegramLogin,telegramRequired,useSession,type InstallationInvite,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
 import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
+import PasskeyLogin from './PasskeyLogin.vue'
+import PasskeySignup from './PasskeySignup.vue'
+import {supportsKeys} from './passkeys'
 import {debtInvite} from './debts'
 
 const invite=ref<InviteInfo>(), error=ref(''), profile=ref(''), busy=ref(false), register=ref(false)
 const signup=ref(false),installation=ref<InstallationInvite>()
 const telegramFirst=computed(()=>registration.value==='telegram' && telegramLogin.value)
 const passwordInvite=computed(()=>invite.value?.canRegister && !telegramRequired.value)
+const keySignup=ref(false)
+const canSignupWithKey=computed(()=>supportsKeys && passkeyMode.value==='signup' && !telegramRequired.value)
 const password=ref(location.hash==='#change-password')
-const who=computed(()=>account.value?.login||(account.value?.telegram?account.value.telegramProfile?.name||'Telegram':'Локальный владелец'))
+const who=computed(()=>account.value?.login||(account.value?.telegram?account.value.telegramProfile?.name||'Telegram':account.value?.passkey?'Ключ доступа · '+account.value.id.slice(0,8):'Локальный владелец'))
 async function telegram(intent:'login'|'recover'){
   busy.value=true;error.value=''
   try{await startTelegram(intent)}
@@ -89,7 +94,9 @@ async function changeUser(){
         <p>Ты уже вошёл в аккаунт <strong><bdi>{{who}}</bdi></strong>. Ссылка предназначена для нового аккаунта. Твои права не изменились.</p>
         <button class="link" :disabled="busy" @click="changeUser">Выйти и создать новый аккаунт</button>
       </template>
+      <PasskeySignup v-else-if="keySignup && canSignupWithKey" v-model:busy="busy" @cancel="keySignup=false"/>
       <template v-else>
+        <button v-if="canSignupWithKey" class="soft" :disabled="busy" @click="keySignup=true"><Icon name="key"/>Создать аккаунт с ключом</button>
         <button v-if="telegramLogin" class="primary" :disabled="busy" @click="telegram('login')">
           <Icon name="send"/>Создать аккаунт через Telegram
         </button>
@@ -117,12 +124,15 @@ async function changeUser(){
         </form>
         <button class="link" :disabled="busy" @click="changeUser">Выйти и сменить аккаунт</button>
       </template>
+      <PasskeySignup v-else-if="keySignup && canSignupWithKey && invite.canRegister" :invite="invite" v-model:busy="busy" @cancel="keySignup=false"/>
       <template v-else>
         <p v-if="invite.returning_member">Чтобы вернуть доступ, войди в прежний аккаунт этого участника.</p>
         <p v-else-if="!invite.canRegister">По этой ссылке можно присоединиться только с существующим аккаунтом. Войди в него.</p>
         <button v-if="telegramLogin" class="primary" :disabled="busy" @click="telegram('login')">
           <Icon name="send"/>Присоединиться через Telegram
         </button>
+        <PasskeyLogin v-model:busy="busy" :autofill="!register && (!telegramLogin || password)" @done="signedIn"/>
+        <button v-if="canSignupWithKey && invite.canRegister" class="link" :disabled="busy" @click="keySignup=true">Создать аккаунт с ключом</button>
         <button v-if="telegramLogin && !password" class="link" :disabled="busy" @click="password=true">
           {{passwordInvite?'Войти или зарегистрироваться с паролем':'Войти с паролем'}}
         </button>
@@ -143,15 +153,21 @@ async function changeUser(){
     <Notice :error="error"/>
     <a v-if="account || (!invite && !installation && error)" class="soft" href="/">{{account?'К моим бюджетам':'Ко входу'}}</a>
   </template>
+  <template v-else-if="keySignup && canSignupWithKey && registration==='open'">
+    <h1>Новый аккаунт с ключом</h1>
+    <PasskeySignup v-model:busy="busy" @cancel="keySignup=false"/>
+  </template>
   <template v-else>
     <h1>{{signup?'Новый аккаунт':'Вход в Дреньги'}}</h1>
     <p v-if="telegramFirst" class="muted">{{offerFirstBook?'Впервые здесь? Через Telegram можно зарегистрироваться и сразу создать свой бюджет.':'Через Telegram можно войти или создать аккаунт без приглашения.'}}</p>
     <button v-if="telegramLogin" :class="telegramFirst?'primary':'soft'" :disabled="busy" @click="telegram('login')">
       <Icon name="send"/>Продолжить через Telegram
     </button>
+    <PasskeyLogin v-if="!signup" v-model:busy="busy" :autofill="!telegramFirst || password" @done="signedIn"/>
     <Notice :error="error"/>
     <button v-if="telegramFirst && !password" type="button" class="link" :disabled="busy" @click="password=true">Войти с паролем</button>
     <Credentials v-else :key="String(signup)" :mode="signup?'signup':'signIn'" @busy="busy=$event" @done="signedIn"/>
+    <button v-if="!signup && registration==='open' && canSignupWithKey" class="link" :disabled="busy" @click="keySignup=true">Создать аккаунт с ключом</button>
     <button v-if="registration==='open' && !telegramRequired" class="link" :disabled="busy" @click="signup=!signup">
       {{signup?'Уже есть аккаунт':'Зарегистрироваться с паролем'}}
     </button>

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import {onBeforeUnmount,ref} from 'vue'
+import {computed,onBeforeUnmount,ref} from 'vue'
 import {account,api,Failure,telegramConfirmation,telegramLogin,useSession} from './model'
 import Icon from './Icon.vue'
+import {passkey,supportsKeys} from './passkeys'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
 import OtpField from './OtpField.vue'
 
 const props=defineProps<{appOnly:boolean;passwordOnly?:boolean}>()
+const keyOnly=computed(()=>account.value?.passkey && !account.value.otp && !props.passwordOnly)
 const emit=defineEmits<{verified:[];cancel:[]}>()
 const password=ref(''),otp=ref(''),busy=ref(false),error=ref('')
 const attempt=ref(''),blocked=ref(''),ready=ref(false)
@@ -17,6 +19,18 @@ function reset(){
   attempt.value=blocked.value=password.value=otp.value=error.value=''
 }
 onBeforeUnmount(reset)
+async function useKey(){
+  if(busy.value)return
+  reset()
+  busy.value=true
+  try{
+    const session=await passkey('reauth')
+    if(!session.user || session.user.id!==account.value?.id)throw new Failure('Аккаунт изменился.')
+    useSession(session)
+    emit('verified')
+  }catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
+}
 async function telegram(){
   if(busy.value)return
   reset()
@@ -71,20 +85,24 @@ async function submit(){
         <button type="button" class="link" :disabled="busy" @click="reset">Начать заново</button>
       </template>
       <template v-else>
-        <button v-if="account?.telegram && telegramLogin" type="button" :class="account.login?'soft':'primary'" :disabled="busy" @click="telegram">
+        <button v-if="account?.passkey && supportsKeys" type="button" class="soft" :disabled="busy" @click="useKey">
+          <Icon name="key"/>Подтвердить ключом
+        </button>
+        <small v-else-if="account?.passkey" class="warn">Для подтверждения ключом обнови браузер.</small>
+        <button v-if="!keyOnly && account?.telegram && telegramLogin" type="button" :class="account.login?'soft':'primary'" :disabled="busy" @click="telegram">
           <Icon name="send"/>Подтвердить через Telegram
         </button>
-        <p v-else-if="!account?.login" class="warn">Вход через Telegram выключен. Обратись к владельцу установки.</p>
-        <template v-if="account?.login">
+        <p v-else-if="!account?.login && !account?.passkey" class="warn">Вход через Telegram выключен. Обратись к владельцу установки.</p>
+        <template v-if="!keyOnly && account?.login">
           <input type="hidden" name="username" autocomplete="username" :value="account.login">
           <label class="field">Текущий пароль
             <input v-model="password" type="password" name="current-password" autocomplete="current-password" required autofocus :enterkeyhint="passwordOnly?'done':'next'">
           </label>
         </template>
       </template>
-      <OtpField v-if="!passwordOnly && (attempt || account?.login)" v-model="otp" :allow-recovery="!appOnly && !!account?.recoveryLeft"/>
+      <OtpField v-if="!keyOnly && !passwordOnly && (attempt || account?.login)" v-model="otp" :allow-recovery="!appOnly && !!account?.recoveryLeft"/>
       <Notice :error="error"/>
-      <button v-if="attempt || account?.login" type="submit" class="primary" :disabled="busy">{{busy?'Подожди…':'Подтвердить вход'}}</button>
+      <button v-if="!keyOnly && (attempt || account?.login)" type="submit" class="primary" :disabled="busy">{{busy?'Подожди…':'Подтвердить вход'}}</button>
       <button type="button" class="soft" :disabled="busy" @click="emit('cancel')">Отмена</button>
     </form>
   </Modal>

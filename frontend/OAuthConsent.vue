@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import {account,api,Failure,telegramLogin,useSession,type ApiKey,type OAuthRequest} from './model'
+import PasskeyLogin from './PasskeyLogin.vue'
 import Credentials from './Credentials.vue'
 import KeyRights from './KeyRights.vue'
 import Notice from './Notice.vue'
@@ -9,7 +10,7 @@ import Reauthenticate from './Reauthenticate.vue'
 
 const props=defineProps<{ticket:string}>()
 const request=ref<OAuthRequest>()
-const needsPassword=computed(()=>!account.value?.login && !account.value?.telegram || account.value?.passwordReset)
+const needsPassword=computed(()=>!account.value?.login && !account.value?.telegram && !account.value?.passkey || account.value?.passwordReset)
 const origin=computed(()=>request.value?new URL(request.value.redirect).origin:'')
 const busy=ref(false),loading=ref(true),error=ref('')
 const reauth=ref<{passwordOnly:boolean}>()
@@ -56,8 +57,9 @@ function deny(){
 <template>
   <h1>Подключение MCP</h1>
   <p v-if="loading" role="status">Проверяю запрос…</p>
-  <Credentials v-else-if="!account" mode="signIn" @done="load">
+  <Credentials v-else-if="!account" mode="signIn" @busy="busy=$event" @done="load">
     <p>Войди, чтобы проверить запрос и выбрать права. Вход сам по себе не даёт доступ к бюджету.</p>
+    <PasskeyLogin v-model:busy="busy" autofill @done="load"/>
     <template v-if="telegramLogin">
       <a class="soft" href="/" target="_blank" rel="noopener noreferrer">Войти через Telegram в новой вкладке</a>
       <button type="button" class="link" @click="load">Я вошёл, продолжить</button>

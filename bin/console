@@ -31,15 +31,28 @@ $app->addCommand((new Command('telegram'))->setDescription('Принимать �
     ->setCode(static fn():int=>(new Drengi\TelegramWorker($db,
         new Drengi\TelegramSettings($db,Drengi\Installation::secretKey('telegram')),
         new Drengi\AiSettings($db,Drengi\Installation::secretKey('ai'))))->run()));
+function readPassword(): string
+{
+    Drengi\Problem::check(!stream_isatty(STDIN),'Для скрытого ввода пароля используй bin/drengi.');
+    $password = fgets(STDIN);
+    $repeat = fgets(STDIN);
+    Drengi\Problem::check($password!==false && $repeat!==false
+        && hash_equals(rtrim($password,"\r\n"),rtrim($repeat,"\r\n")),'Введи новый пароль дважды без расхождений.');
+    return rtrim($password,"\r\n");
+}
+$app->addCommand((new Command('reset-passkeys'))->addArgument('id',InputArgument::REQUIRED)
+    ->addArgument('login',InputArgument::OPTIONAL)
+    ->setDescription('Отозвать все ключи и завершить сеансы. Для аккаунта без логина можно задать логин и пароль.')
+    ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
+        $login = $input->getArgument('login');
+        Drengi\Accounts::resetPasskeys($db,trim($input->getArgument('id')),$login,$login===null ? null : readPassword());
+        $output->writeln('Ключи доступа отозваны. Все сеансы аккаунта завершены. Одноразовые коды сохранены.');
+        return Command::SUCCESS;
+    }));
 $app->addCommand((new Command('reset-password'))->addArgument('login',InputArgument::REQUIRED)
     ->setDescription('Задать новый пароль аккаунта, сохранив одноразовые коды и открытые сеансы.')
     ->setCode(static function (InputInterface $input, OutputInterface $output) use ($db): int {
-        Drengi\Problem::check(!stream_isatty(STDIN),'Для скрытого ввода пароля используй bin/drengi.');
-        $password = fgets(STDIN);
-        $repeat = fgets(STDIN);
-        Drengi\Problem::check($password!==false && $repeat!==false
-            && hash_equals(rtrim($password,"\r\n"),rtrim($repeat,"\r\n")),'Введи новый пароль дважды без расхождений.');
-        Drengi\Accounts::resetPassword($db,$input->getArgument('login'),rtrim($password,"\r\n"));
+        Drengi\Accounts::resetPassword($db,$input->getArgument('login'),readPassword());
         $output->writeln('Пароль изменён. Одноразовые коды и открытые сеансы сохранены.');
         return Command::SUCCESS;
     }));
@@ -50,7 +63,7 @@ $app->addCommand((new Command('reset-2fa'))->addArgument('account',InputArgument
         $account = mb_strtolower(trim($input->getArgument('account')));
         $byId = $input->getOption('user-id');
         $db->transactional(static function () use ($db,$account,$byId) {
-            $where = $byId ? 'login IS NULL AND telegram_sub IS NOT NULL AND id::text=?' : 'login=?';
+            $where = $byId ? 'login IS NULL AND (telegram_sub IS NOT NULL OR passkey_handle IS NOT NULL) AND id::text=?' : 'login=?';
             $user = $db->fetchAssociative("SELECT id,otp_secret IS NOT NULL AS enabled FROM app_users
                 WHERE NOT service AND $where FOR UPDATE",[$account]);
             Drengi\Problem::check((bool)$user,$byId?'Аккаунт без логина с таким ID Дренег не найден.':'Аккаунт с таким логином не найден.');

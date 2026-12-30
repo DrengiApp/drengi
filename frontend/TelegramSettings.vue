@@ -78,7 +78,7 @@ async function submit(){
 
 <template>
   <form class="stack telegram" method="post" autocomplete="off" :aria-busy="busy" @submit.prevent="submit">
-    <p v-if="saved.telegramOnly" class="warn">Аккаунтов только с Telegram — {{saved.telegramOnly}}. Если отключить вход, эти пользователи не смогут войти снова. Сначала попроси их добавить логин и пароль в настройках.</p>
+    <p v-if="saved.telegramOnly" class="warn">Аккаунтов только с Telegram — {{saved.telegramOnly}}. Если отключить вход, эти пользователи не смогут войти снова. Сначала попроси их добавить {{!local && saved.passkeys!=='off'?'ключ доступа или ':''}}логин и пароль в настройках.</p>
     <template v-if="step==='token'">
       <h3 ref="heading" tabindex="-1">{{saved.bot?'Замена токена':'Выбери бота'}} <small>1 из 2</small></h3>
       <p>В <a class="mint" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>
@@ -93,7 +93,7 @@ async function submit(){
     </template>
     <template v-else-if="step==='remove'">
       <h3 ref="heading" tabindex="-1">Удалить настройки @{{saved.bot?.username}}?</h3>
-      <p v-if="saved.enabled" class="warn">Вход через Telegram перестанет работать для всех. Предупреди участников, чтобы они сохранили свои логины и пароли.</p>
+      <p v-if="saved.enabled" class="warn">Вход через Telegram перестанет работать для всех. Предупреди участников, чтобы они настроили запасной вход.</p>
       <p>Дреньги удалят сохранённые секреты этой установки. Сам бот останется в Telegram.
         Отозвать токен можно в BotFather.</p>
     </template>
@@ -121,7 +121,7 @@ async function submit(){
         </fieldset>
         <small v-if="chat && !login">Чтобы бот отвечал в личном чате, включи вход через того же бота.</small>
         <small v-if="saved.chatting && (!login || !chat || saved.bot?.id!==bot.id)" class="warn">Доступ участников через чат будет отозван во всех бюджетах.</small>
-        <small v-if="saved.enabled && (!login || saved.bot?.id!==bot.id)" class="warn">Проверь, что у участников сохранены логины и пароли. Текущие попытки входа прервутся. Привязки останутся.</small>
+        <small v-if="saved.enabled && (!login || saved.bot?.id!==bot.id)" class="warn">Проверь, что у участников есть запасной вход. Текущие попытки входа прервутся. Привязки останутся.</small>
         <template v-if="login">
           <p>В <a class="mint" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> выбери этого бота и открой <strong lang="en">Login Widget</strong>.
             Сверь Client ID. В разделе <strong lang="en">Redirect URIs</strong> нажми <strong lang="en">Add a Redirect URI</strong> и вставь адрес целиком.</p>

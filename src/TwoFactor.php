@@ -20,7 +20,7 @@ final class TwoFactor
         $otp = TOTP::generate(secretSize:20);
         $host = parse_url(getenv('DRENGI_ORIGIN') ?: '',PHP_URL_HOST);
         $otp->setIssuer($host ?: 'Drengi');
-        $otp->setLabel($user['login']??'Telegram '.substr($user['id'],0,8));
+        $otp->setLabel($user['login']??(($user['telegram']??false)?'Telegram ':'Drengi ').substr($user['id'],0,8));
         $uri = $otp->getProvisioningUri();
         $qr = (new Writer(new GDLibRenderer(480)))->writeString($uri);
         $secret = $otp->getSecret();

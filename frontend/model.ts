@@ -69,7 +69,7 @@ type TelegramProfile = {name:string;username:string;id:number|null}
 export function telegramLabel({name,username,id}:TelegramProfile){
   return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
 }
-export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
+export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;passkey:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
   canCreateBook:boolean;canInviteUser:boolean;bookQuota?:{label:string;used:number;limit:number;owned:string[];counted?:string[];help?:string}}
 export type ResourceUsage = {label:string;used:number;limit:number;unit?:'bytes'}
 export const resourceLimit=shallowRef<{resource:string;message:string}>()
@@ -82,8 +82,11 @@ export type InstallationStats = {users:number;protectedUsers:number;services:num
   activeBooksDay:number;activeBooksWeek:number;startedBooksDay:number;startedBooksWeek:number;importsDay:number;importsWeek:number;
   books:number;accounts:number;operations:number;bytes:number;journal:number;history:number;archives:number;rates:number;receipts:number;exports:number}
 export type TelegramBot = {id:string;username:string;name:string}
+export type PasskeyMode='off'|'login'|'signup'
+export type Passkey={id:string;name:string;created:number;used:number|null}
+export const passkeyMode=ref<PasskeyMode>('off')
 type Registration = 'invite'|'telegram'|'open'
-export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration;telegramOnly:number}
+export type TelegramConfig = {version:string;bot:TelegramBot|null;login:boolean;chat:boolean;chatting:boolean;enabled:boolean;registration:Registration;passkeys:PasskeyMode;telegramOnly:number}
 export type TelegramAccess = {version:string;username:string;linked:boolean;enabled:boolean;zone:string|null;
   provider:string|null;base:string|null;ai:boolean;available:boolean|null;contact:'blocked'|'started'|null}
 type AiUsage = {telegram:boolean;receipts:boolean;receiptItems:boolean}
@@ -93,7 +96,7 @@ export const telegramRequired=ref(false)
 export const registration=ref<Registration>('invite')
 export const offerFirstBook=ref(false)
 export const firstBookFields=()=>({name:'Личный бюджет',profile:'',main:'eur'})
-type Overview = {registration?:Registration;telegramLogin?:boolean;telegramRequired?:boolean;firstBook?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;headerColor:string;ids:string[]}[];setup?:boolean;zones?:string[]}
+type Overview = {registration?:Registration;passkeys?:PasskeyMode;telegramLogin?:boolean;telegramRequired?:boolean;firstBook?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;headerColor:string;ids:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;timezone?:string|null;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   redirect?:string;expires?:number|null;canExtend?:boolean
@@ -647,7 +650,9 @@ type Answers = {
   exportReceiptFiles:File;restoreReceiptFiles:{added:number};receiptFile:File
   session:Overview; signIn:Overview; reauthenticate:Overview; credentials:Overview; maskAmounts:{ok:boolean}; moveBook:{ok:boolean}
   oauthPreview:OAuthRequest; oauthApprove:{redirect:string}; oauthExtend:{ok:boolean}
-  signup:Overview; registrationSave:TelegramConfig; telegramUnlink:Overview
+  passkeyStart:PublicKeyCredentialCreationOptionsJSON|PublicKeyCredentialRequestOptionsJSON
+  passkeyFinish:Overview&{book?:string};passkeyList:Overview&{keys:Passkey[]};passkeyRevoke:Overview&{keys:Passkey[]}
+  signup:Overview; registrationSave:TelegramConfig&{remainingMs:number}; telegramUnlink:Overview
   telegramStart:{url:string}
   telegramExchange:{step:'login'|'recover'|'link'|'choose'|'reauth';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;otp:boolean;name:string;username:string;login:string|null}
   telegramComplete:{ok:true;book?:string;chat?:string;session?:Overview}
@@ -710,8 +715,8 @@ sync.onmessage=({data})=>{
   else if(account.value && data?.sessionId===account.value.sessionId && typeof data.masked==='boolean')
     account.value={...account.value,masked:data.masked}
   else if(account.value && data?.identity===account.value.id && typeof data.sessionId==='string' && typeof data.otp==='boolean' &&
-    (account.value.sessionId!==data.sessionId || account.value.otp!==data.otp || account.value.recoveryLeft!==data.recoveryLeft || account.value.passwordReset!==data.passwordReset))
-    account.value={...account.value,sessionId:data.sessionId,otp:data.otp,recoveryLeft:data.recoveryLeft,passwordReset:data.passwordReset}
+    (account.value.sessionId!==data.sessionId || account.value.otp!==data.otp || account.value.passkey!==data.passkey || account.value.recoveryLeft!==data.recoveryLeft || account.value.passwordReset!==data.passwordReset))
+    account.value={...account.value,sessionId:data.sessionId,passkey:data.passkey,otp:data.otp,recoveryLeft:data.recoveryLeft,passwordReset:data.passwordReset}
   else if(data?.replaced===book && state.value && data.generation===state.value.book.generation) replaced.value=true
   else if(state.value && data?.book===book){
     if(data.action==='deleted')closeBook({deleted:state.value.book.name})
@@ -727,6 +732,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
   const identity=account.value?.id
   const context=state.value?{member:state.value.viewer.member,access:state.value.viewer.access_id,generation:state.value.book.generation}:undefined
   const global=['session','credentials','otpSetup','otpEnable','otpDisable','otpRegenerate','signIn','reauthenticate','register','setup','maskAmounts','moveBook','createBook','inviteInfo','join','logout',
+    'passkeyStart','passkeyFinish','passkeyList','passkeyRevoke',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi','resourceAdmin',
     'installationInvites','createInstallationInvite','revokeInstallationInvite',
@@ -824,6 +830,7 @@ export async function startTelegram(intent:'login'|'link'|'recover',back?:'prefe
 }
 export function useSession(info:Overview){
   if(info.registration)registration.value=info.registration
+  if(info.passkeys)passkeyMode.value=info.passkeys
   if(info.telegramRequired!==undefined)telegramRequired.value=info.telegramRequired
   if(info.telegramLogin!==undefined)telegramLogin.value=info.telegramLogin
   if(info.firstBook!==undefined)offerFirstBook.value=info.firstBook
@@ -845,7 +852,7 @@ export function useSession(info:Overview){
   protectAmounts()
   books.value=info.books
   locked.value=false
-  sync.postMessage({identity:info.user.id,sessionId:info.user.sessionId,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft,passwordReset:info.user.passwordReset})
+  sync.postMessage({identity:info.user.id,sessionId:info.user.sessionId,passkey:info.user.passkey,otp:info.user.otp,recoveryLeft:info.user.recoveryLeft,passwordReset:info.user.passwordReset})
 }
 // These keys predate accounts. Import them only for the original local profile.
 async function legacySettings(next:Catalog){

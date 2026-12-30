@@ -45,6 +45,12 @@ function post(path,data,status,headers={}){
     req.end(JSON.stringify(data))
   })
 }
+// Passkey autofill can already be listening. Its short browser binding never authorizes a session.
+async function signedOut(page){
+  const cookies=await page.context().cookies()
+  assert.ok(cookies.every(c=>c.name==='__Host-drengi_session_passkey' && c.secure && c.httpOnly && c.sameSite==='Strict'
+    && c.path==='/' && c.expires<Date.now()/1000+370))
+}
 const failures='SELECT otp_failures FROM app_users'
 const expireLimits=()=>sql("UPDATE login_limits SET until_at=now()-interval '1 minute'")
 async function passwordReset(browser,page,credentials,used,revoked,unused){
@@ -85,7 +91,7 @@ async function passwordReset(browser,page,credentials,used,revoked,unused){
   await fresh.getByRole('alert').filter({hasText:'Пароль сброшен'}).waitFor()
   assert.ok(await fresh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.ok(!await fresh.locator('input[name="current-password"]').inputValue())
-  assert.equal((await fresh.context().cookies()).length,0)
+  await signedOut(fresh)
   await fresh.close()
   assert.equal(sql(unchanged),'2|10|t|1')
   await post('/api/signIn',{...credentials,otp:unused},401)
@@ -451,14 +457,17 @@ async function main(){
     await page.getByRole('heading',{name:'Вход в Дреньги'}).waitFor()
     await page.getByRole('link',{name:'Подробнее о Дреньгах'}).waitFor()
     await checkLayout(page.getByRole('heading',{name:'Что это?'}))
-    assert.equal((await page.context().cookies()).length,0)
+    await signedOut(page)
     console.log('OK first login, settings, Secure cookie, single owner and sign out')
+    await post('/api/passkeyStart',{intent:'login'},200)
+    assert.ok(Number(sql('SELECT count(*) FROM passkey_attempts'))>0)
     server('stop')
     server('install',origin)
     fs.writeFileSync(home+'/server.updating','')
     reject('start')
     reject('install',origin)
     reject('reset-password','owner')
+    reject('reset-passkeys',randomUUID())
     server('update')
     await page.goto(changePassword)
     await page.locator('input[name=username]').waitFor()
@@ -474,7 +483,7 @@ async function main(){
     await page.locator('[name=recovery-code][autocomplete=off][data-1p-ignore]').waitFor()
     await click('Ввести код из приложения')
     await page.locator('[autocomplete=one-time-code]:not([data-1p-ignore])').waitFor()
-    assert.equal((await page.context().cookies()).length,0)
+    await signedOut(page)
     sql('UPDATE app_users SET otp_failures=29')
     const used=totp(secret,1)
     await input('otp',used)
@@ -536,6 +545,7 @@ async function main(){
     assert.equal(sql(saved),'9')
     assert.equal(sql(saved,'restore_test'),'9')
     assert.equal(sql('SELECT count(*) FROM sessions','restore_test'),'0')
+    assert.equal(sql('SELECT count(*) FROM passkey_attempts','restore_test'),'0')
     assert.equal(sql('SELECT otp_secret IS NOT NULL AND otp_step IS NOT NULL FROM app_users','restore_test'),'t')
     const remaining='SELECT cardinality(otp_recovery) FROM app_users'
     assert.equal(sql(remaining,'restore_test'),'10')
@@ -722,6 +732,7 @@ async function main(){
     sql("UPDATE installation_telegram SET box=NULL,login_box=NULL,chat_box=NULL,chat_name=NULL,bot_id=NULL,registration='invite',version=gen_random_uuid()")
     await require('./telegram.cjs')({page,origin,sql,click,input,checkThemes})
     console.log('OK installation access after password and TOTP, Telegram setup and automatic lock')
+    await require('./passkeys.cjs')({browser,origin,sql,reject,run})
   }finally{
     await browser?.close()
     proxy.close()
