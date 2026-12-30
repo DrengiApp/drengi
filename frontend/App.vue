@@ -4,14 +4,13 @@ import {account,api,books,bootstrap,changes,dark,day,headerMark,headerTint,hidde
   local,oauthTicket,type JournalLocation,reloadBook,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go} from './model'
 import {card,closeCard,follow,initial,link,navigate,page,refreshCalendar,routeError,saving,shortLink,showCard,startNavigation,visitId} from './navigation'
 import type {Screen} from './views'
-import version from '../VERSION?raw'
 import Access from './Access.vue'
 import Setup from './Setup.vue'
 import TelegramReturn from './TelegramReturn.vue'
 import OAuthConsent from './OAuthConsent.vue'
 import Books from './Books.vue'
 import Settings from './Settings.vue'
-import {extension} from './extension'
+import {extension,version} from './extension'
 import OtpOffer from './OtpOffer.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -189,7 +188,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
           </a>
         </nav>
         <Month v-if="prefs.month&&!hideMonth"/>
-        <div class="local-info inline"><Icon name="lock" :size="13"/>{{installation}} · {{version.trim()}}</div>
+        <div class="local-info inline"><Icon name="lock" :size="13"/>{{installation}} · {{version}}</div>
       </aside>
       <main ref="content" id="main" tabindex="-1">
         <p v-if="networkError" class="warn" role="alert">{{networkError}} <button class="link" @click="bootstrap();changes++">Повторить</button></p>
@@ -224,7 +223,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
     <Modal v-if="menu" title="Разделы" @close="menu=false">
       <nav class="all-pages"><a v-for="[k,name] in menuPages" :key="k" :href="link(k)" :aria-current="page===k?'page':undefined" @click="follow($event,()=>go(k))">
         <Icon :name="navIcons[k]"/>{{name}}</a></nav>
-      <small>Дреньги {{version.trim()}} · {{state.book.name}} · {{installation}}</small>
+      <small>Дреньги {{version}} · {{state.book.name}} · {{installation}}</small>
     </Modal>
     <ReceiptReview v-if="review" :key="visitId+review" :id="review" :next="!!following" @close="closeCard(card.item?{item:card.item}:{})" @receipt="openReceipt"
       @open="showCard({...card,op:$event})" @next="following&&showCard({receipt:following},true)"/>

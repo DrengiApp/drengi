@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed} from 'vue'
-import version from '../VERSION?raw'
+import {version} from './extension'
 import {local,type InstallationStats} from './model'
 import Icon from './Icon.vue'
 
@@ -34,7 +34,7 @@ function size(bytes:number){
   <div class="summary stack">
     <div class="between wrap">
       <strong class="inline"><Icon name="server"/>{{local?'Локально · ':''}}{{host}}</strong>
-      <small>Дреньги {{version.trim()}}</small>
+      <small>Дреньги {{version}}</small>
     </div>
     <dl class="totals">
       <div v-for="([label,icon],key) in totals" :key="key">
