@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId} from 'vue'
-import {api,Failure,local,registration,telegramLogin,type TelegramBot,type TelegramConfig} from './model'
+import {api,Failure,local,registration,telegramChat,telegramLogin,type TelegramBot,type TelegramConfig} from './model'
 import Icon from './Icon.vue'
 import Notice from './Notice.vue'
 
@@ -68,6 +68,7 @@ async function submit(){
       }else message.value='Токен действителен'
     }
     telegramLogin.value=saved.value.enabled
+    telegramChat.value=saved.value.chatting
     registration.value=saved.value.registration
   }catch(e){
     if(e instanceof Failure && e.status===403)emit('expired')

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,dark,headerMark,headerTint,icon,list,local,notice,passkeyMode,path,prefs,requestKey,state,tagOptions,telegramLogin,theme,timezones,toast,unitOptions,type Go} from './model'
+import {account,api,archivedBy,bookColors,bookTint,bootstrap,changes,dark,headerMark,headerTint,icon,list,local,notice,passkeyMode,path,prefs,requestKey,state,tagOptions,telegramChat,telegramLogin,theme,timezones,toast,unitOptions,type Go} from './model'
 import {useData} from './useData'
 import {settingsTitles as titles,type Screen} from './views'
 import {closeCard,protect,showCard} from './navigation'
@@ -117,7 +117,7 @@ async function save(){
           <Icon name="key"/><span>{{titles.passkeys}}</span><small v-if="account?.passkey" class="mint">Подключены</small><Icon name="next" :size="16"/>
         </button>
         <button v-if="telegramLogin||account?.telegram" :aria-label="titles.linking" :autofocus="last==='linking'" @click="screen='linking'">
-          <Icon name="send"/><span>{{titles.linking}}</span><small v-if="account?.telegram" class="mint">Подключён</small><Icon name="next" :size="16"/>
+          <Icon name="send"/><span>{{titles.linking}}</span><small v-if="account?.telegram" :class="telegramLogin?'mint':'warn'">{{telegramLogin?'Подключён':'Вход выключен'}}</small><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="titles.otp" aria-describedby="otp-status" :autofocus="last==='otp'" @click="screen='otp'">
           <Icon name="shield"/><span>{{titles.otp}}</span>
@@ -143,7 +143,7 @@ async function save(){
           <Icon v-else name="person"/><span>Мой профиль</span><small>{{state.viewer.name}}</small><Icon name="next" :size="16"/>
         </button>
         <button :aria-label="titles.preferences" aria-describedby="preferences-hint" :autofocus="last==='preferences'" @click="screen='preferences'">
-          <Icon name="filter"/><span>Предпочтения<small id="preferences-hint">Часовой пояс, ввод и остатки{{telegramLogin?', Telegram':''}}</small></span><Icon name="next" :size="16"/>
+          <Icon name="filter"/><span>Предпочтения<small id="preferences-hint">Часовой пояс, ввод и остатки{{telegramChat?', Telegram':''}}</small></span><Icon name="next" :size="16"/>
         </button>
         <button :autofocus="last==='keys'" @click="screen='keys'">
           <Icon name="key"/><span>{{titles.keys}}</span><Icon name="next" :size="16"/>
@@ -195,7 +195,8 @@ async function save(){
     <component v-else-if="extension && state && screen==='resources'" :is="extension.book" v-model:busy="busy"/>
     <template v-else-if="screen==='account'">
       <small>Один вход для всех твоих бюджетов.</small>
-      <p v-if="account?.telegram && !account.login">Логин и пароль позволят тебе войти без Telegram. Вход через Telegram тоже сохранится.</p>
+      <p v-if="account?.telegram && !account.login && telegramLogin">Логин и пароль позволят тебе войти без Telegram. Вход через Telegram тоже сохранится.</p>
+      <small v-else-if="account?.telegram && !account.login && !account.passkey" class="warn">Вход через Telegram выключен. Если потребуется повторное подтверждение, сохрани этот сеанс и обратись к владельцу установки.</small>
       <small v-if="local && account?.launcher && !account.otp">Твой личный файл Drengi.html продолжит открывать этот аккаунт. Не пересылай файл.</small>
       <Credentials mode="credentials" @busy="busy=$event" @done="back();toast('Логин и пароль сохранены')"/>
     </template>
@@ -211,7 +212,7 @@ async function save(){
         <span>Валюта отчётов</span>
         <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
       </div>
-      <TelegramAccess v-if="telegramLogin" v-model:busy="busy" @credentials="screen='account'"/>
+      <TelegramAccess v-if="telegramChat" v-model:busy="busy" @credentials="screen='account'"/>
       <h3>Чеки</h3>
       <div class="field">
         <label class="inline"><input name="receiptAuto" type="checkbox" v-model="prefs.receiptAuto">Сразу вносить расход по чеку</label>

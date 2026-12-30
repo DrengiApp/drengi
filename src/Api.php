@@ -293,7 +293,7 @@ final class Api
                 if ($server && !$user && (new Installation($db))->pending()) {
                     $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
                 }
-                $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin",
+                $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin",chat_name IS NOT NULL AS "telegramChat",
                     first_book AS "firstBook",passkeys FROM login_options');
                 $out['passkeys'] = $server ? Passkeys::mode($out['passkeys']) : 'off';
                 return new JsonResponse($out);

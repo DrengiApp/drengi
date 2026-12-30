@@ -117,6 +117,6 @@ async function submit(){
     <button v-if="challenge" type="button" class="link" :disabled="busy" @click="challenge=false;otp=password=error=''">Вернуться к логину и паролю</button>
   </form>
   <Reauthenticate v-if="reauth" app-only :password-only="reauth.passwordOnly" @verified="submit" @cancel="reauth=undefined">
-    Подтверди добавление логина и пароля для входа без Telegram.
+    Подтверди добавление логина и пароля.
   </Reauthenticate>
 </template>

@@ -22,7 +22,10 @@ module.exports=async({page,origin,sql,click,input,checkThemes})=>{
   const fixture={id:'12345',name:'Тестовый бот',username:'ExampleBot'}
   const key='12345:'+randomUUID(),secret=randomUUID()
   await page.route('**/api/telegramCheck',route=>route.fulfill({json:{bot:fixture}}))
-  await page.route('**/api/telegramSave',route=>route.fulfill({json:{version:randomUUID(),bot:fixture,login:true,chat:true,chatting:true,registration:'invite',enabled:true}}))
+  await page.route('**/api/telegramSave',route=>{
+    const {chat}=route.request().postDataJSON()
+    return route.fulfill({json:{version:randomUUID(),bot:fixture,login:true,chat,chatting:chat,registration:'invite',enabled:true}})
+  })
   await input('botToken',key)
   await click('Проверить токен')
   const login=page.getByLabel('Вход через Telegram',{exact:true})
@@ -60,7 +63,14 @@ module.exports=async({page,origin,sql,click,input,checkThemes})=>{
   await click('Отмена')
   await click('Удалить настройки')
   await click('Отмена')
+  // Keep Telegram sign-in but turn off budget chat without reloading the page.
+  await click('Изменить настройки')
+  await chat.uncheck()
+  await click('Сохранить настройки')
+  await page.getByText('Настройки сохранены').waitFor()
   await click('Назад к настройкам')
+  await page.getByRole('button',{name:'Вход через Telegram',exact:true}).waitFor()
+  assert.doesNotMatch(await page.locator('#preferences-hint').innerText(),/Telegram/)
   sql("UPDATE sessions SET verified_until=clock_timestamp()+interval '2 seconds' WHERE user_id=(SELECT owner_id FROM server_setup) AND verified_by IS NOT NULL")
   await click('Telegram-бот')
   await input('botToken',key)
