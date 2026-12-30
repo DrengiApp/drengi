@@ -99,6 +99,9 @@ final class TransactionFile
                 [$names,$prefix] = BookArchive::inspect($zip);
                 if (isset($names['xl/workbook.xml'])) {
                     (new TransactionTable($this,$zone,$columns))->spreadsheet(new TransactionSpreadsheet($zip,$sheet));
+                } elseif (isset($names['content.xml'],$names['mimetype'])
+                    && $zip->getFromName('mimetype',128)===TransactionOds::MIME) {
+                    (new TransactionTable($this,$zone,$columns))->spreadsheet(new TransactionOds($zip,$sheet));
                 } elseif ($prefix!==null || (count($names)===1 && self::backup($zip->getFromName(array_key_first($names),32)))) {
                     [$source,,$this->format,$native,,$this->warnings] = (new BookArchive($db))->stage($zip,$zone,operations:true,tagMode:$this->tagMode);
                     $this->notes=$source->notes??$this->notes;

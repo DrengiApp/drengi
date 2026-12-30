@@ -178,9 +178,9 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
             @drop.prevent="select($event.dataTransfer?.files[0])">
             <Icon name="upload" :size="26"/>
             <strong>Файл с операциями</strong>
-            <small :id="id">CSV, TSV, TXT, XLSX, ZIP или .drengi до 64 МиБ</small>
+            <small :id="id">CSV, TSV, TXT, XLSX, ODS, ZIP или .drengi до 64 МиБ</small>
             <input ref="input" type="file" name="file" aria-label="Файл с операциями" :aria-describedby="id"
-              accept=".csv,.tsv,.txt,.xlsx,.drengi,.zip" @change="select(input?.files?.[0])">
+              accept=".csv,.tsv,.txt,.xlsx,.ods,.drengi,.zip" @change="select(input?.files?.[0])">
             <span v-if="file&&input?.files?.[0]!==file" class="mint">{{file.name}}</span>
           </label>
           <div class="field">
@@ -192,8 +192,8 @@ onMounted(()=>{if(file.value&&!hidden.value)review()})
           <small v-if="plan.openings">Пропущено начальных остатков · {{plan.openings.toLocaleString('ru')}}</small>
           <small v-for="message in plan.warnings" :key="message">{{message}}</small>
         </div>
-        <label v-if="plan&&plan.sheets.length>1" class="field">Лист Excel
-          <select aria-label="Лист Excel" :value="sheet" @change="selectSheet(Number(($event.target as HTMLSelectElement).value))">
+        <label v-if="plan&&plan.sheets.length>1" class="field">Лист таблицы
+          <select aria-label="Лист таблицы" :value="sheet" @change="selectSheet(Number(($event.target as HTMLSelectElement).value))">
             <option v-for="(name,index) in plan.sheets" :value="index" :key="index">{{name}}</option>
           </select>
         </label>

@@ -20,14 +20,14 @@ final class TransactionSpreadsheet
     public function __construct(private ZipArchive $zip, int $index)
     {
         $paths = [];
-        foreach ($this->xml('xl/_rels/workbook.xml.rels') as $node) {
+        foreach (self::xml($zip,'xl/_rels/workbook.xml.rels') as $node) {
             if ($node->localName!=='Relationship' || $node->getAttribute('TargetMode')==='External') continue;
             $target = $node->getAttribute('Target')??'';
             if (preg_match('~^(?:/?xl/)?(worksheets/[a-zA-Z0-9_-]+\.xml)$~D',$target,$m)) {
                 $paths[$node->getAttribute('Id')] = 'xl/'.$m[1];
             }
         }
-        foreach ($this->xml('xl/workbook.xml') as $node) {
+        foreach (self::xml($zip,'xl/workbook.xml') as $node) {
             if ($node->localName==='workbookPr') $this->calendar1904 = in_array($node->getAttribute('date1904'),['true','1'],true);
             if ($node->localName!=='sheet' || !in_array($node->getAttribute('state'),[null,'visible'],true)) continue;
             $id = $node->getAttribute('r:id');
@@ -37,7 +37,7 @@ final class TransactionSpreadsheet
         }
         Problem::check(isset($this->path),'В XLSX нет выбранного видимого листа.');
         if ($zip->locateName('xl/sharedStrings.xml')!==false) {
-            foreach ($this->xml('xl/sharedStrings.xml') as $node) {
+            foreach (self::xml($zip,'xl/sharedStrings.xml') as $node) {
                 if ($node->localName!=='si') continue;
                 $this->shared[] = $node->readString();
                 Problem::check(count($this->shared)<=750000 && memory_get_usage(true)<190*1024*1024,'Слишком большой словарь XLSX.');
@@ -45,19 +45,19 @@ final class TransactionSpreadsheet
         }
     }
 
-    private function xml(string $name): \Generator
+    public static function xml(ZipArchive $zip, string $name, bool $elementsOnly=true): \Generator
     {
-        $stream = $this->zip->getStream($name);
-        Problem::check((bool)$stream,'Не найден раздел XLSX.');
+        $stream = $zip->getStream($name);
+        Problem::check((bool)$stream,'Не найден раздел таблицы.');
         $old = libxml_use_internal_errors(true);
         libxml_clear_errors();
         try {
             $xml = XMLReader::fromStream($stream,flags:LIBXML_NONET|LIBXML_COMPACT);
             while ($xml->read()) {
-                Problem::check($xml->nodeType!==XMLReader::DOC_TYPE && $xml->depth<64,'Неподдерживаемая структура XLSX.');
-                if ($xml->nodeType===XMLReader::ELEMENT) yield $xml;
+                Problem::check($xml->nodeType!==XMLReader::DOC_TYPE && $xml->depth<64,'Неподдерживаемая структура таблицы.');
+                if (!$elementsOnly || $xml->nodeType===XMLReader::ELEMENT) yield $xml;
             }
-            Problem::check(!libxml_get_last_error(),'Повреждён XML внутри XLSX.');
+            Problem::check(!libxml_get_last_error(),'Повреждён XML внутри таблицы.');
         } finally {
             if (isset($xml)) $xml->close();
             if (is_resource($stream)) fclose($stream);
@@ -71,7 +71,7 @@ final class TransactionSpreadsheet
         $row = [];
         $n = $column = 0;
         $type = null;
-        foreach ($this->xml($this->path) as $node) {
+        foreach (self::xml($this->zip,$this->path) as $node) {
             switch ($node->localName) {
                 case 'row':
                     if ($row) yield $n=>$row;

@@ -16,6 +16,7 @@ Drengi.html
 *.sql.gz
 *.xls
 *.xlsx
+*.ods
 *.tsv
 *.pdf
 vendor/

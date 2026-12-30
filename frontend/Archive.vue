@@ -103,7 +103,7 @@ function check(){
     input.value?.focus()
     return
   }
-  if(/\.(csv|tsv|txt|xlsx)$/i.test(file.name)){
+  if(/\.(csv|tsv|txt|xlsx|ods)$/i.test(file.name)){
     operationsFile.value=file
     append.value=true
   }else transfer(file)
@@ -173,7 +173,7 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
         aria-label="Загрузка бюджета" @submit.prevent="check">
         <div class="field">
           <button type="button" class="primary" :disabled="!!pending" @click="append=true"><Icon name="add"/>Добавить операции</button>
-          <small>Выписка, CSV, XLSX или архив. Выбери строки, сопоставь счета и проверь дубли. Текущие данные сохранятся.</small>
+          <small>Выписка в CSV, XLSX, ODS или архив. Выбери строки, сопоставь счета и проверь дубли. Текущие данные сохранятся.</small>
         </div>
         <h3>Экспорт</h3>
         <div v-if="media&&(media.batches.length||exportJob)" class="field">

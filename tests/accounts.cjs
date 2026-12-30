@@ -452,6 +452,21 @@ async function appendOperations(pg,member){
   await layout(pg)
   await click(pg,'Скрыть подсказку')
   await wait(pg,'Выбрано 4 из 4')
+  await click(pg,'Другой файл')
+  const ods=await pg.context().request.post(base+'api/exportTable',{headers,data:{...member,zone:'Europe/Berlin',
+    from:'2025-02-20',to:'2025-02-20',view:'journal',layout:'detail',format:'ods',revision:(await catalog(pg,member.book)).revision}})
+  assert.equal(ods.status(),200)
+  const upload=field(pg,'Файл с операциями')
+  assert.ok((await upload.getAttribute('accept')).split(',').includes('.ods'))
+  await upload.setInputFiles({name:'Выписка.ods',mimeType:ods.headers()['content-type'],buffer:await ods.body()})
+  await click(pg,'Проверить файл')
+  await wait(pg,'· ODS · Операций 4')
+  await wait(pg,'Возможные дубли · 4')
+  for(const colorScheme of ['light','dark']){
+    await pg.emulateMedia({colorScheme})
+    await pg.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme)
+    await layout(pg)
+  }
   await close(pg)
   console.log('OK mobile member append, mapping, time zone suggestions, mixed clocks, duplicates, author enforcement and journal')
 }

@@ -365,6 +365,117 @@ final class TransactionImportTest extends TestCase
         self::assertSame([-350,4200],$this->db->fetchFirstColumn("SELECT minor FROM entries WHERE op LIKE 'n%' ORDER BY id"));
     }
 
+    private function ods(string $rows,string $first=''): void
+    {
+        $zip=new ZipArchive();
+        $zip->open($this->path,ZipArchive::OVERWRITE);
+        $zip->addFromString('mimetype','application/vnd.oasis.opendocument.spreadsheet');
+        $zip->addFromString('content.xml',<<<XML
+            <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+              xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+              xmlns:t="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+              xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+              <office:automatic-styles><style:style style:name="hidden" style:family="table">
+                <style:table-properties t:display="false"/>
+              </style:style></office:automatic-styles>
+              <office:body><office:spreadsheet>
+                <t:table t:name="Пропустить" t:style-name="hidden"/>
+                <t:table t:name="Итог">$first</t:table>
+                <t:table t:name="Выписка">
+                  <t:table-row t:number-rows-repeated="2"/>
+                  <t:table-header-rows><t:table-row>
+                    <t:table-cell><text:p>Дата</text:p></t:table-cell>
+                    <t:table-cell><text:p>Время</text:p></t:table-cell>
+                    <t:table-cell t:number-columns-repeated="2"/>
+                    <t:table-cell><text:p>Сумма</text:p></t:table-cell>
+                    <t:table-cell><text:p>Валюта</text:p></t:table-cell>
+                    <t:table-cell><text:p>Счёт</text:p></t:table-cell>
+                    <t:table-cell><text:p>Комментарий</text:p></t:table-cell>
+                  </t:table-row></t:table-header-rows>
+                  $rows
+                  <t:table-row t:number-rows-repeated="1000000"><t:table-cell t:number-columns-repeated="16384"/></t:table-row>
+                </t:table>
+              </office:spreadsheet></office:body>
+            </office:document-content>
+            XML);
+        $zip->close();
+    }
+
+    public function testOdsSheetsCachedValuesAndRepeatedRows(): void
+    {
+        $this->ods(<<<'XML'
+            <t:table-row t:number-rows-repeated="2">
+              <t:table-cell office:value-type="date" office:date-value="2024-01-02"><text:p>02.01.24</text:p></t:table-cell>
+              <t:table-cell office:value-type="time" office:time-value="PT9H7M2.00004S"/>
+              <t:table-cell/><t:covered-table-cell/>
+              <t:table-cell office:value-type="currency" office:currency="EUR" office:value="-1250.0E-3" t:formula="of:=-5/4"><text:p>−1,25 €</text:p></t:table-cell>
+              <t:table-cell/>
+              <t:table-cell><text:p>Наличные</text:p></t:table-cell>
+              <t:table-cell><text:p>А<text:s text:c="2"/><text:span>Б</text:span></text:p><text:p>В</text:p></t:table-cell>
+              <t:table-cell t:number-columns-repeated="16000"/>
+            </t:table-row>
+            <t:table-row>
+              <t:table-cell office:value-type="date" office:date-value="2024-01-03T08:00:00Z"/>
+              <t:table-cell t:number-columns-repeated="3"/>
+              <t:table-cell office:value-type="float" office:value="7.350000000000001"><text:p>7,35</text:p></t:table-cell>
+              <t:table-cell office:value-type="string" office:string-value="EUR"/>
+              <t:table-cell><text:p>Наличные</text:p></t:table-cell>
+            </t:table-row>
+            <t:table-row>
+              <t:table-cell office:value-type="date" office:date-value="2024-01-02T08:07:01.99996Z"/>
+              <t:table-cell t:number-columns-repeated="3"/>
+              <t:table-cell office:value-type="currency" office:currency="USD" office:value="-1.25"/>
+              <t:table-cell/><t:table-cell><text:p>Наличные</text:p></t:table-cell>
+            </t:table-row>
+            XML);
+        self::assertSame(['Итог','Выписка'],$this->load()['sheets']);
+        $params=['options'=>'{"sheet":1}'];
+        $review=$this->load($params);
+        self::assertSame('ODS',$review['format']);
+        self::assertSame(['4','5','6','7'],array_column($review['rows'],'number'));
+        self::assertStringContainsString('Формулы',implode(' ',$review['warnings']));
+        $line=$review['rows'][0]['lines'][0];
+        self::assertSame('2024-01-02 09:07:02',$line['when']);
+        self::assertSame("А  Б\nВ",$line['note']);
+        self::assertSame('В файле · строка 4',$review['rows'][1]['duplicate']);
+        self::assertStringContainsString('точнее',$review['rows'][2]['error']);
+        self::assertSame($line['when'],$review['rows'][3]['lines'][0]['when']);
+        self::assertNull($review['rows'][3]['error']);
+        self::assertNull($review['rows'][3]['duplicate']);
+        $save=$this->apply($review,[1]);
+        $this->rejected($save,409);
+        $this->load($params+$save);
+        self::assertSame([-125],$this->db->fetchFirstColumn("SELECT minor FROM entries WHERE op LIKE 'n%'"));
+    }
+
+    public function testOdsAccountLookupKeepsFirstRowCurrencyWithoutHeaders(): void
+    {
+        $rows='';
+        foreach (['EUR','USD'] as $code) {
+            $rows.='<t:table-row><t:table-cell office:value-type="currency" office:currency="'.$code.'" office:value="-10"/>
+                <t:table-cell/><t:table-cell office:string-value="Продукты"/><t:table-cell office:string-value="Наличные"/>
+                <t:table-cell office:value-type="date" office:date-value="2025-01-02T23:59:59.99996Z"/></t:table-row>';
+        }
+        $this->ods('',$rows);
+        $review=$this->load();
+        self::assertSame('2025-01-03 01:00:00',$review['rows'][0]['lines'][0]['when']);
+        self::assertNull($review['rows'][1]['duplicate']);
+        $this->load($this->apply($review,[1,2]));
+        self::assertSame(['eur','usd'],$this->db->fetchFirstColumn("SELECT asset FROM entries WHERE op LIKE 'n%' ORDER BY id"));
+    }
+
+    public function testOdsLimitsBeforeExpandingRepeatedContent(): void
+    {
+        foreach ([
+            '<t:table-row t:number-rows-repeated="150002"><t:table-cell><text:p>A</text:p></t:table-cell></t:table-row>',
+            '<t:table-row><t:table-cell t:number-columns-repeated="129"><text:p>A</text:p></t:table-cell></t:table-row>',
+            '<t:table-row><t:table-cell><text:p>A<text:s text:c="131073"/></text:p></t:table-cell></t:table-row>',
+        ] as $row) {
+            $this->ods($row);
+            $this->rejected(['options'=>'{"sheet":1}']);
+        }
+    }
+
     public function testHeaderTransfersMissingAccountsAndTimezones(): void
     {
         file_put_contents($this->path,<<<'CSV'

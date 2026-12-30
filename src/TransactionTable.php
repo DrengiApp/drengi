@@ -37,7 +37,7 @@ final class TransactionTable
     private bool $dateOnly = false;
     private bool $multi = false;
     private array $simpleAccounts = [];
-    private ?TransactionSpreadsheet $sheet = null;
+    private TransactionSpreadsheet|TransactionOds|null $sheet = null;
 
     public function __construct(private TransactionFile $file, private string $zone, private ?array $columns=null) {}
 
@@ -178,14 +178,14 @@ final class TransactionTable
         $this->parse($name,static fn()=>self::records($text));
     }
 
-    public function spreadsheet(TransactionSpreadsheet $sheet): void
+    public function spreadsheet(TransactionSpreadsheet|TransactionOds $sheet): void
     {
         $this->sheet = $sheet;
-        $this->file->sheets = $sheet->sheets;
-        $this->file->format = 'Excel';
+        $this->file->format = $sheet instanceof TransactionOds ? 'ODS' : 'Excel';
         $this->parse('', $sheet->rows(...));
+        $this->file->sheets = $sheet->sheets;
         if (!$this->file->count && count($sheet->sheets)>1) $this->file->row('—',[],'В этом листе нет операций. Выбери другой лист.');
-        if ($sheet->corrected) $this->file->warnings[] = 'Убрана погрешность Excel в суммах · '.$sheet->corrected;
+        if ($sheet instanceof TransactionSpreadsheet && $sheet->corrected) $this->file->warnings[] = 'Убрана погрешность Excel в суммах · '.$sheet->corrected;
         if ($sheet->formulas) $this->file->warnings[] = 'Формулы не вычисляются. Проверь сохранённые в файле значения.';
     }
 
@@ -214,7 +214,9 @@ final class TransactionTable
         if ($simple) {
             $basis = '';
             if (!$this->multi) $this->file->format = 'Простой формат Дребеденег';
-            foreach ($read() as $line=>$values) {
+            // The lookahead must not replace the first row's cell types or currencies.
+            $accounts = $this->sheet ? (clone $this->sheet)->rows() : $read();
+            foreach ($accounts as $line=>$values) {
                 if ($line<$start || ($line===$start && $header)) continue;
                 if (($values[3]??'')!=='') $this->simpleAccounts[TransactionFile::key($values[3])] = true;
             }
@@ -231,12 +233,13 @@ final class TransactionTable
         // Detailed statements list the two signed postings separately, without a destination column.
         $detailed = $header && !array_diff(['type','account','date','amount','asset'],$roles)
             && !array_intersect(['to','toId','amountIn','assetIn','debit','credit','source','group'],$roles);
-        $amountColumn = $detailed && $this->sheet ? array_search('amount',$roles,true) : false;
+        $amountColumn = $detailed && $this->sheet instanceof TransactionSpreadsheet ? array_search('amount',$roles,true) : false;
         $totals = false;
         $pending = null;
         while ($records->valid()) {
             $n = $records->key();
             $values = $records->current();
+            $currencies = $this->sheet instanceof TransactionOds ? $this->sheet->currencies : [];
             if ($amountColumn!==false && isset($values[$amountColumn])) {
                 $values[$amountColumn] = $this->sheet->amount($amountColumn,$values[$amountColumn]);
             }
@@ -245,6 +248,12 @@ final class TransactionTable
             $line = ($this->multi ? $name.' · ' : '').$n;
             $r = [];
             foreach ($roles as $i=>$role) if ($role!=='') $r[$role]=$values[$i]??'';
+            foreach ($currencies as $i=>$currency) {
+                $field = match ($roles[$i]??'') {
+                    'amount','credit','debit'=>'asset', 'amountIn'=>'assetIn', default=>null,
+                };
+                if ($field!==null && ($r[$field]??'')==='') $r[$field]=$currency;
+            }
             if ($dictionary) {
                 $field = in_array($dictionary,['category','source'],true)?'ref':$dictionary;
                 $id = $r[$field.'Id']??'';
