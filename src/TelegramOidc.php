@@ -81,12 +81,14 @@ final readonly class TelegramOidc
             && is_int($claims->iat??null) && $claims->iat<=$now && $claims->iat>=$now-600
             && is_string($claims->sub??null) && preg_match('/^[!-~]{1,255}$/D',$claims->sub)===1,self::INVALID,403);
 
-        $label = $claims->name??null;
-        $name = is_string($label) ? trim(mb_substr(preg_replace('/[\p{Cc}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u','',$label),0,80)) : '';
+        $clean = static fn($v)=>is_string($v) ? trim(mb_substr(preg_replace('/[\p{Cc}\x{202a}-\x{202e}\x{2066}-\x{2069}]/u','',$v),0,80)) : '';
+        $name = $clean($claims->name??null);
+        $firstName = $clean($claims->given_name??null);
+        if (!preg_match('/\S/u',$firstName)) $firstName = preg_split('/\s+/u',$name,2,PREG_SPLIT_NO_EMPTY)[0]??'';
         $username = $claims->preferred_username??null;
         if (!is_string($username) || !preg_match('/^[a-zA-Z0-9_]{1,64}$/D',$username)) $username = '';
         $id = $claims->id??null;
         $chat = (is_int($id) || is_string($id)) && preg_match('/^[1-9]\d{0,15}$/D',(string)$id) && $id<=4503599627370495;
-        return ['sub'=>$claims->sub,'name'=>$name,'username'=>$username,'chatId'=>$chat ? (int)$id : null];
+        return ['sub'=>$claims->sub,'name'=>$name,'firstName'=>$firstName,'username'=>$username,'chatId'=>$chat ? (int)$id : null];
     }
 }

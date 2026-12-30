@@ -102,6 +102,7 @@ final readonly class TelegramLogin
             [$subject,$user['auth_version']??null,$identity['chatId'],$identity['name'],$identity['username'],$row['digest']])===1,self::EXPIRED,410);
         $firstBook = $step==='choose' && $row['invitation']===null && $row['first_book'];
         return compact('step','invite','installationInvite','canCreate','firstBook')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
+            'firstName'=>$identity['firstName'],
             'telegramRequired'=>ResourcePolicy::installed()?->requiresTelegram() ?? false,
             'passkeys'=>getenv('DRENGI_ORIGIN') ? Passkeys::mode($row['passkeys']) : 'off',
             'otp'=>$local['otp']??$user['otp']??false];

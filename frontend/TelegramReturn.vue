@@ -104,8 +104,8 @@ async function exchange(){
       window.close()
       return
     }
-    if(result.firstBook)budget.value.profile=result.name||'Я'
-    profile.value=result.invite?.profile||result.name
+    if(result.firstBook)budget.value.profile=result.firstName||'Я'
+    profile.value=result.invite?.profile||(result.step==='choose'?result.firstName:result.name)
     if(result.step==='choose' && result.canCreate)choose(true)
     else choice.value=result.step
     if(result.step==='login'&&!result.invite&&!result.otp)await submit()

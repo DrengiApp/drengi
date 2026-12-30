@@ -41,8 +41,8 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes,server,rejec
     } else {
         $provider=match($data['sub']) {
             '100'=>TelegramFixture::transport('100','100',username:'Ira_Test'),
-            '103'=>TelegramFixture::transport('100','103','Лена',1234567103),
-            '104'=>TelegramFixture::transport('100','104','Миша',1234567104),
+            '103'=>TelegramFixture::transport('100','103','Лена Нова',1234567103),
+            '104'=>TelegramFixture::transport('100','104','Миша Нов',1234567104),
             '105'=>TelegramFixture::transport('100','105','Саша',1234567105),
             default=>TelegramFixture::transport('100',$data['sub'],str_repeat('Я',80),1234567890),
         };
@@ -494,6 +494,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes,server,rejec
   await press('Создать аккаунт и бюджет')
   await button('Настройки').waitFor()
   const first=await api(guest,'session')
+  assert.equal(first.user.telegramProfile.name,'Лена Нова')
   assert.ok(first.user.login===null && first.user.telegram && first.user.canCreateBook)
   assert.equal(first.books.length,1)
   assert.ok(first.books[0].admin && first.books[0].profile==='Елена' && first.books[0].name==='Семья')

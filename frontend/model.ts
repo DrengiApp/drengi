@@ -655,7 +655,7 @@ type Answers = {
   passkeyFinish:Overview&{book?:string;addedKeyId?:string};passkeyList:Overview&{keys:Passkey[]};passkeyRevoke:Overview&{keys:Passkey[]}
   signup:Overview; registrationSave:TelegramConfig&{remainingMs:number}; telegramUnlink:Overview
   telegramStart:{url:string}
-  telegramExchange:{step:'login'|'recover'|'link'|'choose'|'reauth';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;telegramRequired:boolean;passkeys:PasskeyMode;otp:boolean;name:string;username:string;login:string|null}
+  telegramExchange:{step:'login'|'recover'|'link'|'choose'|'reauth';invite:InviteInfo|null;installationInvite:InstallationInvite|null;canCreate:boolean;firstBook:boolean;telegramRequired:boolean;passkeys:PasskeyMode;otp:boolean;name:string;firstName:string;username:string;login:string|null}
   telegramComplete:{ok:true;book?:string;chat?:string;session?:Overview}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
