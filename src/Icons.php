@@ -128,7 +128,7 @@ final class Icons
             $png = self::png($pixels);
         }
         if ($png!==null) {
-            $existing = $db->fetchOne('SELECT id FROM icons WHERE png=? AND id<>?',[$png,$id??'']);
+            $existing = $db->fetchOne("SELECT id FROM icons WHERE book=current_setting('drengi.book') AND png=? AND id<>?",[$png,$id??'']);
             if ($existing!==false) throw new Problem('Эта иконка уже есть в галерее.',409,['existing'=>$existing]);
         }
         if ($id!==null) {
