@@ -70,7 +70,7 @@ export function telegramLabel({name,username,id}:TelegramProfile){
   return [name,username&&'@'+username,id&&'ID '+id].filter(Boolean).join(' · ')
 }
 export type User = {id:string;sessionId:string;masked:boolean;login:string|null;launcher:boolean;otp:boolean;recoveryLeft:number;installationOwner:boolean;passwordReset:boolean;telegram:boolean;telegramProfile?:TelegramProfile;
-  canCreateBook:boolean;canInviteUser:boolean;bookQuota?:{label:string;used:number;limit:number;owned:string[]}}
+  canCreateBook:boolean;canInviteUser:boolean;bookQuota?:{label:string;used:number;limit:number;owned:string[];counted?:string[];help?:string}}
 export type ResourceUsage = {label:string;used:number;limit:number;unit?:'bytes'}
 export const resourceLimit=shallowRef<{resource:string;message:string}>()
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}

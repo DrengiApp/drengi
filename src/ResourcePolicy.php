@@ -38,7 +38,7 @@ abstract class ResourcePolicy
     // Read-only. The staged archive is in pg_temp, the current book in public.
     abstract public function checkArchive(Connection $db, int $operations, bool $new, bool $undo): void;
 
-    /** @return array{label:string,used:int,limit:int,owned:list<string>} */
+    /** @return array{label:string,used:int,limit:int,owned:list<string>,counted?:list<string>,help?:string} */
     abstract public function account(Connection $db): array;
 
     /** @return list<array{label:string,used:int,limit:int,unit?:string}> */

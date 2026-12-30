@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref} from 'vue'
-import {account,api,books,bookTint,bookUrl,currencyList,prefs,savePreferences,state,useSession,type ResourceUsage} from './model'
+import {account,api,books,bookTint,bookUrl,currencyList,prefs,resourceLimit,savePreferences,state,useSession,type ResourceUsage} from './model'
+import {extension} from './extension'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Picker from './Picker.vue'
@@ -190,6 +191,7 @@ async function save(){
     <div v-if="quota" class="quotas">
       <div class="between"><strong>{{quota.label}}</strong><strong>{{quota.used}} из {{quota.limit}}</strong></div>
       <small v-if="full">Все места заняты. По приглашению по-прежнему можно вступить в чужой бюджет.</small>
+      <button v-if="full && state && extension && quota.help" class="link" @click="resourceLimit={resource:'books',message:quota.help}">Как освободить место</button>
       <details v-if="usage.length && state" :open="usage.some(row=>row.used>=row.limit*.8)">
         <summary>Лимиты бюджета «{{state.book.name}}»</summary>
         <div v-for="row in usage" :key="row.label" class="quota-item" :class="{near:row.used>=row.limit*.8}">
