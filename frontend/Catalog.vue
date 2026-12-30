@@ -56,7 +56,6 @@ useView(()=>({filters:{tab:tab.value,from:asset.value?priceDay.value:undefined},
 protect(()=>busy.value,()=>add.value&&(editing.value?!unchanged.value:!!name.value))
 let request=requestKey(), revision=0
 watch(tab,()=>{search.value='';archive.value=false})
-watch(search,()=>{archive.value=false})
 function reveal(id:string){
   const row=candidates.value.find(o=>o.id===id)
   if(!row)return
@@ -130,7 +129,7 @@ async function save(){
       <MyChoices :kind="tab" :options="candidates"/>
       <label class="inline muted micro" v-if="archive||hiddenCount"><input type="checkbox" v-model="archive">Показать скрытые{{q?' ('+hiddenCount+')':''}}</label>
     </div>
-    <div class="empty" v-if="!rows.length">Совпадений нет</div>
+    <div class="empty" v-if="!rows.length" role="status">{{hiddenCount?'Есть совпадения в скрытых':'Совпадений нет'}}</div>
     <div v-if="order.dragging&&order.source?.parent" class="root-target">
       <div @dragover.prevent="order.drop=undefined" @drop.prevent="order.move(null)"><Icon name="up"/>В корень</div>
     </div>

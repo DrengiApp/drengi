@@ -147,7 +147,7 @@ function pick(row?:TreeRow, keyboard=false){
   <Modal v-if="open" class="choice-modal" :title="label" @close="open=false">
     <div class="searchbox"><Icon name="search"/><input type="search" ref="input" autofocus autocomplete="off" :aria-label="'Найти · '+label"
        role="combobox" aria-expanded="true" :aria-haspopup="tree?'tree':'listbox'" :aria-controls="id" :aria-activedescendant="rows[current]&&(keyboard||chosen.includes(rows[current].id))?id+'-'+current:undefined" placeholder="Начни вводить название" v-model="text"
-       @input="all=false;position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"
+       @input="position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"
        @keydown.enter.stop.prevent="!$event.isComposing && pick(rows[current],true)"/></div>
     <div class="pick-list" :style="{'--levels':treeLevels(rows)}" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
       <component v-for="(r,i) of rows" :is="stars?'div':'button'" :type="stars?undefined:'button'" class="pick-value"
@@ -169,8 +169,8 @@ function pick(row?:TreeRow, keyboard=false){
         <Icon v-if="chosen.includes(r.id)" name="check" class="accent"/>
         <FavoriteButton v-if="stars" :kind="catalog(r)" :id="r.id" :tabindex="i===starIndex?0:-1"/>
       </component>
-      <p class="empty" v-if="!rows.length">Совпадений нет</p>
+      <p class="empty" v-if="!rows.length" role="status">{{hiddenCount?'Есть совпадения в скрытых':'Совпадений нет'}}</p>
     </div>
-    <label v-if="hiddenCount" class="inline muted micro"><input type="checkbox" v-model="all" @change="position">Показать скрытые{{query?' ('+hiddenCount+')':''}}</label>
+    <label v-if="all||hiddenCount" class="inline muted micro"><input type="checkbox" v-model="all" @change="position">Показать скрытые{{query?' ('+hiddenCount+')':''}}</label>
   </Modal>
 </template>
