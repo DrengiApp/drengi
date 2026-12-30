@@ -94,7 +94,8 @@ final class Starter
         DefaultArticles::install($db);
         $db->executeStatement("UPDATE books SET fee_category='fee' WHERE book=current_setting('drengi.book')");
         // Only the creator gets this marker. It is not editable through preferences or carried by an archive.
-        $db->executeStatement("UPDATE book_members SET preferences=preferences||jsonb_build_object('starter',?::text)
+        $db->executeStatement("UPDATE book_members SET preferences=preferences||jsonb_build_object('starter',?::text,
+            'welcome',CASE WHEN EXISTS(SELECT FROM my_books WHERE book<>current_setting('drengi.book')) THEN 'quick' ELSE 'first' END)
             WHERE book=current_setting('drengi.book') AND member='me'",[BookArchive::replacementState($db)['stamp']]);
     }
 }

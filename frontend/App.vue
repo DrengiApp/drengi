@@ -12,6 +12,7 @@ import Books from './Books.vue'
 import Settings from './Settings.vue'
 import {extension,version} from './extension'
 import OtpOffer from './OtpOffer.vue'
+import Welcome from './Welcome.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import Entry from './Entry.vue'
@@ -46,7 +47,7 @@ const settings=computed(()=>state.value?card.value.settings:localSettings.value)
 const menu=ref(false), logout=ref(false), problem=ref('')
 const op=computed(()=>card.value.op)
 const review=computed(()=>card.value.receipt)
-const reconcile=ref(''),reset=ref(0)
+const reconcile=ref(''),homeSaves=ref(0)
 const located=ref<JournalLocation&{op:string}>()
 watch(visitId,()=>{located.value=undefined;menu.value=false;reconcile.value='';directory.value=false})
 function position(place:JournalLocation){
@@ -79,6 +80,7 @@ watch(state,(v,previous)=>{
     return
   }
   importedPeople.value=false
+  homeSaves.value=0
   localSettings.value=undefined
   directory.value=menu.value=logout.value=false
   card.value={};reconcile.value=''
@@ -136,7 +138,7 @@ const go:Go=(to,preset)=>{
 }
 provide('tagReport',computed(()=>saving.value||review.value?undefined:go))
 function saved(d:string){
-  if(page.value==='home'){day.value=d;reset.value++}
+  if(page.value==='home'){day.value=d;homeSaves.value++}
   if(op.value)closeCard()
 }
 window.addEventListener('beforeunload',e=>{
@@ -198,8 +200,9 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
           <button class="link" @click="selectionZone=''">Мой пояс · {{zoneName(zone)}}</button>
         </div>
         <div v-show="page==='home'&&!routeError" class="workspace">
+          <Welcome v-if="!homeSaves&&!prefs.hideWelcome"/>
           <Entry ref="entry" @saved="saved" @busy="saving=$event" @reconcile="reconcile=$event"/>
-          <Journal ref="operations" v-if="page==='home'&&!routeError" :key="visitId" daily :keep-day="entry?.keepDay" :initial="filters" :saving="saving" :reset="reset"/>
+          <Journal ref="operations" v-if="page==='home'&&!routeError" :key="visitId" daily :keep-day="entry?.keepDay" :initial="filters" :saving="saving" :reset="homeSaves"/>
         </div>
         <template v-if="!routeError">
           <Balances v-if="page==='balances'" :key="visitId" wide :go="go"/>

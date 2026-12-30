@@ -25,4 +25,8 @@ if(show.value)history.replaceState({...history.state,offerOtp:false},'')
 .offer div {flex:1 1 270px}
 .offer p {font-size:.92rem;margin-top:3px}
 .offer button {min-height:42px}
+@media (max-width:374px) {
+  .offer {column-gap:10px}
+  .offer .soft {padding-inline:9px}
+}
 </style>

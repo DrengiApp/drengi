@@ -109,9 +109,9 @@ export type OAuthRequest = {client:string;redirect:string;deny:string;offline:bo
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
 export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
-  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;preferences:Partial<Preferences & typeof deviceDefaults>;access_id:string;
+  viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;welcome:'first'|'quick'|null;preferences:Partial<Preferences & typeof deviceDefaults>;access_id:string;
     bookId:string;idLocked:boolean};
-  book:{book:string;name:string;generation:string;viewStamp:string;can_undo:boolean;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
+  book:{book:string;name:string;generation:string;viewStamp:string;can_undo:boolean;first_operation_at:string|null;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
   merged:Merged[];zones:string[];instruments:Instrument[];assets:Asset[];objects:Item[];icons:Record<string,string>;iconTokens:Record<string,string>}
 
 export const state = shallowRef<Catalog>()
@@ -150,7 +150,7 @@ export const theme=computed({
     sync.postMessage({identity:id,theme:value})
   }
 })
-const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,debts:true,archive:false,zeros:false,includeExcluded:false,
+const defaults={headerColor:'',defaultAccount:'',receiptAuto:true,hideWelcome:false,debts:true,archive:false,zeros:false,includeExcluded:false,
   favoriteAccounts:[] as string[],favoriteCategories:[] as string[],favoriteSources:[] as string[],favoriteTags:[] as string[],favoriteAssets:[] as string[],
   dailyFollowForm:false,reportByAccount:false,balanceConvert:false,balanceUnit:'',reportUnit:'',statementUnit:'',reportCurrent:false,statementCurrent:false}
 const deviceDefaults={month:true,monthFolded:false,showAccountShortcuts:true,fineTime:false,
@@ -785,6 +785,9 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     const name=res.headers.get('Content-Disposition')?.match(/^attachment; filename="(Drengi-[a-z0-9_-]+\.(?:csv|xlsx|ods|drengi|zip)|receipt-[a-f0-9-]{36}\.(?:jpg|png|webp|pdf))"$/)?.[1]
     if(!name)throw new Failure('Не удалось получить имя файла. Повтори экспорт.')
     return new File([answer],name,{type:answer.type}) as Answer<K>
+  }
+  if(answer.firstJoin===true){
+    try { sessionStorage.setItem('drengi:joined',answer.book) } catch { /* Help remains available in Settings. */ }
   }
   if(action==='import' && answer.applied===true){
     if(answer.authors.length>1){

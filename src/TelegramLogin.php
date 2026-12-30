@@ -159,7 +159,7 @@ final readonly class TelegramLogin
                 if ($digest!==null) {
                     $book = $this->budgets->preview([],$digest)['book'];
                     if (!$this->db->fetchOne('SELECT 1 FROM my_books WHERE book=?',[$book])) {
-                        $this->budgets->join(['identity'=>$this->accounts->current([])['id'],'profile'=>$p['profile']??null],
+                        $out = $this->budgets->join(['identity'=>$this->accounts->current([])['id'],'profile'=>$p['profile']??null],
                             $this->accounts,digest:$digest);
                     }
                     $out['book'] = $book;

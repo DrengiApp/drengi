@@ -87,7 +87,8 @@ final readonly class Budgets
             throw new Problem('Доступ к бюджету изменился. Открой его заново.',403,['unavailable'=>true]);
         }
         $viewer['preferences'] = json_decode($viewer['preferences'],false,16,JSON_THROW_ON_ERROR);
-        unset($viewer['preferences']->starter);
+        $viewer['welcome'] = $viewer['preferences']->welcome??null;
+        unset($viewer['preferences']->starter,$viewer['preferences']->welcome);
         return $viewer+$access;
     }
 
@@ -159,7 +160,8 @@ final readonly class Budgets
             Problem::check((bool)$this->db->fetchOne('SELECT accept_invitation(?,?)',[$name,$member]),
                 'Профиль уже занят или у тебя есть другая запись в этом бюджете. Ссылка не принята.',409);
             ResourcePolicy::installed()?->joined($this->db);
-            return compact('book');
+            $firstJoin = !$invitation['returning_member'] && !$this->db->fetchOne('SELECT 1 FROM my_books WHERE book<>?',[$book]);
+            return compact('book','firstJoin');
         },true);
     }
 
@@ -402,7 +404,7 @@ final readonly class Budgets
                         ? $this->db->fetchOne("SELECT 1 FROM objects WHERE kind='account' AND id=?",[$value])
                         : $this->db->fetchOne('SELECT 1 FROM assets WHERE id=?',[$value]))),
                 'tags','debts','archive','zeros','includeExcluded','dailyFollowForm','reportByAccount',
-                'balanceConvert','reportCurrent','statementCurrent','receiptAuto' => is_bool($value),
+                'balanceConvert','reportCurrent','statementCurrent','receiptAuto','hideWelcome' => is_bool($value),
                 default => isset($favorites[$field]) && self::idList($value) && (!$value || count($value)===(int)$this->db->fetchOne(
                     "SELECT count(*) FROM ".$favorites[$field]." AND id IN (SELECT jsonb_array_elements_text(?::jsonb))",
                     [json_encode($value,JSON_THROW_ON_ERROR)])),

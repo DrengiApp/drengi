@@ -215,7 +215,7 @@ async function save(){
         <span>Основная валюта</span>
         <Picker v-model="main" label="Основная валюта нового бюджета" :options="currencyList"/>
       </div>
-      <small>Начнёшь с пустого журнала, наличных и карты. Других участников можно пригласить позже.</small>
+      <small>В бюджете уже будут счета и категории. Можно сразу записать покупку или перенести данные из файла.</small>
       <Notice :error="error"/>
       <button type="submit" class="primary" :disabled="busy">{{draft?'Создать бюджет':'Создать и открыть'}}</button>
     </form>

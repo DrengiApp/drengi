@@ -190,6 +190,15 @@ async function save(){
           </button>
         </template>
       </section>
+      <section class="settings-group">
+        <h3>Помощь</h3>
+        <div class="help flex wrap">
+          <a class="link" href="https://about.drengi.app/ru/docs/start/" target="_blank" rel="noopener noreferrer">Первый день в Дреньгах ↗</a>
+          <a class="link" href="https://about.drengi.app/ru/docs/model/" target="_blank" rel="noopener noreferrer">Как устроен учёт ↗</a>
+          <a class="link" href="https://about.drengi.app/ru/docs/import/" target="_blank" rel="noopener noreferrer">Как перенести данные ↗</a>
+          <a class="link" href="https://about.drengi.app/ru/docs/" target="_blank" rel="noopener noreferrer">Вся документация ↗</a>
+        </div>
+      </section>
       <small v-if="notice" role="status" class="mint">{{notice}}</small>
     </template>
     <component v-else-if="extension && state && screen==='resources'" :is="extension.book" v-model:busy="busy"/>
@@ -311,4 +320,5 @@ async function save(){
 .settings-group span small {margin-top:3px}
 .settings-group button>small {max-width:42%;text-align:right}
 .settings-group svg {color:var(--muted)}
+.help {gap:4px 18px}
 </style>
