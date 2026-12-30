@@ -290,11 +290,10 @@ async function transfer(file:File|null,review?:ArchivePreview,tagMode:TagMode=re
           <Icon name="add"/>Взять только операции
         </button>
         <div v-if="preview.canConvert && preview.file" class="field">
-          <button type="button" class="primary" :disabled="!!pending" @click="download(preview.file)">
+          <button type="button" class="link" :disabled="!!pending" @click="download(preview.file)">
             <Icon name="download"/>Скачать .drengi без замены
           </button>
           <small v-if="converted" class="mint" role="status">Файл передан браузеру. Данные бюджета не изменились.</small>
-          <small v-else>В файл попадут данные из выбранной выгрузки. Текущий бюджет останется без изменений.</small>
           <Notice :error="error"/>
         </div>
         <table>
