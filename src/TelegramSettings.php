@@ -89,6 +89,8 @@ final readonly class TelegramSettings
         if ($action==='registrationSave') {
             $mode = $p['registration']??null;
             Problem::check(in_array($mode,['invite','telegram','open'],true),'Выбери режим регистрации.');
+            Problem::check($mode!=='open' || !ResourcePolicy::installed()?->requiresTelegram(),
+                'На этой установке регистрация доступна только через Telegram.',403);
             Problem::check($mode!=='telegram' || $row['enabled'],'Сначала настрой вход через Telegram.');
             $version = $this->db->fetchOne('UPDATE installation_telegram SET registration=?,version=gen_random_uuid()
                 WHERE version=? RETURNING version',[$mode,$version]);

@@ -20,6 +20,9 @@ abstract class ResourcePolicy
         return self::installed() ?? throw new Problem('Раздел недоступен в этой сборке.',404);
     }
 
+    // Registration and permanent account binding. Existing users can still add a backup password.
+    public function requiresTelegram(): bool { return false; }
+
     // Installation owner with fresh verification, current member, or an independent signed notification.
     public function manage(Connection $db, #[\SensitiveParameter] array $p): array { throw new Problem('Раздел недоступен.',404); }
     public function book(Connection $db, array $viewer, array $p, bool $write): array|\Closure { throw new Problem('Раздел недоступен.',404); }

@@ -52,6 +52,7 @@ module.exports=async({browser,page,origin,sql,php,click,checkThemes,server,rejec
   const fixture=data=>php(script.replace("require 'vendor/autoload.php';",
     "$data=json_decode(base64_decode('"+Buffer.from(JSON.stringify(data)).toString('base64')+"'),true);require 'vendor/autoload.php';"))
   await guest.goto(origin)
+  assert.ok(!(await api(guest,'session')).telegramRequired)
   await api(guest,'signup',{login:'guest',password:randomUUID()},403)
   await api(guest,'telegramStart',{intent:'login'},403)
   const viewport=page.viewportSize()

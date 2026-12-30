@@ -269,14 +269,19 @@ final class Api
                 return $this->telegramLogin($request,$action,$p,$db,$accounts,$budgets);
             }
             $user = $accounts->current($p,in_array($action,['session','signIn','register','signup','setup'],true));
+            $telegramRequired = ResourcePolicy::installed()?->requiresTelegram() ?? false;
             if ($action==='session') {
                 $out = $user ? $accounts->overview() : ['user'=>null,'books'=>[]];
+                if ($telegramRequired) $out['telegramRequired'] = true;
                 if ($server && !$user && (new Installation($db))->pending()) {
                     $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
                 }
                 $out += $db->fetchAssociative('SELECT registration,login_box IS NOT NULL AS "telegramLogin",
                     first_book AS "firstBook" FROM login_options');
                 return new JsonResponse($out);
+            }
+            if ($telegramRequired && ($action==='signup' || $action==='register')) {
+                throw new Problem('На этой установке зарегистрироваться можно только через Telegram.',403);
             }
             if ($action==='signup') {
                 Problem::check(!$user && (!$server || !(new Installation($db))->pending()),'Регистрация недоступна.',403);

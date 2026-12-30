@@ -89,10 +89,11 @@ export type TelegramAccess = {version:string;username:string;linked:boolean;enab
 type AiUsage = {telegram:boolean;receipts:boolean;receiptItems:boolean}
 export type AiConfig = AiUsage&{version:string|null;own:boolean;base:string;model:string;voice:string;shared:(AiUsage&{base:string})|null}
 export const telegramLogin=ref(false)
+export const telegramRequired=ref(false)
 export const registration=ref<Registration>('invite')
 export const offerFirstBook=ref(false)
 export const firstBookFields=()=>({name:'Личный бюджет',profile:'',main:'eur'})
-type Overview = {registration?:Registration;telegramLogin?:boolean;firstBook?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;headerColor:string;ids:string[]}[];setup?:boolean;zones?:string[]}
+type Overview = {registration?:Registration;telegramLogin?:boolean;telegramRequired?:boolean;firstBook?:boolean;user:User|null;books:{book:string;name:string;profile:string;admin:boolean;headerColor:string;ids:string[]}[];setup?:boolean;zones?:string[]}
 export type Person = {id:string;name:string;icon:string|null;active:boolean;admin:boolean;linked:boolean;service:boolean;timezone?:string|null;assigned_to:string|null;canResetOtp?:boolean}
 export type ApiKey = {id:string;member:string;name:string;created:number;lastUsed:number|null;trackedSince:number|null
   redirect?:string;expires?:number|null;canExtend?:boolean
@@ -823,6 +824,7 @@ export async function startTelegram(intent:'login'|'link'|'recover',back?:'prefe
 }
 export function useSession(info:Overview){
   if(info.registration)registration.value=info.registration
+  if(info.telegramRequired!==undefined)telegramRequired.value=info.telegramRequired
   if(info.telegramLogin!==undefined)telegramLogin.value=info.telegramLogin
   if(info.firstBook!==undefined)offerFirstBook.value=info.firstBook
   setupZones.value=info.setup ? info.zones : undefined

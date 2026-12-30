@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref} from 'vue'
-import {api,Failure,registration,type AiConfig,type InstallationInvites,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
+import {api,Failure,registration,telegramRequired,type AiConfig,type InstallationInvites,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
 import Icon from './Icon.vue'
 import AiConnection from './AiConnection.vue'
 import InstallationStatsView from './InstallationStats.vue'
@@ -134,9 +134,10 @@ void load()
               <input v-model="mode" type="radio" name="registration" value="telegram" :disabled="!config.enabled">
               <span>Свободная через Telegram<small v-if="!config.enabled">Сначала настрой вход в разделе «Telegram-бот».</small></span>
             </label>
-            <label><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
+            <label v-if="!telegramRequired"><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
           </fieldset>
-          <small v-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
+          <small v-if="telegramRequired">Для регистрации, в том числе по приглашению, нужен Telegram. Привязка к аккаунту постоянная.</small>
+          <small v-else-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
           <Notice :error="error"/>
           <small v-if="saved && mode===config.registration" role="status" class="mint">Режим регистрации сохранён</small>
           <button v-if="mode!==config.registration" class="primary" :disabled="busy">Сохранить регистрацию</button>
