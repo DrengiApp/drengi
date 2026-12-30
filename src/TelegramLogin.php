@@ -53,7 +53,7 @@ final readonly class TelegramLogin
     {
         $state = $p['state']??null;
         Problem::check(is_string($state) && preg_match('/^[a-f0-9]{64}$/D',$state) && strlen($verifier)===64,self::EXPIRED,410);
-        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id,o.chat_name,o.first_book FROM telegram_attempts a
+        $row = $this->db->fetchAssociative("SELECT a.*,o.registration,o.bot_id,o.chat_name,o.first_book,o.passkeys FROM telegram_attempts a
             JOIN login_options o USING(version) WHERE a.digest=? AND a.version=? AND a.expires>clock_timestamp()
             AND (a.session_digest IS NULL OR a.session_digest=current_setting('drengi.session'))".
             ($lock?' FOR UPDATE OF a':''),[hash('sha256',$state.$verifier),$this->version]);
@@ -102,6 +102,8 @@ final readonly class TelegramLogin
             [$subject,$user['auth_version']??null,$identity['chatId'],$identity['name'],$identity['username'],$row['digest']])===1,self::EXPIRED,410);
         $firstBook = $step==='choose' && $row['invitation']===null && $row['first_book'];
         return compact('step','invite','installationInvite','canCreate','firstBook')+['name'=>$identity['name'],'username'=>$identity['username'],'login'=>$local['login']??null,
+            'telegramRequired'=>ResourcePolicy::installed()?->requiresTelegram() ?? false,
+            'passkeys'=>getenv('DRENGI_ORIGIN') ? Passkeys::mode($row['passkeys']) : 'off',
             'otp'=>$local['otp']??$user['otp']??false];
     }
 
@@ -177,7 +179,7 @@ final readonly class TelegramLogin
                 if ($linked && $row['chat_name'] && in_array($choice,['link','connect'],true)) $out['chat'] = $row['chat_name'];
             }
             $this->db->executeStatement('DELETE FROM telegram_attempts WHERE digest=?',[$row['digest']]);
-            if ($choice==='reauth') $out['session'] = $this->accounts->overview();
+            if ($choice==='reauth' || isset($out['chat'])) $out['session'] = $this->accounts->overview();
             return $out+['ok'=>true];
         });
     }

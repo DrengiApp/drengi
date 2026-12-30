@@ -283,6 +283,7 @@ final class TelegramLoginTest extends TestCase
         self::assertFalse($this->db->fetchOne('SELECT chat_id FROM telegram_links'));
         $result = $flow->complete($link+['currentPassword'=>$password],$this->verifier);
         self::assertArrayNotHasKey('chat',$result);
+        self::assertArrayNotHasKey('session',$result);
         self::assertTrue($this->accounts->current([])['telegram']);
         self::assertSame('Ира',$this->accounts->overview()['user']['telegramProfile']['name']);
         self::assertSame(9876543210,$this->db->fetchOne('SELECT chat_id FROM telegram_links'));
@@ -390,7 +391,9 @@ final class TelegramLoginTest extends TestCase
         $flow = $this->flow();
         $p = $this->begin($flow);
         $flow->exchange($p,$this->verifier);
-        $flow->complete($p+['choice'=>'connect','login'=>'fixture','password'=>$password],$this->verifier);
+        $result = $flow->complete($p+['choice'=>'connect','login'=>'fixture','password'=>$password],$this->verifier);
+        self::assertSame('TestBot',$result['chat']);
+        self::assertEqualsCanonicalizing(['personal','other'],array_column($result['session']['books'],'book'));
         $identity = $this->accounts->current([])['id'];
         $access = new TelegramAccess($db);
         $settings = fn(string $book, ?array $input=null)=>Database::inBook($db,$book,

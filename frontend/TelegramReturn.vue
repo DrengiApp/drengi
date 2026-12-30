@@ -9,9 +9,23 @@ import RegistrationInvite from './RegistrationInvite.vue'
 
 const {callback}=defineProps<{callback:URLSearchParams}>()
 const state=callback.get('state')
+const host=location.host
 const flow=ref<Awaited<ReturnType<typeof api<'telegramExchange'>>>>()
 const done=ref<Awaited<ReturnType<typeof api<'telegramComplete'>>>>()
-const choice=ref<'login'|'link'|'recover'|'register'|'connect'>('login')
+const choice=ref<'login'|'link'|'recover'|'register'|'connect'|'choose'>('login')
+let book='',section=''
+try{
+  const saved=sessionStorage.getItem('drengi:telegramReturn')
+  sessionStorage.removeItem('drengi:telegramReturn')
+  if(saved)[book,section]=saved.split('#')
+}catch{ /* The default page also works without storage. */ }
+const chatBooks=computed(()=>{
+  const books=done.value?.session?.books||[]
+  const target=done.value?.book||book
+  const current=target && findBook(target,books)
+  return current?[current]:books
+})
+const preferences=(id:string)=>bookUrl(id)+'#settings/preferences'
 const profile=ref(''),login=ref(''),password=ref(''),otp=ref(''),error=ref('')
 const agreed=ref(false),challenge=ref(false),visible=ref(false),busy=ref(false)
 const invite=computed(()=>flow.value?.invite)
@@ -23,6 +37,7 @@ const tooLong=computed(()=>password.value.length>256 && [...password.value].leng
 const action=computed(()=>{
   if(choice.value==='recover')return 'Сменить пароль'
   if(firstBook.value)return 'Создать аккаунт и бюджет'
+  if(choice.value==='connect'&&!invite.value)return 'Подключить Telegram и войти'
   const verb=linking.value?'Подключить Telegram':choice.value==='register'?'Создать аккаунт':'Войти'
   return invite.value?verb+' и присоединиться':verb
 })
@@ -37,22 +52,20 @@ function choose(create:boolean){
 async function leave(){
   let target=done.value?.book?bookUrl(done.value.book):'/'
   try{
-    const [book,section]=sessionStorage.getItem('drengi:telegramReturn')?.split('#')||[]
-    sessionStorage.removeItem('drengi:telegramReturn')
     if(done.value && !done.value.book && choice.value!=='register'){
-      const current=book && findBook(book,(await api('session')).books)
+      const current=book && findBook(book,(done.value.session??await api('session')).books)
       if(section && operationLink('#'+section))target='/#'+section
       else if(book)target=bookUrl(current?current.ids[0]:book)
       if(section && (viewLink('#'+section)||section==='change-password'||(current && section==='preferences')))target+='#'+section
     }
-  }catch{ /* The default page also works without storage or a saved budget. */ }
+  }catch{ /* Fall back to the default page if the session cannot be refreshed. */ }
   if(done.value && choice.value==='register')return openNewAccount(done.value.book)
   // Even a hash-only return must leave the callback and load the new session.
   history.replaceState(null,'',target)
   location.reload()
 }
 async function submit(){
-  if(!flow.value||busy.value||tooLong.value||(linking.value&&!agreed.value))return
+  if(!flow.value||choice.value==='choose'||busy.value||tooLong.value||(linking.value&&!agreed.value))return
   busy.value=true;visible.value=false;error.value=''
   try{
     const data=choice.value==='link'?{currentPassword:password.value}:
@@ -93,7 +106,7 @@ async function exchange(){
     }
     if(result.firstBook)budget.value.profile=result.name||'Я'
     profile.value=result.invite?.profile||result.name
-    if(result.step==='choose')choose(result.canCreate)
+    if(result.step==='choose' && result.canCreate)choose(true)
     else choice.value=result.step
     if(result.step==='login'&&!result.invite&&!result.otp)await submit()
   }catch(e){error.value=(e as Error).message}
@@ -113,9 +126,19 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
 <template>
   <template v-if="done && (linking || choice==='recover')">
     <h1 role="status">{{linking?'Telegram подключён':'Пароль изменён'}}</h1>
-    <p>Остальные сеансы завершены.</p>
-    <p v-if="done.chat">Бот @{{done.chat}} уже узнает тебя в личном чате.
-      Чтобы разрешить ему доступ, выбери бюджет и открой «Настройки → Я в бюджете → Предпочтения».</p>
+    <small>{{linking?'(А ещё остальные сеансы завершены)':'Остальные сеансы завершены.'}}</small>
+    <template v-if="done.chat">
+      <p>Бот <a class="mint" :href="'https://t.me/'+done.chat" target="_blank" rel="noopener noreferrer">@{{done.chat}}</a> узнает тебя в личке.</p>
+      <template v-if="chatBooks.length">
+        <p>Чтобы разрешить ему работать с твоим бюджетом, открой
+          <a v-if="chatBooks.length===1" class="mint" :href="preferences(chatBooks[0].ids[0])">«Настройки → Я в бюджете → Предпочтения»</a><span v-else>«Настройки → Я в бюджете → Предпочтения»</span>.
+          Поставь галочку «Разрешить управление бюджетом» и нажми «Разрешить доступ».</p>
+        <div v-if="chatBooks.length>1" class="stack">
+          <a v-for="b in chatBooks" :key="b.book" class="identity mint" :href="preferences(b.ids[0])">Предпочтения · <bdi>{{b.name}}</bdi></a>
+        </div>
+      </template>
+      <p v-else>{{done.session?.user?.canCreateBook?'Создай бюджет или прими приглашение в чужой.':'Прими приглашение в бюджет.'}} Потом сможешь разрешить боту работать с ним в «Настройки → Я в бюджете → Предпочтения».</p>
+    </template>
     <button class="primary" @click="leave">Готово</button>
   </template>
   <p v-else-if="done" role="status">Открываю Дреньги…</p>
@@ -132,7 +155,9 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
     <div class="field">
       <small>Telegram<span v-if="flow.name"> · <bdi>{{flow.name}}</bdi></span><bdi v-if="flow.username"> · @{{flow.username}}</bdi></small>
       <h1 v-if="firstBook">Первый бюджет</h1>
-      <h1 v-else-if="!flow.installationInvite">{{invite?'Приглашение в бюджет «'+invite.name+'»':choice==='recover'?'Восстановление пароля':choice==='link'?'Подключение Telegram':'Вход в Дреньги'}}</h1>
+      <h1 v-else-if="invite">Приглашение в бюджет «{{invite.name}}»</h1>
+      <h1 v-else-if="linking">Подключение Telegram</h1>
+      <h1 v-else-if="!flow.installationInvite">{{choice==='recover'?'Восстановление пароля':choice==='login'?'Вход в Дреньги':'Telegram подтверждён'}}</h1>
     </div>
     <template v-if="invite">
       <p v-if="invite.assigned">Твой профиль — <strong>{{invite.profile}}</strong>. Он сохранит авторство прежних операций.</p>
@@ -144,11 +169,16 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <button class="soft" :aria-pressed="choice==='register'" :disabled="busy" @click="choose(true)">Новый аккаунт</button>
         <button class="soft" :aria-pressed="choice==='connect'" :disabled="busy" @click="choose(false)">Уже есть аккаунт</button>
       </div>
-      <p v-else-if="invite?.returning_member">Войди в прежний аккаунт этого участника.</p>
-      <p v-else-if="invite">По этой ссылке можно присоединиться только с существующим аккаунтом. Войди в него, чтобы подключить Telegram.</p>
-      <p v-else>Регистрация доступна по приглашению. Если у тебя уже есть аккаунт, подключи к нему Telegram.</p>
+      <template v-else-if="choice==='choose'">
+        <p>На <bdi>{{host}}</bdi> к этому Telegram пока не привязан аккаунт Дренег.</p>
+        <p v-if="invite?.returning_member">Чтобы вернуть доступ, войди в прежний аккаунт этого участника.</p>
+        <p v-else-if="invite">По этой ссылке можно присоединиться только с существующим аккаунтом.</p>
+        <p v-else>Для регистрации открой ссылку из приглашения в Дреньги или в бюджет.</p>
+        <button class="primary" @click="choose(false)">Уже есть аккаунт</button>
+        <button class="soft" @click="leave">Отмена</button>
+      </template>
     </template>
-    <form :id="'auth-telegram-'+choice" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
+    <form v-if="choice!=='choose'" :id="'auth-telegram-'+choice" class="stack credentials" method="post" :aria-busy="busy" @submit.prevent="submit">
       <input v-if="flow.login" type="hidden" name="username" autocomplete="username" :value="flow.login">
       <label v-if="invite && !invite.assigned" class="field">Имя в этом бюджете
         <input v-model="profile" name="profile" autocomplete="nickname" required maxlength="80" pattern=".*\S.*">
@@ -158,13 +188,17 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <small v-else>Логин и пароль можно добавить позже в настройках.</small>
       </template>
       <p v-if="choice==='link'">Аккаунт Дренег · <strong>{{flow.login}}</strong></p>
+      <template v-if="choice==='connect'">
+        <p>Введи логин и пароль от Дренег на <bdi>{{host}}</bdi>. В следующий раз сможешь войти через этот Telegram.</p>
+        <small v-if="!flow.telegramRequired && flow.passkeys!=='off'">Входишь только с ключом? Нажми «Отмена», войди с ключом и задай логин и пароль в настройках аккаунта.</small>
+      </template>
       <small v-if="linking || choice==='register'">Владелец установки увидит твоё имя, @username и ID в Telegram.</small>
       <small v-if="choice==='recover'">Введи новый пароль и код из приложения. После смены пароля остальные сеансы завершатся.</small>
       <label v-if="choice==='connect'" class="field">Логин
         <input v-model="login" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" :spellcheck="false" required maxlength="64">
       </label>
       <div v-if="newPassword || linking" class="field">
-        <label for="telegram-password">{{choice==='link'?'Текущий пароль':choice==='recover'?'Новый пароль':'Пароль'}}</label>
+        <label for="telegram-password">{{choice==='recover'?'Новый пароль':'Пароль от Дренег'}}</label>
         <small v-if="newPassword">Минимум 15 символов. Можно использовать фразу с пробелами.</small>
         <div class="password-field">
           <input id="telegram-password" v-model="password" :type="visible?'text':'password'" required name="password"
@@ -178,10 +212,15 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <small v-if="tooLong" class="warn" role="alert">Пароль слишком длинный. Максимум 256 символов.</small>
       </div>
       <OtpField v-if="challenge||flow.otp||choice==='recover'" v-model="otp" :allow-recovery="choice==='login'" :focus="challenge||(choice==='login'&&!invite)"/>
-      <label v-if="linking" class="inline"><input type="checkbox" required v-model="agreed">Разрешить вход через этот Telegram и завершить остальные сеансы</label>
+      <small v-if="linking">Остальные сеансы Дренег завершатся. <strong v-if="flow.telegramRequired">Отвязать Telegram потом нельзя.</strong></small>
+      <label v-if="linking" class="inline"><input type="checkbox" required v-model="agreed">Подтверждаю привязку к этой телеге</label>
       <Notice :error="error"/>
       <button class="primary" type="submit" :disabled="busy||tooLong">{{busy?'Подожди…':action}}</button>
       <button class="soft" type="button" :disabled="busy" @click="leave">Отмена</button>
     </form>
   </template>
 </template>
+
+<style scoped>
+a {text-decoration:underline;text-underline-offset:3px}
+</style>
