@@ -408,6 +408,9 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 }
 .searchbox {flex:1;gap:8px;padding:0 10px;min-height:39px;color:var(--muted)}
 .searchbox input {min-height:0;flex:1;background:transparent;border:none;border-radius:0;color:var(--ink);font-size:.94rem;padding:9px 0}
+.pick-create {padding:7px 10px;min-height:42px;flex:none;text-align:left}
+.pick-list .empty:has(+.pick-create) {padding:16px 0 0;margin:0}
+.pick-list .empty+.pick-create {align-self:center}
 .pick-list {display:flex;flex-direction:column;overscroll-behavior:contain;overflow:auto;max-height:clamp(106px,55dvh,520px);border-block:1px solid var(--rule);padding:5px 0;scrollbar-width:thin}
 .pick-value {display:flex;align-items:center;gap:10px;border-radius:9px;padding:10px;min-height:42px;flex:none;overflow-wrap:anywhere;cursor:pointer;font-weight:500;line-height:1.25}
 .favorite[aria-pressed=true] .icon {color:var(--gold);fill:currentColor}

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,useId,watch} from 'vue'
-import {allowed,api,bootstrap,changes,cutLabel,Failure,hidden,mainAsset,path,preferred,requestKey,
+import {allowed,api,bootstrap,changes,cutLabel,Failure,hidden,items,mainAsset,path,preferred,requestKey,
   toast,unitOptions,units,type Line} from './model'
 import {amount,decimal} from './money'
 import {useData} from './useData'
+import {useCatalogRevision} from './catalog'
 import {protect} from './navigation'
 import History from './History.vue'
 import Icon from './Icon.vue'
@@ -16,7 +17,7 @@ const p=defineProps<{account:string}>()
 const emit=defineEmits<{close:[];saved:[version:number,previous:number]}>()
 type Row={key:number;old?:Line;asset:string;value:string;remove?:boolean;error?:string}
 const {data,error,loading}=useData('openings',()=>({account:p.account}))
-const rows=ref<Row[]>([]),revision=ref<number>()
+const rows=ref<Row[]>([]),revision=useCatalogRevision()
 const busy=ref(false),problem=ref(''),exception=ref(false),reveal=ref(false)
 const request=requestKey(),prefix=useId(),history=ref('')
 const stale=computed(()=>revision.value!==data.value?.revision)
@@ -134,7 +135,7 @@ async function save(once=false){
             </div>
             <div class="field">
               <span>Валюта</span>
-              <Picker v-model="row.asset" :options="options(row)" :label="'Валюта остатка '+(i+1)" @pick="row.error='';exception=false"/>
+              <Picker create="asset" :asset-rules="items[p.account].allowed" v-model="row.asset" :options="options(row)" :label="'Валюта остатка '+(i+1)" @pick="row.error='';exception=false"/>
             </div>
             <button v-if="row.old" type="button" class="link muted" aria-haspopup="dialog" :aria-label="'История остатка · '+units[row.old.asset]?.code"
               @click="history=row.old.op"><Icon name="history" :size="16"/>История</button>

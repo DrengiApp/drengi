@@ -620,11 +620,11 @@ async function submit(once=false){
         <p v-if="dateError" :id="dateErrorId" class="warn" role="alert">{{dateError}}</p>
         <div v-if="split" class="pick-row with-article common-fields">
           <div class="field"><span>Счёт для всех</span>
-            <Picker label="Счёт для всех" glyph="wallet" :options="accounts" :model-value="commonAccount"
+            <Picker label="Счёт для всех" glyph="wallet" :options="accounts" create="account" :model-value="commonAccount"
               placeholder="Разные счета" @pick="setAll('account',$event)"/>
           </div>
           <div class="field"><span>{{article}} для всех</span>
-            <Picker :label="article+' для всех'" glyph="catalog" :options="refs" :model-value="commonRef"
+            <Picker :label="article+' для всех'" glyph="catalog" :options="refs" :create="refKind(mode)" :model-value="commonRef"
               :placeholder="mode==='income'?'Разные источники':'Разные категории'" @pick="setAll('ref',$event)"/>
           </div>
           <AccountShortcuts v-if="prefs.showAccountShortcuts" :account="commonAccount||''" label="Избранные счета для всех позиций" @pick="setAll('account',$event)"/>
@@ -637,7 +637,7 @@ async function submit(once=false){
               <div class="flex">
                 <input class="amount-input" v-model="p.n" :aria-label="i?'Сумма позиции '+(i+1):'Сумма'" inputmode="decimal" placeholder="0,00" maxlength="100" required @keydown="amountKey">
                 <button v-if="!split && !d.convert" class="iconbtn" title="Калькулятор" aria-label="Калькулятор" type="button" @click="calc=!calc"><Icon name="cal" :size="19"/></button>
-                <Picker v-model="p.asset" label="Валюта" :options="unitOptions" :preferred="[mainAsset,preferred(p.account)]" @pick="p.manual=true" small/>
+                <Picker v-model="p.asset" label="Валюта" :options="unitOptions" create="asset" :preferred="[mainAsset,preferred(p.account)]" @pick="p.manual=true" small/>
               </div>
             </div>
             <template v-if="d.convert">
@@ -646,7 +646,7 @@ async function submit(once=false){
                 <span class="caption">{{mode==='exchange'?'Купили':'Зачислить'}}</span>
                 <div class="flex">
                   <input class="amount-input received" aria-label="Сумма зачисления" v-model="d.received" inputmode="decimal" required placeholder="0,00" maxlength="100">
-                  <Picker v-model="d.second" label="Валюта зачисления" :options="unitOptions" small/>
+                  <Picker v-model="d.second" label="Валюта зачисления" :options="unitOptions" create="asset" small/>
                 </div>
               </div>
             </template>
@@ -668,8 +668,8 @@ async function submit(once=false){
               <button class="iconbtn" type="button" :aria-label="'Убрать позицию '+(i+1)" title="Убрать позицию" @click="removePart(i)"><Icon name="close"/></button>
             </div>
             <div class="part-fields flex wrap">
-              <Picker v-if="!commonAccount||expanded===p" label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" small/>
-              <Picker v-if="!commonRef||expanded===p" :label="article" glyph="catalog" v-model="p.ref" :options="refs" small/>
+              <Picker v-if="!commonAccount||expanded===p" label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" create="account" @pick="pickAccount(p,$event)" small/>
+              <Picker v-if="!commonRef||expanded===p" :label="article" glyph="catalog" v-model="p.ref" :options="refs" :create="refKind(mode)" small/>
               <label v-if="commonTime===undefined||expanded===p||p.date" class="clock" :title="zone">
                 <Icon name="time" :size="15"/><span v-if="p.date">{{iso(p.date)}}</span>
                 <input type="time" :value="clockOf(p)" :step="clockOf(p).length>5?1:60" :aria-label="'Время позиции '+(i+1)" :disabled="dateText!==null"
@@ -680,15 +680,15 @@ async function submit(once=false){
           </template>
           <div v-else class="pick-row" :class="{betweenAccounts:mode==='transfer','with-article':!paired}">
             <div class="field"><span>{{mode==='income'?'На счёт':mode==='exchange'?'Счёт обмена':'Со счёта'}}</span>
-              <Picker label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" @pick="pickAccount(p,$event)" :quick-submit="!paired" @confirm="submit()"/>
+              <Picker label="Счёт" :model-value="p.account" glyph="wallet" :options="accounts" create="account" @pick="pickAccount(p,$event)" :quick-submit="!paired" @confirm="submit()"/>
             </div>
             <div v-if="!paired" class="field"><span>{{article}}</span>
-              <Picker :label="article" glyph="catalog" v-model="p.ref" :options="refs" quick-submit @confirm="submit()"/>
+              <Picker :label="article" glyph="catalog" v-model="p.ref" :options="refs" :create="refKind(mode)" quick-submit @confirm="submit()"/>
             </div>
             <template v-if="mode==='transfer'">
               <button type="button" class="swap iconbtn" title="Поменять счета местами" aria-label="Поменять счета местами" @click="swap" :disabled="d.convert && d.hasFee && !!d.commission.n"><Icon name="transfer"/></button>
               <div class="field"><span>На счёт</span>
-                <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts"/>
+                <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts" create="account"/>
               </div>
             </template>
             <template v-if="prefs.showAccountShortcuts">
@@ -728,12 +728,12 @@ async function submit(once=false){
         <div v-if="d.hasFee" class="fee">
           <div class="flex">
             <input type="text" inputmode="decimal" required v-model="d.commission.n" maxlength="100" placeholder="Сумма комиссии" aria-label="Комиссия">
-            <Picker :model-value="fee.asset" @pick="d.commission.asset=$event" :options="unitOptions" label="Валюта комиссии" small
+            <Picker :model-value="fee.asset" @pick="d.commission.asset=$event" :options="unitOptions" create="asset" label="Валюта комиссии" small
               :preferred="[mainAsset,first.asset,d.convert?d.second:'',preferred(fee.account)]"/>
           </div>
           <div class="pick-row">
-            <div class="field"><span>Списать комиссию с</span><Picker label="Счёт комиссии" :model-value="fee.account" @pick="d.commission.account=$event" :options="accounts"/></div>
-            <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')"/></div>
+            <div class="field"><span>Списать комиссию с</span><Picker label="Счёт комиссии" :model-value="fee.account" @pick="d.commission.account=$event" :options="accounts" create="account"/></div>
+            <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')" create="category"/></div>
           </div>
           <div class="fee-note">
             <TagInput :model-value="d.commission.note" @update:model-value="changeNote(d.commission,$event)" label="Комментарий к комиссии" quick @confirm="submit()"/>

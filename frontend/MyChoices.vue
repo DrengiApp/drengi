@@ -47,7 +47,7 @@ function move(row:TreeRow,step:number,event:MouseEvent){
     <small>Только для меня в бюджете «{{state!.book.name}}»</small>
     <div v-if="kind==='account'" class="field">
       <span>Счёт по умолчанию</span>
-      <Picker v-model="prefs.defaultAccount" :options="accounts.filter(a=>!a.hidden)" label="Счёт по умолчанию" empty="Автоматически"/>
+      <Picker create="account" v-model="prefs.defaultAccount" :options="accounts.filter(a=>!a.hidden)" label="Счёт по умолчанию" empty="Автоматически"/>
     </div>
     <h3>{{headings[kind]}}</h3>
     <label v-if="kind==='account'" class="inline"><input type="checkbox" v-model="prefs.showAccountShortcuts">Показывать избранные счета в форме ввода</label>
@@ -64,7 +64,6 @@ function move(row:TreeRow,step:number,event:MouseEvent){
         <FavoriteButton :kind="kind" :id="r.id"/>
       </div>
     </div>
-    <Picker v-if="available.length" :options="available" show-all :label="labels[kind]" placeholder="Добавить в избранное" glyph="add" model-value="" @update:model-value="$event && toggleFavorite(kind,$event)"/>
-    <p v-else-if="!rows.length" class="muted">Пока нечего добавить</p>
+    <Picker :create="kind" :allow-folder="kind==='account'" :options="available" show-all :label="labels[kind]" placeholder="Добавить в избранное" glyph="add" model-value="" @update:model-value="$event && toggleFavorite(kind,$event)"/>
   </Modal>
 </template>

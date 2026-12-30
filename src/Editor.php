@@ -50,6 +50,9 @@ final class Editor
             [$action,$data] = ApiCatalog::command($this->db,$this->read,$data,$apiKeyId);
         }
         $objectSettings = $action==='settings' && isset($data['object']);
+        if (($action==='add' || $action==='icon') && isset($data['revision'])) {
+            Problem::check($this->read->version()===$data['revision'], 'Данные изменились. Открой настройки заново.',409);
+        }
         if ($action==='move' || $action==='remove' || $objectSettings) {
             $revision = $data['revision'] ?? null;
             Problem::check(is_int($revision) && $revision >= $this->read->catalogVersion() && $revision <= $this->read->version(),
@@ -111,9 +114,6 @@ final class Editor
                 [$op,$before,$result] = CatalogTree::move($this->db,$id,$data['parent'],$anchor,$after);
             }
         } elseif ($action === 'icon') {
-            if (isset($data['revision'])) {
-                Problem::check($this->read->version()===$data['revision'], 'Данные изменились. Открой настройки заново.',409);
-            }
             [$op,$before,$result] = Icons::edit($this->db,$data,$apiKeyId!==null);
         } else {
             Problem::check(in_array($action, ['save','void'], true));

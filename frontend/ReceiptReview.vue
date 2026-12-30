@@ -296,11 +296,11 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
               </div>
               <div class="field">
                 <span>Счёт списания</span>
-                <Picker label="Счёт списания" :options="accounts" v-model="data.account" :disabled="!!row.op"/>
+                <Picker create="account" label="Счёт списания" :options="accounts" v-model="data.account" :disabled="!!row.op"/>
               </div>
               <div class="field">
                 <span>Валюта списания</span>
-                <Picker label="Валюта списания" :options="unitOptions" v-model="data.asset" :disabled="!!row.op"/>
+                <Picker create="asset" label="Валюта списания" :options="unitOptions" v-model="data.asset" :disabled="!!row.op"/>
               </div>
               <div class="field" v-if="foreign">
                 <label :for="id+'-debit'">Фактически списано, {{units[data.asset]?.code}}</label>

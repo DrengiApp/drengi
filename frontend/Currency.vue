@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {useCatalogRevision} from './catalog'
 import {protect} from './navigation'
 import {computed,ref,watch} from 'vue'
 import {zone,api,bootstrap,changes,iso,methods,quoteSource,requestKey,ruleText,state,toast,today,unitOptions,units,type RatePreview,type Rule} from './model'
@@ -18,7 +19,7 @@ const others=computed(()=>unitOptions.value.filter(a=>a.id!==p.asset))
 const name=ref(original.name),code=ref(original.code),scale=ref(original.scale)
 const crypto=ref(original.crypto),main=ref(original.main),hidden=ref(!!original.hidden)
 const day=ref(p.day||today.value),price=ref(''),remove=ref(false)
-const busy=ref(false),error=ref(''),revision=ref<number>(),request=requestKey()
+const busy=ref(false),error=ref(''),revision=useCatalogRevision(),request=requestKey()
 const {data,loading,error:loadError}=useData('quotes',()=>day.value?{day:day.value,asset:p.asset}:null)
 const quote=computed(()=>data.value?.quotes[p.asset])
 const onDate=computed(()=>quote.value?.source==='manual'&&quote.value.asof===day.value)
@@ -111,7 +112,7 @@ async function submit(){
         </label>
         <div class="pick-row" v-if="method==='peg'&&!undo">
           <label class="field">1 {{code}} равен<input aria-label="Коэффициент привязки" v-model.trim="factor" required inputmode="decimal" maxlength="39"></label>
-          <div class="field">К валюте<Picker v-model="anchor" label="Валюта привязки" :options="others"/></div>
+          <div class="field">К валюте<Picker create="asset" v-model="anchor" label="Валюта привязки" :options="others"/></div>
         </div>
         <label class="inline" v-if="effective?.day===day"><input type="checkbox" v-model="undo">Снять правило от {{iso(day)}}</label>
         <details class="rules" v-if="data?.rules.length">

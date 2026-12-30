@@ -5,6 +5,7 @@ import {instants,localDate} from './dateTime'
 import {useData} from './useData'
 import Modal from './Modal.vue'
 import CatalogActions from './CatalogActions.vue'
+import {useCatalogRevision} from './catalog'
 import {protect} from './navigation'
 import IconGallery from './IconGallery.vue'
 import Picker from './Picker.vue'
@@ -72,7 +73,7 @@ const receipts=computed(()=>read.data.value?.receipts||[])
 const receiptTime=(moment:string)=>new Date(moment.replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'))
   .toLocaleString('ru',{timeZone:cutZone,dateStyle:'short',timeStyle:'short'})
 const request=requestKey()
-const revision=ref<number>()
+const revision=useCatalogRevision()
 watch(read.data,value=>{if(value && revision.value===undefined)revision.value=value.revision})
 const stale=computed(()=>zone.value!==cutZone||!!read.data.value&&revision.value!==read.data.value.revision)
 function savedOpenings(version:number,previous:number){
@@ -114,9 +115,9 @@ async function submit(){
         <small v-if="duplicate" id="account-duplicate" class="negative" role="status">Счёт с таким названием уже есть. После сохранения счета останутся раздельными.</small>
       </div>
       <label class="field description">Описание<textarea v-model="description" rows="2" maxlength="10000" autocomplete="off" spellcheck="false"></textarea></label>
-      <div class="field" v-if="parents.length||parent">
+      <div class="field">
         <span>Папка</span>
-        <Picker v-model="parent" :options="parents" label="Папка счёта" glyph="folder" empty="В корне"/>
+        <Picker create="folder" :debt="a.debt" v-model="parent" :options="parents" label="Папка счёта" glyph="folder" empty="В корне"/>
       </div>
       <label class="inline"><input type="checkbox" v-model="hidden">Скрыть в списках</label>
       <small v-if="archivedBy.has(parent)">Скрыто вместе с «{{archivedBy.get(parent)?.name}}»</small>
@@ -153,7 +154,7 @@ async function submit(){
       <h3 class="inline"><Icon name="exchange" :size="17"/>Валюты</h3>
       <div class="field">
         <span>По умолчанию</span>
-        <Picker label="Валюта по умолчанию" v-model="preferred" :options="eligible" empty="Автоматически"/>
+        <Picker create="asset" :asset-rules="allowed" label="Валюта по умолчанию" v-model="preferred" :options="eligible" empty="Автоматически"/>
       </div>
       <details class="rules">
         <summary>Разрешённые валюты <small>{{allowed.length?'выбрано '+allowed.length:'все'}}</small></summary>

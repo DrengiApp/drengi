@@ -57,7 +57,6 @@ watch([linksReady,linked],()=>{
     const links=Object.values(linked.value)
     account.value=links.find(l=>l.equal===false)?.account||links[0]?.account||''
   }
-  if(!debts.value.length)join.value=true
   if(invitation.value&&selected.value?.state!=='invite')invitation.value=undefined
 },{immediate:true})
 onUnmounted(()=>debtInvite.value='')
@@ -149,7 +148,7 @@ async function retry(){
         <Picker v-if="debtInvite&&choices.length" :options="choices" label="Бюджет" @pick="chooseBook"/>
       </div>
       <form v-else class="stack debt-setup" @submit.prevent="submit">
-        <div class="segment flex wrap" v-if="debts.length">
+        <div class="segment flex wrap">
           <button type="button" :aria-pressed="!join" :disabled="busy" @click="setMode(false)">Создать ссылку</button>
           <button type="button" :aria-pressed="join" :disabled="busy" @click="setMode(true)">У меня есть ссылка</button>
         </div>
@@ -165,7 +164,7 @@ async function retry(){
         </div>
         <div v-if="!making" class="field">
           <span>Долговой счёт</span>
-          <Picker v-model="account" :options="join?eligible:debts" label="Долговой счёт" glyph="wallet" :disabled="busy"/>
+          <Picker create="account" debt v-model="account" :options="join?eligible:debts" label="Долговой счёт" glyph="wallet" :disabled="busy"/>
         </div>
         <label v-else class="field">Новый долговой счёт
           <input v-model="newName" maxlength="64" :disabled="busy" autocomplete="off" required>

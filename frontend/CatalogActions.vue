@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {ref} from 'vue'
+import {inject,ref} from 'vue'
+import {catalogRevision} from './catalog'
 import {api,bootstrap,changes,requestKey,state,toast,type Asset,type Item} from './model'
 import {useData} from './useData'
 import Icon from './Icon.vue'
@@ -9,7 +10,7 @@ import BulkActions from './BulkActions.vue'
 const {item}=defineProps<{item?:Item|Asset}>()
 const busy=defineModel<boolean>('busy',{required:true})
 const emit=defineEmits<{removed:[]}>()
-const revision=state.value!.revision, request=requestKey()
+const revision=inject(catalogRevision,ref(state.value!.revision)), request=requestKey()
 const target=()=>item?{id:item.id,kind:'kind' in item?item.kind:'asset'}:null
 const {data,loading,error:loadError}=useData('removalCheck',target)
 const explain=ref(false),error=ref('')
@@ -18,7 +19,7 @@ async function remove(){
   if(!confirm('Удалить «'+data.value.name+'» навсегда?'))return
   busy.value=true
   try {
-    await api('remove',request({...target(),revision}))
+    await api('remove',request({...target(),revision:revision.value}))
     await bootstrap();changes.value++;toast('Элемент удалён')
     emit('removed')
   }catch(e){error.value=(e as Error).message}

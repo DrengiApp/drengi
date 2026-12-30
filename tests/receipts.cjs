@@ -99,6 +99,15 @@ module.exports=async({pg,base,click,field,pick,openArchive})=>{
     await width('form[aria-label="Данные товара"]')
     await field('Как в чеке').fill(name)
     await field('Сумма, EUR').fill(price)
+    if(index===1){
+      await pg.locator('.picker[aria-label^="Категория товара"]').click()
+      await field('Найти · Категория товара').fill('Фрукты с рынка')
+      await pg.keyboard.press('Enter')
+      await button(dialog('Новая категория'),'Создать и выбрать').click()
+      await button(pg,'Категория товара · Фрукты с рынка').waitFor()
+      assert.equal(await field('Как в чеке').inputValue(),name)
+      assert.equal(await field('Сумма, EUR').inputValue(),price)
+    }
     await pick('.picker[aria-label^="Категория товара"]','Продукты')
     if(index===1){
       await field('Количество').fill('1,700')

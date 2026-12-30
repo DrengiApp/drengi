@@ -2,12 +2,18 @@
 import {computed,nextTick,ref,useId,watch} from 'vue'
 import {archivedBy,canFavorite,listSearch,excludedFolder,favoriteIds,icon,items,mainAsset,prefs,toggleFold,type Choice,type FavoriteKind} from './model'
 import {treeLevels,treeRows,type TreeRow} from './tree'
+import {forAsset,type CatalogKind,type Creation} from './catalog'
+import CatalogForm from './CatalogForm.vue'
 import AccountTreeIcon from './AccountTreeIcon.vue'
 import FavoriteButton from './FavoriteButton.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 
-const p=defineProps<{options:Choice[];label:string;empty?:string;placeholder?:string;preferred?:string[];glyph?:string;action?:'link'|'icon';small?:boolean;disabled?:boolean;quickSubmit?:boolean;showAll?:boolean}>()
+const p=withDefaults(defineProps<{
+  options:Choice[];label:string;empty?:string;placeholder?:string;preferred?:string[];glyph?:string
+  action?:'link'|'icon';small?:boolean;disabled?:boolean;quickSubmit?:boolean;showAll?:boolean
+  create?:CatalogKind;debt?:boolean;allowFolder?:boolean;assetRules?:string[]
+}>(),{debt:undefined})
 const model=defineModel<string>()
 const selection=defineModel<string[]>('selection')
 const chosen=computed(()=>selection.value??[model.value])
@@ -21,6 +27,36 @@ const query=computed(()=>listSearch(text.value))
 const matches=computed(()=>query.value?.ranked(p.options,o=>o.keywords||o.hint)??p.options)
 const hidden=(o:Choice)=>o.hidden&&!p.showAll&&!selection.value?.includes(o.id)
 const hiddenCount=computed(()=>matches.value.filter(hidden).length)
+const newLabel={asset:'Создать валюту',account:'Создать счёт',folder:'Создать папку',
+  category:'Создать категорию',source:'Создать источник',tag:'Создать тег'}
+const create=computed(()=>{
+  const rules=p.assetRules
+  if(rules?.length&&!rules.includes('crypto')&&!rules.includes('fiat'))return
+  return p.create
+})
+const cryptoOnly=computed(()=>{
+  const rules=p.assetRules||[]
+  if(rules.includes('crypto')!==rules.includes('fiat'))return rules.includes('crypto')
+})
+// Сначала ищем в своём бюджете, включая архив. Подсказки из общего каталога только открывают форму.
+const suggestions=computed(()=>create.value==='asset'&&query.value&&!matches.value.length?
+  query.value.ranked(forAsset(cryptoOnly.value),o=>o.hint):[])
+const offerCreation=computed(()=>create.value && query.value && !suggestions.value.length && !hiddenCount.value &&
+  !matches.value.some(o=>o.name.toLowerCase()===text.value.trim().toLowerCase()))
+const creating=ref<Creation>()
+let scrollTop=0
+function startCreate(instrument?:string){
+  scrollTop=document.getElementById(id)?.scrollTop||0
+  creating.value={name:text.value.trim(),instrument,debt:p.debt,allowFolder:p.allowFolder,crypto:cryptoOnly.value}
+}
+function back(){
+  creating.value=undefined
+  nextTick(()=>{
+    input.value?.focus({preventScroll:true})
+    const list=document.getElementById(id)
+    if(list)list.scrollTop=scrollTop
+  })
+}
 const keyboard=ref(false)
 const tree=computed(()=>p.options.some(o=>'parent' in o && items.value[o.id]?.kind!=='author'))
 const accountTree=computed(()=>tree.value && p.options.some(o=>['account','folder'].includes(items.value[o.id]?.kind)))
@@ -39,6 +75,7 @@ const searchFolds=ref<string[]>([])
 const folds=computed(()=>query.value?searchFolds.value:prefs.pickerFolded)
 const visible=computed(()=>matches.value.filter(o=>all.value||!hidden(o)))
 const rows=computed<TreeRow[]>(()=>{
+  if(suggestions.value.length)return suggestions.value
   const top:Choice[]=[]
   if(p.empty && !query.value)top.push({id:'',name:p.empty})
   if(tree.value)return [...top,...treeRows(p.options,visible.value,folds.value,favorites.value)]
@@ -127,14 +164,26 @@ function horizontal(e:KeyboardEvent){
     if(parent>=0)step(parent-current.value)
   }
 }
+function enter(e:KeyboardEvent){
+  if(e.isComposing||e.repeat)return
+  if(!rows.value.length&&offerCreation.value)startCreate()
+  else pick(rows.value[current.value],true)
+}
 function pick(row?:TreeRow, keyboard=false){
   if(!row||row.disabled)return
   if(row.group)return fold(row)
+  if(suggestions.value.length)return startCreate(row.id)
+  select(row.id,keyboard)
+}
+function select(value:string,keyboard=false){
   const ids=selection.value
-  if(ids)selection.value=ids.includes(row.id)?ids.filter(id=>id!==row.id):[...ids,row.id]
-  else model.value=row.id
-  emit('pick',row.id);open.value=false
+  if(!ids)model.value=value
+  else if(!ids.includes(value))selection.value=[...ids,value]
+  else if(!creating.value)selection.value=ids.filter(id=>id!==value)
+  creating.value=undefined
+  open.value=false
   nextTick(()=>{trigger.value?.focus({preventScroll:true});accepted=keyboard})
+  emit('pick',value)
 }
 </script>
 <template>
@@ -144,11 +193,16 @@ function pick(row?:TreeRow, keyboard=false){
     <img v-if="icon(selected?.icon)" :src="icon(selected?.icon)" alt=""><Icon v-else-if="glyph" :name="model===excludedFolder.id?'mask':glyph" :size="17"/>
     <span v-if="action!=='icon'">{{caption}}</span><Icon v-if="!action" name="down" :size="15"/>
   </button>
-  <Modal v-if="open" class="choice-modal" :title="label" @close="open=false">
+  <CatalogForm v-if="open&&create&&creating" :kind="create" :seed="creating" @close="back" @saved="select"/>
+  <Modal v-else-if="open" class="choice-modal" :title="label" @close="open=false">
+    <template #actions v-if="create">
+      <button class="iconbtn chosen" type="button" :title="newLabel[create]" :aria-label="newLabel[create]"
+        @click="startCreate(suggestions.length===1?suggestions[0].id:undefined)"><Icon name="add"/></button>
+    </template>
     <div class="searchbox"><Icon name="search"/><input type="search" ref="input" autofocus autocomplete="off" :aria-label="'Найти · '+label"
        role="combobox" aria-expanded="true" :aria-haspopup="tree?'tree':'listbox'" :aria-controls="id" :aria-activedescendant="rows[current]&&(keyboard||chosen.includes(rows[current].id))?id+'-'+current:undefined" placeholder="Начни вводить название" v-model="text"
        @input="position()" @keydown.left="horizontal" @keydown.right="horizontal" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)"
-       @keydown.enter.stop.prevent="!$event.isComposing && pick(rows[current],true)"/></div>
+       @keydown.enter.stop.prevent="enter"/></div>
     <div class="pick-list" :style="{'--levels':treeLevels(rows)}" :role="tree?'tree':'listbox'" :id="id" :aria-label="label" :aria-multiselectable="selection?true:undefined">
       <component v-for="(r,i) of rows" :is="stars?'div':'button'" :type="stars?undefined:'button'" class="pick-value"
         :key="r.id" :id="id+'-'+i" :class="{cursor:keyboard&&i===current}" :disabled="r.disabled"
@@ -164,12 +218,15 @@ function pick(row?:TreeRow, keyboard=false){
         </template>
         <AccountTreeIcon v-if="accountTree||r.id===excludedFolder.id" :row="r"/>
         <img v-else-if="icon(r.icon)" :src="icon(r.icon)" alt="">
-        <span class="choice-name" :id="stars?id+'-name-'+i:undefined">{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
+        <Icon v-if="suggestions.length" name="add" class="accent"/>
+        <span class="choice-name" :id="stars?id+'-name-'+i:undefined"><template v-if="suggestions.length">Добавить </template>{{r.name}}<small v-if="r.hint">{{r.hint}}</small></span>
         <small v-if="r.hidden" class="pill" :id="id+'-archive-'+i">Архив</small>
         <Icon v-if="chosen.includes(r.id)" name="check" class="accent"/>
-        <FavoriteButton v-if="stars" :kind="catalog(r)" :id="r.id" :tabindex="i===starIndex?0:-1"/>
+        <FavoriteButton v-if="stars&&!suggestions.length" :kind="catalog(r)" :id="r.id" :tabindex="i===starIndex?0:-1"/>
       </component>
       <p class="empty" v-if="!rows.length" role="status">{{hiddenCount?'Есть совпадения в скрытых':'Совпадений нет'}}</p>
+      <button v-if="create&&offerCreation"
+        type="button" class="link pick-create" @click="startCreate()"><Icon name="add" :size="17"/>{{newLabel[create]}}</button>
     </div>
     <label v-if="all||hiddenCount" class="inline muted micro"><input type="checkbox" v-model="all" @change="position">Показать скрытые{{query?' ('+hiddenCount+')':''}}</label>
   </Modal>

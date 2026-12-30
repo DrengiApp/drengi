@@ -34,7 +34,7 @@ function select(next:string[]=[]){
 
 <template>
   <Picker :action="icon?'icon':'link'" :selection="targets" @update:selection="select"
-    :options="tagOptions" :label="caption" placeholder="Теги" glyph="tag"/>
+    create="tag" :options="tagOptions" :label="caption" placeholder="Теги" glyph="tag"/>
   <div v-if="chips.length" class="flex wrap tags">
     <button v-for="t in chips" :key="t.name" type="button" class="chip" :aria-label="'Снять тег «'+t.name+'»'" @click="remove(t.name)">
       {{t.name}} <small v-if="!t.id">{{Array.from(t.name).length>64?'До 64 знаков':'Новый'}}</small> <Icon name="close" :size="13"/>

@@ -210,7 +210,7 @@ async function save(){
       <label class="inline"><input type="checkbox" v-model="prefs.fineTime">Тонкая работа со временем</label>
       <div class="field">
         <span>Валюта отчётов</span>
-        <Picker v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
+        <Picker create="asset" v-model="prefs.reportUnit" :options="unitOptions" label="Валюта отчётов" empty="Основная валюта бюджета"/>
       </div>
       <TelegramAccess v-if="telegramChat" v-model:busy="busy" @credentials="screen='account'"/>
       <h3>Чеки</h3>
@@ -251,7 +251,7 @@ async function save(){
       </div>
       <div class="field">
         <span>Категория комиссии по умолчанию</span>
-        <Picker v-model="category" :options="list('category')" label="Категория комиссии по умолчанию"
+        <Picker create="category" v-model="category" :options="list('category')" label="Категория комиссии по умолчанию"
           empty="Не выбрана" :disabled="busy"/>
         <small v-if="category && archivedBy.has(category)" class="warn">Категория в архиве. Выбери другую.</small>
       </div>
@@ -264,9 +264,8 @@ async function save(){
           </button>
           <button v-if="exceptionTags.length>1" type="button" class="link muted" :disabled="busy" @click="exceptionTags=[]">Снять все</button>
         </div>
-        <Picker v-if="tagOptions.length" v-model:selection="exceptionTags" :options="tagOptions" :disabled="busy"
+        <Picker create="tag" v-model:selection="exceptionTags" :options="tagOptions" :disabled="busy"
           label="Теги исключительных операций" placeholder="Выбрать тег" glyph="tag"/>
-        <small v-else>Сначала добавь тег в разделе «Справочники».</small>
         <small>Сводка за месяц и отчёты по умолчанию исключают доходы и расходы с любым из выбранных тегов.</small>
       </div>
       <Notice :error="error"/>

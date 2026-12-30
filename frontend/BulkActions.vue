@@ -132,7 +132,7 @@ function describe(row:Line){
         </div>
         <div v-else class="field">
           {{source?'Оставить':captions[kind]}}
-          <Picker v-model="value" :label="source?'Оставить':captions[kind]" :options="options" :disabled="busy" @pick="error=''"/>
+          <Picker :create="source||field==='tagRemove'||kind==='author'?undefined:kind" v-model="value" :label="source?'Оставить':captions[kind]" :options="options" :disabled="busy" @pick="error=''"/>
         </div>
         <small v-if="source">Во всём бюджете, включая начальные остатки и будущие операции. Сохранятся свойства выбранного элемента.</small>
         <small v-if="kind==='asset'">Суммы останутся прежними. Курс не применяется.</small>

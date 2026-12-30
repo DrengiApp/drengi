@@ -115,7 +115,7 @@ async function submit(once=false,fold?:number){
           </div>
           <div class="field" v-if="!line&&!operation">
             <span>Счёт списания</span>
-            <Picker v-model="account" :options="accounts.filter(a=>!a.hidden)" label="Счёт списания" empty="Определить автоматически" @pick="reset"/>
+            <Picker create="account" v-model="account" :options="accounts.filter(a=>!a.hidden)" label="Счёт списания" empty="Определить автоматически" @pick="reset"/>
             <small>{{prefs.receiptAuto?'Если хватит данных, сразу внесём расход. Перед разбором проверь сумму.':'Расход появится после подтверждения.'}}</small>
           </div>
           <p v-if="error" ref="warning" class="warn" role="alert" tabindex="-1">{{error}}</p>

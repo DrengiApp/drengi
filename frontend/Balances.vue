@@ -200,7 +200,7 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
           :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
           @click="go('settlements',{account:o.account.id})">≠</button>
       </div>
-      <Picker v-if="data?.emptyJournal&&!error&&accounts.length" action="link" glyph="wallet"
+      <Picker v-if="data?.emptyJournal&&!error" create="account" action="link" glyph="wallet"
         label="Указать начальные остатки" empty="Указать начальные остатки" :options="accounts" model-value="" @update:model-value="opening=$event"/>
       <div v-if="target&&(view.total.length||view.missing)" class="grand converted">
         <div class="between">

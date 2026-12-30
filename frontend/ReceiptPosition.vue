@@ -80,7 +80,7 @@ function save(){
       </label>
       <div class="field">
         <span>Категория</span>
-        <Picker :options="categories" :model-value="chosen" @update:model-value="row.ref=$event"
+        <Picker create="category" :options="categories" :model-value="chosen" @update:model-value="row.ref=$event"
           label="Категория товара" placeholder="Выбрать категорию"/>
       </div>
       <div class="field">
