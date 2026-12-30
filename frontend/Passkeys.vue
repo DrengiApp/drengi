@@ -9,32 +9,24 @@ import Reauthenticate from './Reauthenticate.vue'
 
 const busy=defineModel<boolean>('busy',{required:true})
 const keys=ref<Passkey[]>(),selected=ref<Passkey>()
-const name=ref(''),error=ref(''),message=ref('')
+const name=ref(''),error=ref(''),revoked=ref(false)
 const reauth=ref<{passwordOnly:boolean}>()
 const timestamp=(seconds:number)=>new Date(seconds*1000).toLocaleString('ru',{timeZone:zone.value})
-async function refresh(){
-  const result=await api('passkeyList')
-  keys.value=result.keys
-  useSession(result)
-}
 async function run(action:'load'|'add'|'revoke'){
   if(busy.value)return
   reauth.value=undefined
-  busy.value=true;error.value=message.value=''
+  busy.value=true;error.value='';revoked.value=false
   try{
+    if(action==='add'){
+      useSession(await passkey('add',{name:name.value}))
+      name.value=''
+    }
+    const result=action==='revoke'?await api('passkeyRevoke',{id:selected.value!.id}):await api('passkeyList')
+    keys.value=result.keys
+    useSession(result)
     if(action==='revoke'){
-      const result=await api('passkeyRevoke',{id:selected.value!.id})
-      keys.value=result.keys
-      useSession(result)
       selected.value=undefined
-      message.value='Ключ отозван. Остальные сеансы завершены.'
-    }else{
-      if(action==='add'){
-        useSession(await passkey('add',{name:name.value}))
-        name.value=''
-        message.value='Ключ добавлен'
-      }
-      await refresh()
+      revoked.value=true
     }
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth')reauth.value={passwordOnly:!!e.extras.passwordOnly}
@@ -46,12 +38,7 @@ onMounted(()=>run('load'))
 
 <template>
   <p>Ключ открывает все твои бюджеты. Для входа достаточно подтвердить выбор на устройстве.</p>
-  <small v-if="account">ID Дренег для восстановления доступа · <bdi class="user-id">{{account.id}}</bdi></small>
-  <section class="people-list" aria-label="Мои ключи" :aria-busy="busy">
-    <div class="between">
-      <small>{{zone}}</small>
-      <button type="button" class="iconbtn" aria-label="Обновить список ключей" :disabled="busy" @click="run('load')"><Icon name="exchange"/></button>
-    </div>
+  <section class="people-list" aria-label="Мои ключи" :aria-busy="busy" aria-live="polite">
     <small v-if="busy && !keys" role="status">Загружаю ключи…</small>
     <small v-if="keys && !keys.length">Пока нет ключей доступа.</small>
     <div v-for="key in keys" :key="key.id" class="identity between">
@@ -60,7 +47,7 @@ onMounted(()=>run('load'))
         <small>Создан {{timestamp(key.created)}}</small>
         <small>Последний вход или подтверждение · {{key.used?timestamp(key.used):'Ни разу'}}</small>
       </span>
-      <button type="button" class="link negative" :aria-label="'Отозвать ключ «'+key.name+'»'" :disabled="busy" @click="selected=key;error=message=''">Отозвать</button>
+      <button type="button" class="link negative" :aria-label="'Отозвать ключ «'+key.name+'»'" :disabled="busy" @click="selected=key;error='';revoked=false">Отозвать</button>
     </div>
   </section>
   <small v-if="keys?.length===1 && !account?.login && !(account?.telegram && telegramLogin)" class="warn">
@@ -68,13 +55,18 @@ onMounted(()=>run('load'))
   </small>
   <form v-if="supportsKeys" class="stack" @submit.prevent="run('add')">
     <label class="field">Название ключа
-      <input v-model="name" name="passkey-name" placeholder="Например, 1Password" autocomplete="off" maxlength="80" pattern=".*\S.*" required :disabled="busy">
+      <input v-model="name" name="passkey-name" placeholder="Телефон" autocomplete="off" maxlength="80" pattern=".*\S.*" required :disabled="busy">
     </label>
     <button type="submit" class="primary" :disabled="busy"><Icon name="add"/>Добавить ключ</button>
   </form>
   <small v-else class="warn">Для добавления ключа обнови браузер.</small>
-  <small v-if="message" class="mint" role="status">{{message}}</small>
+  <small v-if="revoked" class="mint" role="status">Ключ отозван. Остальные сеансы завершены.</small>
   <Notice v-if="!selected" :error="error"/>
+  <details v-if="account?.passkey && !account.login && !account.telegram">
+    <summary>Мой ID Дренег</summary>
+    <small>Если потеряешь все ключи, этот ID поможет администратору найти твой аккаунт. Войти по ID нельзя.</small>
+    <bdi class="user-id">{{account.id}}</bdi>
+  </details>
   <Modal v-if="selected" title="Отозвать ключ?" :busy="busy" @close="selected=undefined;error=''">
     <p class="revoke">«<bdi>{{selected.name}}</bdi>» перестанет работать на всех устройствах. Остальные сеансы завершатся. Копия ключа может остаться в хранилище.</p>
     <Notice :error="error"/>
@@ -86,6 +78,7 @@ onMounted(()=>run('load'))
   </Reauthenticate>
 </template>
 <style scoped>
-.user-id {overflow-wrap:anywhere;user-select:all}
+summary {color:var(--mint-text);font-size:.94rem;padding-block:6px}
+.user-id {display:block;margin-top:6px;overflow-wrap:anywhere;user-select:all}
 .identity span,.revoke {min-width:0;overflow-wrap:anywhere}
 </style>
