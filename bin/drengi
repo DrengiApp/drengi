@@ -23,7 +23,7 @@ if [[ ${1:-} == bundle ]]; then
     package.json package-lock.json tsconfig.json vite.config.ts bin/{drengi,console,keys.php,server} \
     docs/13-server.md docs/14-api.md docs/15-mcp.md docs/16-receipts.md contracts/openapi.json docker/web.conf public/index.php 'frontend/*.vue' 'frontend/*.ts' \
     frontend/{index.html,style.css,mark.svg} frontend/public/manifest.webmanifest 'frontend/public/icon-*.png' \
-    'src/*.php' 'migrations/*.php' |
+    'src/*.php' 'src/icons/*.png' 'migrations/*.php' |
     COPYFILE_DISABLE=1 tar -czf "$file" --format=ustar --numeric-owner "${owner[@]}" --null -T -
   archive="$base/var/drengi-server-$version-${file##*.}.tar.gz"
   mv "$file" "$archive"

@@ -68,6 +68,49 @@ final class InstallationTest extends TestCase
         $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
     }
 
+    public function testNewBookCatalogBelongsToThatBook(): void
+    {
+        $this->confirmOwner();
+        $db = $this->db;
+        $budgets = new Budgets($db);
+        $book = $budgets->create(['name'=>'Дом','profile'=>'Автор','main'=>'usdt'])['book'];
+        $other = $budgets->create(['name'=>'Ещё','profile'=>'Автор','firstAccount'=>'Карточка','timezone'=>'UTC'],true)['book'];
+        $ids = Database::inBook($db,$book,static function ($db) {
+            $data = (new Reports($db,'UTC'))->catalog();
+            self::assertSame(['USDT','EUR','USD','RUB','BTC'],array_column($data['assets'],'code'));
+            self::assertSame('token:usdt',$data['assets'][0]['instrument']);
+            self::assertSame(6,$data['assets'][0]['scale']);
+            self::assertSame(0,$db->fetchOne('SELECT count(*) FROM entries'));
+            self::assertTrue($db->fetchOne("SELECT preferences->'zeros'='true' FROM book_members"));
+            $byId = array_column($data['objects'],null,'id');
+            self::assertSame('Банковское обслуживание',$byId[$byId[$data['book']['fee_category']]['parent']]['name']);
+            self::assertSame('Еда',$byId[$byId['food']['parent']]['name']);
+            self::assertSame(['fiat'],$byId['cash']['allowed']);
+            self::assertCount(14,array_unique($data['icons']));
+            foreach (['cash','card','stash','crypto','wallet_btc','wallet_usdt'] as $id) {
+                self::assertArrayHasKey($byId[$id]['icon'],$data['icons']);
+            }
+            foreach (['btc','usdt'] as $asset) {
+                $wallet = $byId['wallet_'.$asset];
+                self::assertSame(['crypto',$asset,[$asset]],[$wallet['parent'],$wallet['preferred'],$wallet['allowed']]);
+            }
+            self::assertSame(['Пёс','Кошка'],$db->fetchFirstColumn("SELECT c.name FROM objects c JOIN objects p
+                ON p.id=c.parent WHERE p.name='Питомцы' AND p.kind='tag' ORDER BY c.position"));
+            self::assertSame(10,$db->fetchOne("SELECT count(*) FROM objects WHERE kind='source' AND NOT is_default"));
+            $free = array_diff_key($data['icons'],array_flip(array_filter(array_column($byId,'icon'))));
+            Drengi\Icons::edit($db,['remove'=>array_key_first($free)]);
+            self::assertSame(13,$db->fetchOne('SELECT count(*) FROM icons'));
+            return array_keys($data['icons']);
+        },true,'me');
+        Database::inBook($db,$other,static function ($db) use ($ids) {
+            self::assertSame(['Карточка','Наличные','Заначка'],$db->fetchFirstColumn(
+                "SELECT name FROM objects WHERE kind='account' AND parent IS NULL ORDER BY position"));
+            $icons = $db->fetchFirstColumn('SELECT id FROM icons');
+            self::assertCount(14,$icons);
+            self::assertSame([],array_intersect($ids,$icons));
+        },true,'me');
+    }
+
     public function testStandardBuildHasNoResourcePolicy(): void
     {
         $this->confirmOwner();

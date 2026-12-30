@@ -282,10 +282,11 @@ async function main(){
     assert.ok((await page.locator('.local-info').textContent()).includes(' · '+version))
     const cookie=(await page.context().cookies()).find(c=>c.name==='__Host-drengi_session')
     assert.ok(cookie?.secure && cookie.httpOnly && cookie.path==='/' && cookie.sameSite==='Strict')
-    const verify="SELECT u.login,u.theme,o.name,m.timezone,m.admin,a.code,c.name FROM server_setup s JOIN app_users u ON u.id=s.owner_id JOIN book_members m ON m.user_id=u.id JOIN objects o ON o.book=m.book AND o.id=m.member JOIN assets a ON a.book=m.book AND a.main JOIN objects c ON c.book=m.book AND c.kind='account' WHERE s.digest IS NULL AND NOT u.launcher"
+    const verify="SELECT u.login,u.theme,o.name,m.timezone,m.admin,a.code,c.name FROM server_setup s JOIN app_users u ON u.id=s.owner_id JOIN book_members m ON m.user_id=u.id JOIN objects o ON o.book=m.book AND o.id=m.member JOIN assets a ON a.book=m.book AND a.main JOIN objects c ON c.book=m.book AND c.kind='account' AND c.position=1 WHERE s.digest IS NULL AND NOT u.launcher"
     assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
     const expected='owner||Автор|Europe/Berlin|t|USD|Кошелёк'
     assert.equal(sql(verify),expected)
+    assert.equal(sql("SELECT count(*) FROM objects WHERE kind='account' AND icon IS NOT NULL"),'5')
     const changePassword=origin+'/.well-known/change-password'
     const passwordDialog=page.getByRole('dialog',{name:'Логин и пароль'})
     const redirect=await page.goto(changePassword+'?next=https://other.test/')

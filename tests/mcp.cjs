@@ -166,14 +166,14 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   const account=async()=> (await updater.call('find_catalog',{catalog:'accounts',query:'Проекты / Мастерская'})).items[0]
   assert.equal((await account()).iconId,null)
   const {op:icon}=await browser('icon',{pixels:Buffer.alloc(64*64*4,190).toString('base64'),request:randomUUID()})
-  const {revision}=await browser('catalog',{})
+  const {revision,icons:gallery}=await browser('catalog',{})
   await browser('settings',{account:accountId,icon,revision,request:randomUUID()})
   const {op:otherIcon}=await browser('icon',{pixels:Buffer.alloc(64*64*4,191).toString('base64'),request:randomUUID()})
-  const icons=await updater.call('list_icons',{limit:1})
-  assert.equal(icons.nextOffset,1)
-  const nextIcons=await updater.call('list_icons',{limit:1,offset:icons.nextOffset})
+  const icons=await updater.call('list_icons',{limit:8})
+  assert.equal(icons.nextOffset,8)
+  const nextIcons=await updater.call('list_icons',{limit:8,offset:icons.nextOffset})
   assert.equal(nextIcons.nextOffset,null)
-  assert.deepEqual([...icons.items,...nextIcons.items].map(i=>i.id).sort(),[icon,otherIcon].sort())
+  assert.deepEqual([...icons.items,...nextIcons.items].map(i=>i.id).sort(),[...Object.keys(gallery),otherIcon].sort())
   const filtered=await updater.call('list_icons',{ids:['missing',icon,icon]})
   assert.equal(filtered.items.length,1)
   const [listed]=filtered.items
@@ -282,6 +282,7 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   assert.deepEqual(Object.keys(credited.links),['web'])
   assert.equal(limited.links.web,credited.links.web)
   assert.equal(credited.lines[1].sourceId,source.id)
+  await browser('settings',{request:randomUUID(),feeCategory:null,previous:'fee'})
   const transfer={timezone,occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
     amount:'10',requestId:randomUUID(),fee:{amount:'0.01'}}
   const moved=await call('create_transfer',{...transfer,related:[credited.links.web]})

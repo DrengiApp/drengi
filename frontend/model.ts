@@ -54,7 +54,7 @@ export type ReceiptReview = {receipt:Receipt&{op_version:number|null;source:stri
   matches:{op:string;moment:string;account:string;note:string;lines:number;receipt:string|null;version:number}[]}
 export type MoneyRow = {asset:string;minor:string}
 export type Balance = MoneyRow & {account:string}
-export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string}
+export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string;emptyJournal:boolean}
 export type Totals = {asset:string;incoming:string;outgoing:string}
 export type TimeCounts=Record<'recordedZone'|'recordedOffset',{value:string;count:number}[]>
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;recent?:Line[][];snapshot?:string;timeCounts?:TimeCounts}
@@ -122,7 +122,7 @@ export const local = location.protocol==='http:' && location.hostname==='127.0.0
 export const passwordRules='minlength: 15; maxlength: 256;'
 export const setupZones = shallowRef<string[]>()
 export const currencyList=[{id:'eur',name:'€',keywords:'EUR'},{id:'usd',name:'$',keywords:'USD'},{id:'rub',name:'₽',keywords:'RUB'},
-  {id:'btc',name:'₿',keywords:'BTC'},{id:'eurmtl',name:'EURMTL'}]
+  {id:'btc',name:'₿',keywords:'BTC'},{id:'usdt',name:'USDT'}]
 export const telegramCallback=location.pathname==='/auth/telegram'?new URLSearchParams(location.search):null
 if(telegramCallback)history.replaceState(null,'','/')
 export const oauthTicket=new URLSearchParams(location.hash.slice(1)).get('oauth')

@@ -56,11 +56,12 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   const cash=await get(accounts.find(a=>a.id==='cash').links.self)
   assert.equal(cash.name,'Наличные')
   assert.equal(cash.description,'')
-  assert.equal(cash.iconId,null)
+  assert.ok(cash.iconId)
   assert.ok(!cash.links.icon&&!('icon' in cash))
-  const noIcon=await get(cash.links.self+'?icon=url')
-  assert.equal(noIcon.icon,null)
-  assert.ok(!('iconId' in noIcon))
+  const withIcon=await get(cash.links.self+'?icon=url')
+  assert.equal(withIcon.icon.id,cash.iconId)
+  assert.ok(!('iconId' in withIcon))
+  assert.equal((await get(links.icons)).items.length,14)
   await get(links.accounts+'?icon=png',422)
   await get(cash.links.self+'?icon=data',401,{})
   await get(links.icons,401,{})
@@ -185,7 +186,7 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   assert.deepEqual((await get(links.summary+range)).items,[{assetId:'eur',income:'0.00',expense:'0.01',net:'-0.01'}])
   // Same second, different operation. The amount is larger than JavaScript's safe integer range.
   const income=await browser('save',{request:randomUUID(),lines:[
-    {when,kind:'income',account:'cash',asset:'btc',ref:sources[0].id,minor:'9007199254740993'}
+    {when,kind:'income',account:'wallet_btc',asset:'btc',ref:sources[0].id,minor:'9007199254740993'}
   ]})
   const sameTime=await get(links.transactions+range+'&limit=1')
   assert.equal(sameTime.items[0].id,income.op)
@@ -198,8 +199,9 @@ module.exports=async function testApi(base,member,token,browser,owner,counterpar
   await browser('void',{request:randomUUID(),...income,reason:'Проверка точности'})
   await browser('void',{request:randomUUID(),...charged,reason:'Проверка комиссии'})
   const account=cash.id, opening=await browser('openings',{account})
-  const saved=await browser('saveOpenings',{account,request:randomUUID(),revision:opening.revision,
-    rows:[{asset:'eur',minor:'10000',scale:2},{asset:'btc',minor:'-1',scale:8}]})
+  const openingData={account,revision:opening.revision,rows:[{asset:'eur',minor:'10000',scale:2},{asset:'btc',minor:'-1',scale:8}]}
+  assert.equal((await browser('saveOpenings',{...openingData,request:randomUUID()},409)).allowOnce,true)
+  const saved=await browser('saveOpenings',{...openingData,request:randomUUID(),once:true})
   const old='from=1900-01-01&to=1900-01-01'
   const early=await get(cash.links.statement+'?'+old+'&asset=eur')
   assert.deepEqual(early.totals,[{assetId:'eur',initialMinor:'10000',incomingMinor:'0',outgoingMinor:'0',closingMinor:'10000'}])
@@ -539,11 +541,11 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const fee=await send(editor,berlin.actions.update,{expectedVersion:berlin.version,
     lines:[{...unclassified,add:true,amount:'-0.40',occurredAt:berlin.lines[0].occurredAt}]})
   const charged=await browser('operation',{op:prior.op})
-  assert.equal(charged.lines[2].ref,defaultCategory)
+  assert.equal(charged.lines[2].ref,'fee')
   assert.deepEqual(charged.lines.map(l=>l.wall),Array(3).fill('2025-02-01 17:00:00'))
   await send(editor,berlin.actions.void,{...voidMove,expectedVersion:fee.version})
 
-  const foreign={type:'exchange',accountId:'cash',occurredAt:leg.occurredAt}
+  const foreign={type:'exchange',accountId:'stash',occurredAt:leg.occurredAt}
   const exchanged=await send(editor,create,{lines:[{...foreign,assetId:'eur',amount:'-1'},
     {...foreign,assetId:'btc',amount:'0.00000001'}]},201)
   const small=await read(editor,exchanged.links.transaction)
@@ -855,11 +857,12 @@ async function catalogs({read,send,record,browser,owner,editor,bot,member,links,
         assert.ok(!('iconId' in entry)&&!entry.links.icon)
       }
     }
-    assert.equal(items.find(i=>i.id==='cash').icon,null)
+    assert.equal(items.find(i=>i.id==='cash').icon.id,(await read(add,links.accounts+'/cash')).iconId)
   }
   for(const item of [folder,outside]){
     await modify(await read(edit,item.links.self),{iconId:null})
     assert.equal((await read(add,item.links.self)).iconId,null)
+    assert.equal((await read(add,item.links.self+'?icon=url')).icon,null)
   }
   await send(drop,del,undefined,412)
   await send(drop,(await read(drop,listed.links.self)).actions.delete,undefined)

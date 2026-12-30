@@ -28,7 +28,7 @@ final readonly class Budgets
         $title = self::name($p['name']??'');
         $profile = self::name($p['profile']??'');
         $main = $p['main']??'eur';
-        Problem::check(in_array($main,['eur','usd','rub','btc','eurmtl'],true),'Выбери основную валюту.');
+        Problem::check(is_string($main) && isset(Starter::CURRENCIES[$main]),'Выбери основную валюту.');
         $account = $first ? self::name($p['firstAccount']??'') : null;
         $zone = $first ? Clock::preference($p['timezone']??null,device:true) : null;
         Database::inBook($this->db,$book,static function(Connection $db) use ($title,$profile,$main,$account,$zone,$p) {
@@ -36,7 +36,7 @@ final readonly class Budgets
             $db->fetchOne('SELECT create_book(?,?)',[$title,$profile]);
             ResourcePolicy::installed()?->created($db);
             self::setId($db,$p,creating:true);
-            self::starter($db,$main,$account);
+            Starter::install($db,$main,$account);
             if ($account!==null) {
                 $db->executeStatement("UPDATE book_members SET timezone=?
                     WHERE book=current_setting('drengi.book') AND member='me'",[$zone]);
@@ -70,26 +70,6 @@ final readonly class Budgets
         $db->executeStatement("INSERT INTO book_members(book,member,user_id,admin)
             SELECT 'personal','me',id,true FROM app_users WHERE launcher");
         ResourcePolicy::installed()?->created($db);
-    }
-
-    public static function starter(Connection $db, string $main='eur', ?string $account=null): void
-    {
-        $db->executeStatement(<<<'SQL'
-            INSERT INTO assets (book,id,name,code,scale,main,crypto,hidden,position,instrument)
-            SELECT current_setting('drengi.book'),x.id,x.name,x.code,x.scale,x.id=?,x.crypto,false,x.position,i.id
-            FROM (VALUES ('eur','€','EUR',2,false,1),('usd','$','USD',2,false,2),
-                ('rub','₽','RUB',2,false,3),('btc','₿','BTC',8,true,4),('eurmtl','EURMTL','EURMTL',7,true,5)
-            ) x(id,name,code,scale,crypto,position) LEFT JOIN instruments i ON i.legacy=x.code
-            SQL,[$main]);
-        $db->executeStatement(<<<'SQL'
-            INSERT INTO objects (book,id,name,kind,position)
-            SELECT current_setting('drengi.book'),x.* FROM (VALUES
-                ('cash',?,'account',1),('card','Карта','account',2),
-                ('food','Продукты','category',1),('fee','Комиссия','category',2)
-            ) x(id,name,kind,position)
-            WHERE x.id<>'card' OR CAST(? AS text) IS NULL
-            SQL,[$account??'Наличные',$account]);
-        DefaultArticles::install($db);
     }
 
     public function viewer(array $p): array

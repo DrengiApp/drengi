@@ -361,8 +361,8 @@ async function appendOperations(pg,member){
     'Дата;Сумма;Валюта;Счёт;Категория;Комментарий;Куда;Теги',
     '2025-01-12 10:15;-12,50;EUR;Кошелёк;Продукты;Рынок [Обед] [Обед];;Дом',
     '2025-01-12 10:17;-12.50;EUR;Кошелёк;Кафе;Возможный дубль;;',
-    '2025-01-13 18:30;1200;EUR;Карта;Зарплата;Аванс;;',
-    '2025-01-13 19:00;-50;EUR;Карта;;Банкомат;Кошелёк;',
+    '2025-01-13 18:30;1200;EUR;Карточка;Зарплата;Аванс;;',
+    '2025-01-13 19:00;-50;EUR;Карточка;;Банкомат;Кошелёк;',
     '2025-01-15 19:30;?;EUR;Кошелёк;Неизвестно;;;'
   ].join('\n'))}
   const fake=await pg.context().request.post(base+'api/append',{headers,multipart:{...member,author:'me',file:data}})
@@ -440,14 +440,14 @@ async function appendOperations(pg,member){
     const when='2025-02-20 1'+i+':05:00',cash=i<2
     await api(pg,'save',{...member,zone:'Europe/Berlin',request:randomUUID(),lines:[
       {when,kind:'expense',account:cash?'cash':'card',ref:'food',minor:String(-(10+i)*100),asset:'eur',note:''}]})
-    rows.push('2025-02-20 '+(10+i+(cash?0:1))+':05:00;-'+(10+i)+';EUR;'+(cash?'Наличные':'Карта')+';Продукты')
+    rows.push('2025-02-20 '+(10+i+(cash?0:1))+':05:00;-'+(10+i)+';EUR;'+(cash?'Наличные':'Карточка')+';Продукты')
   }
   await field(pg,'Файл с операциями').setInputFiles({...data,buffer:Buffer.from(rows.join('\n'))})
   await click(pg,'Проверить файл')
   await wait(pg,'Для разных счетов лучше подходят разные часовые пояса')
   const mixed=await pg.locator('.zone-hint').innerText()
   assert.match(mixed,/UTC\+01:00 .*Наличные \(2\)/)
-  assert.match(mixed,/UTC\+02:00 .*Карта \(2\)/)
+  assert.match(mixed,/UTC\+02:00 .*Карточка \(2\)/)
   assert.equal(await button(pg,/Проверить в поясе/).count(),0)
   await layout(pg)
   await click(pg,'Скрыть подсказку')
@@ -628,7 +628,7 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   await button(dialog,/^Категория · Продукты/).waitFor()
   await click(kinds,'Перевод')
   assert.ok(await button(dialog,'Сохранить изменения').isDisabled())
-  await select(pg,'Счёт зачисления','Карта')
+  await select(pg,'Счёт зачисления','Карточка')
   await dialog.getByRole('checkbox',{name:'Комиссия'}).check()
   await dialog.getByRole('textbox',{name:'Комиссия',exact:true}).fill('0,15')
   for(const theme of ['light','dark']){
@@ -653,7 +653,7 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   await click(kinds,'Расход')
   assert.equal(await field(dialog,'Сумма позиции 2').inputValue(),'0,15')
   await click(kinds,'Доход')
-  await button(dialog,/^Счёт · Карта/).waitFor()
+  await button(dialog,/^Счёт · Карточка/).waitFor()
   assert.ok(await button(dialog,'Сохранить изменения').isDisabled())
   await dialog.getByRole('checkbox',{name:/Убрать комиссию/}).check()
   await chip.click()
@@ -704,10 +704,10 @@ async function bookAddresses(owner,identity){
   for(const bookId of ['','_a','проект','a/b','a'.repeat(65),'b'+'0'.repeat(24),null]){
     await api(owner,'renameBook',{...edit,bookId},422)
   }
-  const feeChange={feeCategory:'fee',previousFee:null,request:randomUUID()}
+  const feeChange={feeCategory:'food',previousFee:'fee',request:randomUUID()}
   await api(owner,'renameBook',{...edit,...feeChange,bookId:'other',name:'Чужой ID'},409)
   const unchanged=await catalog(owner,first)
-  assert.deepEqual([unchanged.book.name,unchanged.viewer.bookId,unchanged.book.fee_category,unchanged.revision],[name,first,null,0])
+  assert.deepEqual([unchanged.book.name,unchanged.viewer.bookId,unchanged.book.fee_category,unchanged.revision],[name,first,'fee',0])
   assert.ok(!('fee_account' in unchanged.book))
   await api(owner,'renameBook',{...edit,...feeChange,previousFee:'food',name:'Устаревшая форма'},409)
   await api(owner,'renameBook',{...edit,...feeChange,feeCategory:'cash',bookId:'invalid-category'},422)
@@ -717,11 +717,11 @@ async function bookAddresses(owner,identity){
   await click(owner,'Свойства бюджета')
   assert.equal(await idField.inputValue(),first)
   await idField.fill('family_2')
-  await select(owner,'Категория комиссии по умолчанию','Комиссия')
+  await select(owner,'Категория комиссии по умолчанию','Продукты')
   await layout(owner)
   await click(owner,'Сохранить')
   await owner.waitForURL(/book=family_2/)
-  assert.equal((await catalog(owner,first)).book.fee_category,'fee')
+  assert.equal((await catalog(owner,first)).book.fee_category,'food')
   await close(owner)
   const race=await Promise.all(['family-3','home'].map(bookId=>owner.context().request.post(base+'api/renameBook',
     {headers,data:{...edit,book:first,previousId:'family_2',bookId}})))
@@ -822,9 +822,37 @@ async function bookAddresses(owner,identity){
   console.log('OK budget ID, canonical and historical links, concurrent rename, ID lock and single write across addresses')
 }
 
+async function initialBalances(pg,ctx){
+  const link=button(pg,'Указать начальные остатки')
+  await pg.goto(base+'?book='+ctx.book)
+  await link.waitFor()
+  assert.deepEqual(await pg.locator('#balances .account-label').allInnerTexts(),['Наличные','Карточка','Заначка','Битки','USDT'])
+  assert.deepEqual(await pg.locator('#balances .money').evaluateAll(rows=>rows.map(r=>r.title)),['EUR','EUR','EUR','BTC','USDT'])
+  assert.equal(await pg.locator('#balances .grand').count(),0)
+  await click(pg,'Развернуть остатки')
+  await pg.setViewportSize({width:320,height:740})
+  await link.click()
+  await pg.getByRole('combobox',{name:'Найти · Указать начальные остатки'}).fill('Битки')
+  await pg.keyboard.press('Enter')
+  await fill(pg,'Сумма · BTC','0,00000001')
+  await layout(pg)
+  await click(pg,'Сохранить остатки')
+  await pg.locator('#balances .balance-row').filter({hasText:'0,00000001'}).waitFor()
+  await link.click()
+  await pg.getByRole('treeitem',{name:'Карточка',exact:true}).click()
+  await field(pg,'Сумма · EUR').waitFor()
+  await close(pg)
+  await layout(pg)
+  await pg.setViewportSize({width:1280,height:840})
+  const before=await api(pg,'balances',{...ctx,day:'2020-01-01'})
+  assert.equal(before.emptyJournal,true)
+  assert.deepEqual(before.balances.map(b=>[b.asset,b.minor]),[['btc','1']])
+}
+
 async function exceptionalOperations(pg,identity){
   const {book}=await api(pg,'createBook',{identity,name:'Повседневные расходы',profile:'Автор'})
   const ctx=context(await catalog(pg,book))
+  await initialBalances(pg,ctx)
   const names=['Ремонт','Премия'], tags=[]
   for(const name of names)tags.push((await api(pg,'add',{...ctx,kind:'tag',name,request:randomUUID()})).op)
   await api(pg,'preferences',{...ctx,values:{favoriteTags:[tags[1]]}})
@@ -835,6 +863,12 @@ async function exceptionalOperations(pg,identity){
     {...expense,minor:'-1100'},{...expense,minor:'-3000',tags:[tags[0]]},{...expense,minor:'-5000',tags}]})
   await api(pg,'save',{...ctx,request:randomUUID(),lines:[
     {...income,minor:'4000',note:'Оклад'},{...income,minor:'13000',tags:[tags[1]]}]})
+  assert.equal((await api(pg,'balances',{...ctx,day:'2020-01-01'})).emptyJournal,false)
+  // The test client wrote the transactions outside this browser tab.
+  await pg.reload()
+  await pg.locator('#balances .grand').waitFor()
+  assert.equal(await button(pg,'Указать начальные остатки').count(),0)
+  console.log('OK zero balances, first opening from mobile, whole-book journal check across dates')
   await pg.goto(base+'?book='+book+'#report')
   const month=pg.locator('.month-teaser'), stats=pg.locator('.stats')
   const total=(el,sum)=>el.locator('.money').first().filter({hasText:sum}).waitFor()
@@ -861,7 +895,7 @@ async function exceptionalOperations(pg,identity){
   await click(pg,'Только исключительные операции')
   await total(stats,'11,00')
   await click(pg.locator('.report-head'),'Тег · Все теги')
-  assert.deepEqual((await pg.getByRole('treeitem').allInnerTexts()).slice(0,3),['Все теги','Премия','Ремонт'])
+  assert.deepEqual((await pg.getByRole('treeitem').allInnerTexts()).slice(0,3),['Все теги','Премия','Путешествия'])
   await pg.getByRole('combobox').fill('Ремонт')
   await pg.keyboard.press('Enter')
   await total(stats,'80,00')
@@ -915,7 +949,7 @@ async function exceptionalOperations(pg,identity){
   assert.equal(await pg.locator('dialog .part').count(),3)
   await click(mode,'Расход')
   await select(pg,'Категория для всех','Комиссия')
-  await select(pg,'Счёт для всех','Карта')
+  await select(pg,'Счёт для всех','Карточка')
   await fill(pg,'Время для всех','14:35')
   assert.equal(await pg.locator('dialog .part-fields .picker').count(),0)
   await click(pg,'Теги позиции 1')
@@ -931,7 +965,7 @@ async function exceptionalOperations(pg,identity){
   await journal.locator('.op-title').filter({hasText:'Покупка · 3 поз.'}).click()
   await click(pg,'Изменить')
   assert.equal(await field(pg,'Время для всех').inputValue(),'')
-  await select(pg,'Счёт для всех','Карта')
+  await select(pg,'Счёт для всех','Карточка')
   const moved=await saveSplit()
   assert.ok(moved.every(r=>r.account==='card'))
   assert.deepEqual(moved.map(r=>r.moment),saved.map(r=>r.moment))
@@ -1540,7 +1574,7 @@ async function test(browser){
   await click(owner,'Справочники')
   await click(owner,'Мой выбор')
   const savedAccount=owner.waitForResponse(r=>r.url()===base+'api/preferences'&&r.request().postDataJSON().values.defaultAccount==='card')
-  await select(owner,'Счёт по умолчанию','Карта')
+  await select(owner,'Счёт по умолчанию','Карточка')
   assert.equal((await savedAccount).status(),200)
   await close(owner)
   await click(owner,'Ввод операций')
@@ -1562,7 +1596,7 @@ async function test(browser){
   assert.deepEqual([own.defaultAccount,own.reportUnit],['card','rub'])
   await owner.goto(base+'?book='+family)
   await bookPage(owner,'Семейный тест')
-  await owner.locator('.composer .picker').filter({hasText:'Карта'}).first().waitFor()
+  await owner.locator('.composer .picker').filter({hasText:'Карточка'}).first().waitFor()
   await fill(owner,'Сумма','1.25')
   await click(owner,/^Мои бюджеты/)
   const [another]=await Promise.all([owner.context().waitForEvent('page'),
@@ -1717,7 +1751,7 @@ async function test(browser){
   await api(bob,'createBook',{identity:id,name:'Другой аккаунт',profile:'X'},401)
   const joined=await catalog(bob,family), member=context(joined)
   await api(bob,'deleteBook',{...member,identity},403)
-  assert.deepEqual([joined.viewer.admin,joined.viewer.name,joined.viewer.preferences],[false,'Вася',{}])
+  assert.deepEqual([joined.viewer.admin,joined.viewer.name,joined.viewer.preferences],[false,'Вася',{zeros:true}])
   await api(other,'inviteInfo',{token},410)
   await api(other,'register',{token,login:'replay',password:randomUUID(),profile:'Someone'},410)
   await api(bob,'catalog',{book:'personal'},403)
@@ -1971,7 +2005,7 @@ async function test(browser){
   assert.deepEqual((await api(bob,'session')).books.map(b=>b.book),previous.reverse())
   assert.deepEqual((await api(owner,'session')).books,ownerOrder)
   assert.equal((await catalog(bob,family)).viewer.preferences.includeExcluded,true)
-  assert.deepEqual(cross.viewer.preferences,{})
+  assert.deepEqual(cross.viewer.preferences,{zeros:true})
   assert.equal((await catalog(bob,family)).viewer.name,'Вася')
   assert.equal(await owner.locator('html').getAttribute('data-theme'),'light')
   assert.equal(await bob.locator('html').getAttribute('data-theme'),'dark')

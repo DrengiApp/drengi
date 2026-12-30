@@ -560,7 +560,8 @@ final class Api
             'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through']),
                 'receipts'=>isset($p['account']) ? $receipts->atCutoff($p['account'],$p['through']) : []] :
                 ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone),
-                    'snapshot'=>$r->priceSnapshot()],
+                    'snapshot'=>$r->priceSnapshot(),
+                    'emptyJournal'=>$db->fetchOne("SELECT NOT EXISTS(SELECT FROM entries WHERE book=current_setting('drengi.book') AND kind<>'opening')")],
             'balanceValue' => $r->balanceValue($p),
             'quotes' => ['quotes'=>Rates::at($db,$p['day']??'',$zone),
                 'used'=>isset($p['asset'])?$r->assetUsed($p['asset']):null,

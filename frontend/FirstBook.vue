@@ -21,5 +21,5 @@ const fields=defineModel<ReturnType<typeof firstBookFields>>({required:true})
     <span>Основная валюта</span>
     <Picker v-model="fields.main" label="Основная валюта" :options="currencyList" :disabled="busy"/>
   </div>
-  <small>Начнёшь с пустого журнала и двух счетов — «Наличные» и «Карта».</small>
+  <small>Счета и категории уже готовы. Их можно менять.</small>
 </template>

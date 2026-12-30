@@ -62,6 +62,8 @@ $db->transactional(static function ($db) {
     $db->executeStatement("INSERT INTO book_members(book,member,user_id)
         SELECT book,'u2',id FROM books CROSS JOIN app_users WHERE NOT launcher");
     $db->executeStatement("UPDATE book_members SET admin=true WHERE book='other' AND member='u2'");
+    // These memberships predate the new default for zero balances.
+    $db->executeStatement("UPDATE book_members SET preferences='{}'");
     // Exercise the public writer with no network and no access to private books.
     $db->executeStatement('SET LOCAL ROLE nobody');
     foreach (['assets','books','entries','rate_rules','manual_rates','history','sessions','book_members','book_sources','receipts','receipt_rules','receipt_files','debt_links','debt_marks','debt_partners','next_debt_sync','next_receipt','book_exports','export_queue','archive_users',

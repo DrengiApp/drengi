@@ -2,12 +2,13 @@
 import {destination,initial,preference,relativeDay,useDay,useView} from './navigation'
 import {computed,reactive,ref} from 'vue'
 import {archivedBy,asof,day,viewToday as today,formatDay,iso,monthStart,listSearch,icon,path,prefs,state,toggleFold,units,
-  unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
+  accounts,mainAsset,preferred,unitOptions,displayAsset,type Go,type Item,type MoneyRow} from './model'
 import {useData} from './useData'
 import {discrepancy,linked} from './debts'
 import {favoriteOrder,treeLevels} from './tree'
 import {convert,sums} from './money'
 import Money from './Money.vue'
+import Openings from './Openings.vue'
 import Picker from './Picker.vue'
 import DateNav from './DateNav.vue'
 import Icon from './Icon.vue'
@@ -30,6 +31,7 @@ function fold(id:string){
 // Keep the sidebar's date and filters in the URL even while the panel is hidden.
 const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value})
 const account=ref(seed.balanceAccount)
+const opening=ref<string>()
 const search=ref(seed.search||'')
 const q=computed(()=>listSearch(search.value))
 const balanceUnit=computed(()=>displayAsset(options.balanceUnit))
@@ -189,6 +191,7 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
           <span v-if="o.balances.length||o.account||o.incomplete" class="balances-nums">
             <Money v-for="v of o.balances" :key="v.asset" :class="{negative:BigInt(v.minor)<0n,positive:BigInt(v.minor)>0n}" :n="v.minor" :asset="v.asset"/>
             <small v-if="o.incomplete" class="incomplete">{{o.balances.length?'Частично':'Нет курса'}}</small>
+            <Money v-else-if="o.account&&!o.balances.length&&options.zeros&&data&&!error" n="0" :asset="preferred(o.account.id)||mainAsset"/>
             <small v-else-if="!o.balances.length">{{o.account&&discrepancy(o.account.id)?'0':'—'}}</small>
           </span>
         </component>
@@ -197,6 +200,8 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
           :title="linked[o.account.id].stale||linked[o.account.id].asOf?'Остатки расходились при последнем обновлении':'Остатки расходятся сейчас'"
           @click="go('settlements',{account:o.account.id})">≠</button>
       </div>
+      <Picker v-if="data?.emptyJournal&&!error&&accounts.length" action="link" glyph="wallet"
+        label="Указать начальные остатки" empty="Указать начальные остатки" :options="accounts" model-value="" @update:model-value="opening=$event"/>
       <div v-if="target&&(view.total.length||view.missing)" class="grand converted">
         <div class="between">
           <strong>{{view.missing&&view.total.length?'По счетам с курсом':'Итого'}}</strong>
@@ -217,4 +222,5 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
       </details>
     </div>
   </aside>
+  <Openings v-if="opening" :account="opening" @close="opening=''" @saved="opening=''"/>
 </template>
