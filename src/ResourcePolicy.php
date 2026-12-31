@@ -20,7 +20,7 @@ abstract class ResourcePolicy
         return self::installed() ?? throw new Problem('Раздел недоступен в этой сборке.',404);
     }
 
-    // Registration and permanent account binding. Existing users can still add a backup password.
+    // Require Telegram for registration and forbid self-service unlinking.
     public function requiresTelegram(): bool { return false; }
 
     // Optional exception for password signup with a one-time invitation from the installation owner.

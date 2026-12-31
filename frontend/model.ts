@@ -75,6 +75,8 @@ export type ResourceUsage = {label:string;used:number;limit:number;unit?:'bytes'
 export const resourceLimit=shallowRef<{resource:string;message:string}>()
 export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[]}
 export type InstallationRights = {version:string;users:{id:string;login:string|null;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
+export type InstallationUser = Pick<User,'id'|'login'|'telegram'|'telegramProfile'|'otp'|'passwordReset'|'passkey'> & {
+  created:number|null;sessions:number;canUnlink:boolean;version?:string}
 export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
 export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
@@ -660,6 +662,8 @@ type Answers = {
   telegramComplete:{ok:true;book?:string;chat?:string;session?:Overview}
   installationStats:InstallationStats&{remainingMs:number}
   installationRights:InstallationRights;saveInstallationRights:InstallationRights
+  installationUsers:{users:InstallationUser[];total:number;remainingMs:number}
+  installationUnlinkTelegram:{ok:true;remainingMs:number}
   installationInvites:InstallationInvites;revokeInstallationInvite:InstallationInvites
   createInstallationInvite:InstallationInvites&{token:string;expires:number}
   installationAi:AiConfig&{remainingMs:number};saveInstallationAi:AiConfig
@@ -737,7 +741,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     'passkeyStart','passkeyFinish','passkeyList','passkeyRevoke',
     'signup','registrationSave','telegramUnlink','telegramStart','telegramExchange','telegramComplete','oauthPreview','oauthApprove',
     'sessions','revokeSession','installationStats','installationRights','saveInstallationRights','installationAi','saveInstallationAi','resourceAdmin',
-    'installationInvites','createInstallationInvite','revokeInstallationInvite',
+    'installationUsers','installationUnlinkTelegram','installationInvites','createInstallationInvite','revokeInstallationInvite',
     'telegramSettings','telegramCheck','telegramSave','telegramRemove'].includes(action)
   const headers=new Headers({'X-Drengi':'1'})
   let body:string|FormData

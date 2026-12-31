@@ -4,10 +4,9 @@ import {api,Failure,registration,type InstallationRights,type InstallationRule} 
 import Notice from './Notice.vue'
 import UserList from './UserList.vue'
 
-const props=defineProps<{initial:InstallationRights}>()
 const emit=defineEmits<{expired:[]}>()
 const busy=defineModel<boolean>('busy',{required:true})
-const current=ref(props.initial)
+const current=defineModel<InstallationRights>({required:true})
 const saved=ref(false),stale=ref(false),error=ref('')
 const actions=[
   {key:'createBooks',title:'Создавать бюджеты',all:'Все пользователи',hint:'Включая создание нового бюджета при импорте.'},
@@ -20,7 +19,7 @@ function drafts(data:InstallationRights){
     return {...action,mode,lists:{owner:[] as string[],selected:mode==='selected'?[...exceptions]:[],all:mode==='all'?[...exceptions]:[]}}
   })
 }
-const groups=ref(drafts(props.initial))
+const groups=ref(drafts(current.value))
 const changed=computed(()=>groups.value.some(g=>{
   const rule=current.value[g.key],list=g.lists[g.mode]
   return g.mode!==rule.mode || list.length!==rule.exceptions.length || rule.exceptions.some(id=>!list.includes(id))
@@ -31,8 +30,9 @@ async function save(reload=false){
   const rules:Record<string,InstallationRule>={}
   for(const g of groups.value)rules[g.key]={mode:g.mode,exceptions:g.lists[g.mode]}
   try{
-    current.value=reload?await api('installationRights'):await api('saveInstallationRights',{version:current.value.version,...rules})
-    groups.value=drafts(current.value)
+    const result=reload?await api('installationRights'):await api('saveInstallationRights',{version:current.value.version,...rules})
+    current.value=result
+    groups.value=drafts(result)
     stale.value=false
     saved.value=!reload
   }catch(e){

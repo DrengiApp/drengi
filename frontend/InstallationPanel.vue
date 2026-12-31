@@ -5,6 +5,7 @@ import Icon from './Icon.vue'
 import AiConnection from './AiConnection.vue'
 import InstallationStatsView from './InstallationStats.vue'
 import InstallationInvitesView from './InstallationInvites.vue'
+import InstallationUsersView from './InstallationUsers.vue'
 import UserRights from './UserRights.vue'
 import Modal from './Modal.vue'
 import Notice from './Notice.vue'
@@ -18,6 +19,12 @@ const emit=defineEmits<{close:[];users:[]}>()
 const stats=ref<InstallationStats>(),config=ref<TelegramConfig>()
 const rights=ref<InstallationRights>(),ai=ref<AiConfig>()
 const invites=ref<InstallationInvites>()
+const directory=ref(false)
+function closeDirectory(){directory.value=false}
+function forgetProfile(id:string){
+  const user=rights.value?.users.find(u=>u.id===id)
+  if(user)delete user.telegramProfile
+}
 function closeInvite(){invites.value=undefined}
 async function invite(){
   if(busy.value)return
@@ -59,6 +66,7 @@ let until=0,timer=0
 const controller=new AbortController()
 function expire(){
   clearTimeout(timer)
+  closeDirectory()
   stats.value=config.value=rights.value=invites.value=ai.value=resources.value=undefined
   busy.value=false
   reauth.value=true
@@ -128,6 +136,9 @@ void load()
       <InstallationStatsView v-else-if="stats" :stats="stats" :busy="busy" @refresh="refreshStats" @users="emit('users')"/>
       <AiConnection v-else-if="ai" installation :initial="ai" v-model:busy="busy" @expired="expire"/>
       <template v-else-if="config && rights">
+        <button class="soft directory" :disabled="busy" @click="directory=true">
+          <Icon name="people"/>Обзор пользователей<Icon name="next" :size="16"/>
+        </button>
         <div class="between wrap">
           <h3>Регистрация</h3>
           <button class="link" :aria-disabled="busy" @click="invite"><Icon name="add"/>Пригласить пользователя</button>
@@ -141,8 +152,8 @@ void load()
             </label>
             <label v-if="!telegramRequired"><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
           </fieldset>
-          <small v-if="installationInvitePassword">По ссылке «Пригласить пользователя» можно создать аккаунт с паролем. Без ссылки или по приглашению в бюджет нужен Telegram. Отвязать его после подключения нельзя.</small>
-          <small v-else-if="telegramRequired">Для регистрации, в том числе по приглашению, нужен Telegram. Привязка к аккаунту постоянная.</small>
+          <small v-if="installationInvitePassword">По ссылке «Пригласить пользователя» можно создать аккаунт с паролем. Без ссылки или по приглашению в бюджет нужен Telegram. Самостоятельно отвязать его нельзя.</small>
+          <small v-else-if="telegramRequired">Для регистрации, в том числе по приглашению, нужен Telegram. Самостоятельно отвязать его нельзя.</small>
           <small v-else-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
           <fieldset v-if="!local" class="radio-options" :disabled="busy">
             <legend>Ключи доступа</legend>
@@ -158,7 +169,13 @@ void load()
           <button v-if="changed" class="primary" :disabled="busy">Сохранить регистрацию</button>
         </form>
         <h3>Права пользователей</h3>
-        <UserRights :initial="rights" v-model:busy="busy" @expired="expire"/>
+        <UserRights v-model="rights" v-model:busy="busy" @expired="expire"/>
+        <Modal v-if="directory" class="installation" wide title="Обзор пользователей" :back="closeDirectory" back-label="Назад к пользователям" :busy="busy" @close="closeDirectory">
+          <InstallationUsersView v-model:busy="busy" @expired="expire" @unlinked="forgetProfile"/>
+          <small class="deadline inline" :class="{soon:seconds<=60}">
+            <Icon name="shield" :size="16"/>До повторного подтверждения <span>{{remaining}}</span>
+          </small>
+        </Modal>
         <Modal v-if="invites" title="Пригласить пользователя" :back="closeInvite" back-label="Назад к пользователям" :busy="busy" @close="closeInvite">
           <InstallationInvitesView :initial="invites" v-model:busy="busy" @expired="expire"/>
           <small :class="{soon:seconds<=60}">До повторного подтверждения {{remaining}}</small>
@@ -175,6 +192,8 @@ void load()
 
 <style scoped>
 .installation {scroll-padding-bottom:3rem}
+.directory {justify-content:flex-start}
+.directory :last-child {margin-left:auto}
 .deadline {position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--rule);padding:10px 0;margin-bottom:-10px}
 .deadline span {margin-left:auto;flex:none}
 .soon {color:var(--gold)}

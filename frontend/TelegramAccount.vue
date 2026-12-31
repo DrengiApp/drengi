@@ -28,6 +28,7 @@ async function submit(){
   <small v-if="!telegramLogin" class="warn">Владелец установки выключил вход через Telegram. {{account?.passkey?'Для входа используй ключ доступа.':account?.login?'Для входа используй логин и пароль.':'Сохрани этот сеанс и обратись к владельцу.'}}</small>
   <p v-if="profile" class="note">Подключён Telegram · <bdi>{{profile}}</bdi></p>
   <template v-if="telegramRequired && account?.telegram">
+    <small v-if="!account.installationOwner">Отвязать Telegram может владелец установки, если у тебя есть пароль или действующий ключ доступа.</small>
     <button v-if="!account.login" class="primary" @click="emit('credentials')">Задать логин и пароль</button>
   </template>
   <template v-else-if="!account?.login">

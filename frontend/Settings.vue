@@ -177,7 +177,7 @@ async function save(){
             <Icon name="server"/><span>{{titles.installation}}</span><Icon name="next" :size="16"/>
           </button>
           <button :aria-label="titles.users" aria-describedby="users-hint" :autofocus="last==='users'" @click="screen='users'">
-            <Icon name="people"/><span>{{titles.users}}<small id="users-hint">Регистрация, права и приглашения</small></span><Icon name="next" :size="16"/>
+            <Icon name="people"/><span>{{titles.users}}<small id="users-hint">Аккаунты, регистрация, права и приглашения</small></span><Icon name="next" :size="16"/>
           </button>
           <button :autofocus="last==='telegram'" @click="screen='telegram'">
             <Icon name="send"/><span>{{titles.telegram}}</span><Icon name="next" :size="16"/>

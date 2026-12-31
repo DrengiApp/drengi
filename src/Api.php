@@ -359,6 +359,7 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             if (in_array($action,['installationStats','installationRights','saveInstallationRights','registrationSave','resourceAdmin',
+                'installationUsers','installationUnlinkTelegram',
                 'installationInvites','createInstallationInvite','revokeInstallationInvite',
                 'telegramSettings','telegramCheck','telegramSave','telegramRemove','installationAi','saveInstallationAi'],true)) {
                 return new JsonResponse((new Installation($db))->manage($action,$p,$accounts));

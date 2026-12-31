@@ -2,7 +2,7 @@ import {ref, shallowRef, watch} from 'vue'
 import {api, changes, ratesVersion, state, viewToday, viewZone, zone} from './model'
 
 // A late response must never repaint a different day or filter.
-export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=>object|null, delay=0) {
+export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=>object|null, delay=0, onError?:(e:unknown)=>void) {
   type Value = Awaited<ReturnType<typeof api<T>>>
   const data=shallowRef<Value>()
   const error=ref('')
@@ -29,7 +29,7 @@ export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=
         const result=await api(action,JSON.parse(raw),ctrl.signal)
         if (!ctrl.signal.aborted) data.value=result as Value
       } catch(e) {
-        if(!ctrl.signal.aborted){error.value=(e as Error).message;data.value=undefined}
+        if(!ctrl.signal.aborted){error.value=(e as Error).message;data.value=undefined;onError?.(e)}
       } finally {if(!ctrl.signal.aborted)loading.value=false}
     }
     // Overlap the initial request with rendering. Later updates can coalesce within one turn.

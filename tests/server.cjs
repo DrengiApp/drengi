@@ -714,18 +714,18 @@ async function main(){
     await click('Настройки')
     const php=source=>run('docker',[...compose,'exec','-T','app','php'],true,source)
     expireLimits()
-    const checkThemes=async pg=>{
-      const modes=await pg.evaluate(()=>{
+    const checkThemes=async (pg,selector='form')=>{
+      const modes=await pg.evaluate(selector=>{
         const root=document.documentElement,previous=root.dataset.theme
         try{
           return ['dark','light'].map(theme=>{
             root.dataset.theme=theme
-            const form=[...document.querySelectorAll('dialog[open]')].at(-1)?.querySelector('form')
+            const form=[...document.querySelectorAll('dialog[open]')].at(-1)?.querySelector(selector)
             const fits=el=>el.scrollWidth<=el.clientWidth+1
             return form && fits(root) && fits(form.closest('dialog')) && fits(form) && getComputedStyle(form).colorScheme
           })
         }finally{root.dataset.theme=previous}
-      })
+      },selector)
       assert.deepEqual(modes,['dark','light'])
     }
     await require('./telegram-login.cjs')({browser,page,origin,sql,php,click,checkThemes,server,reject})

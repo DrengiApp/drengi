@@ -212,7 +212,7 @@ onBeforeUnmount(()=>window.removeEventListener('pagehide',forget))
         <small v-if="tooLong" class="warn" role="alert">Пароль слишком длинный. Максимум 256 символов.</small>
       </div>
       <OtpField v-if="challenge||flow.otp||choice==='recover'" v-model="otp" :allow-recovery="choice==='login'" :focus="challenge||(choice==='login'&&!invite)"/>
-      <small v-if="linking">Остальные сеансы Дренег завершатся. <strong v-if="flow.telegramRequired">Отвязать Telegram потом нельзя.</strong></small>
+      <small v-if="linking">Остальные сеансы Дренег завершатся. <strong v-if="flow.telegramRequired">Самостоятельно отвязать Telegram потом нельзя.</strong></small>
       <label v-if="linking" class="inline"><input type="checkbox" required v-model="agreed">Подтверждаю привязку к этой телеге</label>
       <Notice :error="error"/>
       <button class="primary" type="submit" :disabled="busy||tooLong">{{busy?'Подожди…':action}}</button>

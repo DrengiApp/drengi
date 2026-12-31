@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts,BookArchive,Budgets,Database,Editor,Reports,TransactionImport};
+use Drengi\{Accounts,BookArchive,Budgets,Database,Editor,Installation,Problem,Reports,TransactionImport};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
@@ -66,6 +66,124 @@ final class InstallationTest extends TestCase
             SELECT 'owner',id,now()+interval '1 day',now()+interval '10 minutes','app' FROM app_users WHERE launcher");
         new Accounts($this->db,'owner');
         $this->db->fetchOne("SELECT set_config('drengi.book','personal',true),set_config('drengi.member','me',true)");
+    }
+
+    private function denied(int $status,Closure $request): void
+    {
+        try {
+            $request();
+            self::fail('Unexpected installation access');
+        } catch (Problem $e) {
+            self::assertSame($status,$e->getCode(),$e->getMessage());
+        }
+    }
+
+    public function testDirectoryAndUnlinkRequireTheVerifiedOwnerAndCurrentBinding(): void
+    {
+        $this->confirmOwner();
+        $db = $this->db;
+        $owner = new Accounts($db,'owner');
+        $identity = $owner->current([])['id'];
+        $panel = new Installation($db);
+        $call = fn($action,$data=[])=>$panel->manage($action,['identity'=>$identity]+$data,$owner);
+        $id = $db->fetchOne("UPDATE app_users SET telegram_sub='fixture-subject',telegram_profile=?
+            WHERE login='fixture' RETURNING id",[json_encode(['name'=>'Лёна','username'=>'Test_User','id'=>1234])]);
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires) VALUES ('one',?,now()+interval '1 day'),
+            ('two',?,now()+interval '1 day')",[$id,$id]);
+        $member = new Accounts($db,'one');
+        $books = $member->overview()['books'];
+        $this->denied(403,fn()=>$panel->manage('installationUsers',['identity'=>$id],$member));
+        $this->denied(403,fn()=>$panel->manage('installationUnlinkTelegram',['identity'=>$id,'id'=>$identity],$member));
+        new Accounts($db,'owner');
+        $db->fetchOne("SELECT create_service_account('Robot','robot')");
+        self::assertSame(2,$call('installationUsers')['total']);
+        $this->denied(422,fn()=>$call('installationUnlinkTelegram',['id'=>$identity]));
+        foreach (['@test_user','1234','лЕна','fix',$id] as $search) {
+            $list = $call('installationUsers',['search'=>$search,'telegram'=>true]);
+            self::assertSame(1,$list['total']);
+            $person = $list['users'][0];
+            self::assertSame($id,$person['id']);
+            self::assertTrue($person['canUnlink']);
+            self::assertSame(2,$person['sessions']);
+        }
+        self::assertSame(['id','login','created','sessions','telegram','otp','passwordReset','passkey',
+            'canUnlink','telegramProfile','version'],array_keys($person));
+        $data = ['id'=>$id,'version'=>$person['version']];
+        $db->executeStatement("UPDATE app_users SET telegram_sub='other-subject' WHERE id=?",[$id]);
+        $this->denied(409,fn()=>$call('installationUnlinkTelegram',$data));
+        self::assertSame(2,$db->fetchOne('SELECT count(*) FROM sessions WHERE user_id=?',[$id]));
+        $data['version'] = $call('installationUsers',['search'=>$id])['users'][0]['version'];
+        new Accounts($db,'one');
+        $db->executeStatement('INSERT INTO telegram_links(user_id,bot_id,chat_id) VALUES (?,100,1234)',[$id]);
+        new Accounts($db,'owner');
+        self::assertTrue($call('installationUnlinkTelegram',$data)['ok']);
+        $this->denied(409,fn()=>$call('installationUnlinkTelegram',$data));
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM sessions WHERE user_id=?',[$id]));
+        self::assertTrue($db->fetchOne('SELECT telegram_sub IS NULL AND telegram_profile IS NULL FROM app_users WHERE id=?',[$id]));
+        self::assertSame($identity,$owner->current([])['id']);
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires) VALUES ('fresh',?,now()+interval '1 day')",[$id]);
+        self::assertSame($books,(new Accounts($db,'fresh'))->overview()['books']);
+        self::assertSame(0,$db->fetchOne('SELECT count(*) FROM telegram_links WHERE user_id=?',[$id]));
+    }
+
+    public function testDirectoryPagesAndFilters(): void
+    {
+        $this->confirmOwner();
+        $owner = new Accounts($this->db,'owner');
+        $identity = $owner->current([])['id'];
+        $panel = new Installation($this->db);
+        $list = fn($data)=>$panel->manage('installationUsers',['identity'=>$identity]+$data,$owner);
+        $this->db->executeStatement("INSERT INTO app_users(login,password_hash)
+            SELECT 'test-user-'||n,'fixture' FROM generate_series(1,61) n");
+        $page = $list(['search'=>'test-user']);
+        self::assertSame(61,$page['total']);
+        self::assertCount(60,$page['users']);
+        $last = $list(['search'=>'test-user','offset'=>60]);
+        self::assertCount(1,$last['users']);
+        self::assertNotContains($last['users'][0]['id'],array_column($page['users'],'id'));
+        self::assertSame(0,$list(['search'=>'test-user','telegram'=>true])['total']);
+        foreach ([['search'=>[]],['search'=>"\0"],['telegram'=>'false'],['offset'=>-1]] as $bad) {
+            $this->denied(422,fn()=>$list($bad));
+        }
+    }
+
+    public function testTelegramNeedsAUsableBackupAndFreshConfirmation(): void
+    {
+        $this->confirmOwner();
+        $db = $this->db;
+        $owner = new Accounts($db,'owner');
+        $identity = $owner->current([])['id'];
+        $panel = new Installation($db);
+        $id = $db->fetchOne("INSERT INTO app_users(telegram_sub) VALUES ('only-telegram') RETURNING id");
+        $db->executeStatement("UPDATE app_users SET otp_secret='fixture',otp_step=1 WHERE id=?",[$id]);
+        $person = fn()=>$panel->manage('installationUsers',['identity'=>$identity,'search'=>$id],$owner)['users'][0];
+        $unlink = fn($version)=>$panel->manage('installationUnlinkTelegram',['identity'=>$identity,'id'=>$id,'version'=>$version],$owner);
+        self::assertFalse($person()['canUnlink']);
+        $this->denied(409,fn()=>$unlink('unavailable'));
+        $handle = $db->fetchOne('UPDATE app_users SET passkey_handle=gen_random_uuid() WHERE id=? RETURNING passkey_handle',[$id]);
+        $db->executeStatement("INSERT INTO passkeys(credential,handle,name,record) VALUES ('fixture',?,'Ключ','{}')",[$handle]);
+        $before = getenv('DRENGI_ORIGIN');
+        try {
+            putenv('DRENGI_ORIGIN=https://drengi.example.com');
+            $db->executeStatement("UPDATE installation_telegram SET passkeys='login'");
+            $version = $person()['version'];
+            $db->executeStatement("UPDATE installation_telegram SET passkeys='off'");
+            self::assertFalse($person()['canUnlink']);
+            $this->denied(409,fn()=>$unlink($version));
+            $db->executeStatement("UPDATE installation_telegram SET passkeys='login'");
+            self::assertTrue($unlink($person()['version'])['ok']);
+            self::assertTrue($db->fetchOne('SELECT passkey_handle=? AND telegram_sub IS NULL FROM app_users WHERE id=?',[$handle,$id]));
+        } finally {
+            putenv($before===false?'DRENGI_ORIGIN':'DRENGI_ORIGIN='.$before);
+        }
+        $db->executeStatement("UPDATE app_users SET password_hash=?,telegram_sub='reset' WHERE login='fixture'",[Accounts::DISABLED_PASSWORD]);
+        $blocked = $panel->manage('installationUsers',['identity'=>$identity,'search'=>'fixture'],$owner)['users'][0];
+        self::assertTrue($blocked['passwordReset']);
+        self::assertFalse($blocked['canUnlink']);
+        $db->executeStatement("DELETE FROM sessions WHERE digest='owner'");
+        $db->executeStatement("INSERT INTO sessions(digest,user_id,expires) VALUES ('owner',?,now()+interval '1 day')",[$identity]);
+        $this->denied(403,$person);
+        $this->denied(403,fn()=>$unlink($version));
     }
 
     public function testNewBookCatalogBelongsToThatBook(): void

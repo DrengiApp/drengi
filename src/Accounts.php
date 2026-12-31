@@ -294,7 +294,7 @@ final class Accounts
     public function setTelegram(?string $subject, ?array $confirmation): void
     {
         Problem::check($subject!==null || !ResourcePolicy::installed()?->requiresTelegram(),
-            'На этой установке нельзя отключить Telegram от аккаунта.',403);
+            'На этой установке нельзя отключить Telegram самостоятельно.',403);
         // A newly created account or a just-completed password sign-in already proved control.
         $row = $confirmation===null ? $this->current([]) : $this->confirm($confirmation);
         Problem::check($row['login']!==null,'Сначала задай логин и пароль.',403);

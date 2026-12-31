@@ -25,6 +25,14 @@ final readonly class Installation
     {
         Problem::check(isset($p['identity']),'Обнови страницу перед управлением установкой.',409);
         Problem::check((bool)$this->db->fetchOne('SELECT 1 FROM installation_owner'),'Доступно только владельцу установки.',403);
+        if ($action==='installationUsers' || $action==='installationUnlinkTelegram') {
+            // Keep the owner's session locked and roll back the change if verification expires while waiting.
+            return $this->db->transactional(function () use ($accounts,$action,$p) {
+                $accounts->requireRecent($p);
+                $users = new InstallationUsers($this->db);
+                return $this->checked($action,$action==='installationUsers' ? $users->page($p) : $users->unlinkTelegram($p));
+            });
+        }
         // Release the account lock before counting entries or contacting Telegram. RLS enforces access again.
         $this->db->transactional(fn()=>$accounts->requireRecent($p));
         if ($action==='resourceAdmin') {
@@ -48,6 +56,11 @@ final readonly class Installation
         } else {
             $out = (new TelegramSettings($this->db,self::secretKey('telegram')))->handle($action,$p);
         }
+        return $this->checked($action,$out);
+    }
+
+    private function checked(string $action, array|false $out): array
+    {
         $remaining = $this->db->fetchOne('SELECT floor(extract(epoch FROM deadline-clock_timestamp())*1000)::bigint
             FROM installation_owner WHERE confirmed');
         // Turning off the current verification method closes the panel immediately, after a successful save.
