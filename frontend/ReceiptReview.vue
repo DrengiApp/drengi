@@ -16,6 +16,7 @@ const p=defineProps<{id:string;next:boolean}>()
 const emit=defineEmits<{close:[];next:[];receipt:[id:string];open:[op:string]}>()
 const id=useId(), review=shallowRef<ReceiptReview>(), data=ref<ReceiptData>(), newer=shallowRef<ReceiptReview>()
 const row=computed(()=>review.value?.receipt), original=computed(()=>review.value?.original)
+const completedElsewhere=computed(()=>newer.value?.receipt.completed)
 const busy=ref(false),error=ref(''),warning=ref<HTMLElement>(),details=ref(false),only=ref(false),different=ref(false)
 const ask=ref<'delete'|'leave'|'retry'|'replace'>(), edit=ref<number>()
 const before=ref(''), dirty=computed(()=>data.value&&JSON.stringify(data.value)!==before.value)
@@ -78,7 +79,7 @@ function set(result:ReceiptReview){
   before.value=JSON.stringify(data.value)
   newer.value=undefined
   details.value=!!issue.value||!data.value.items.length
-  if(!data.value.items.length)only.value=false
+  if(result.receipt.completed||!data.value.items.length)only.value=false
   different.value=false
   error.value=''
 }
@@ -163,16 +164,15 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
   try{
     const result=await api('changeReceipt',{id:p.id,version:row.value.revision,action,op,opVersion,
       data:action==='delete'||action==='retry'?undefined:data.value,different:different.value})
-    receiptCount.value=result.count
     changes.value++
-    if('deleted' in result){toast('Чек удалён');emit('close');return}
+    if('deleted' in result){receiptCount.value=result.count;toast('Чек удалён');emit('close');return}
+    set(result)
     if(action==='confirm'){
       toast('Чек разобран')
       if(p.next)emit('next')
       else emit('close')
       return
     }
-    set(result)
     if(action==='retry')timer=window.setTimeout(load,1500)
     if(action==='draft'&&exit)emit('close')
     if(action==='draft'&&!exit)toast('Черновик сохранён')
@@ -357,7 +357,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
           <button type="button" v-if="!data.items.length&&data.total" class="soft" :disabled="busy" @click="single">Внести итог одной строкой</button>
         </div>
         <p v-if="calculation&&!calculating" class="warn">{{calculation}}</p>
-        <div v-if="!row.completed" class="stack review-actions" :class="{fixed:!details&&items.length}">
+        <div v-if="!row.completed&&!completedElsewhere" class="stack review-actions" :class="{fixed:!details&&items.length}">
           <div class="between wrap">
             <small v-if="sameDebit">Деньги уже списаны. Остаток не изменится.</small>
             <small v-else-if="row.op&&preview" class="negative">Сумма отличается от расхода</small>
@@ -372,7 +372,7 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
         </div>
       </template>
       <div class="between wrap">
-        <button type="button" v-if="!row.pending&&!row.completed&&!retryQr" class="link muted" :disabled="busy" @click="ask='retry'">Распознать заново</button>
+        <button type="button" v-if="!row.pending&&!row.completed&&!completedElsewhere&&!retryQr" class="link muted" :disabled="busy" @click="ask='retry'">Распознать заново</button>
         <button type="button" class="link negative" :disabled="busy" @click="ask='delete'">Удалить чек</button>
       </div>
       <ReceiptPosition v-if="edit!==undefined" :position="edit+1" :item="data.items[edit]||preset" :currency="data.currency"
@@ -381,9 +381,12 @@ async function change(action:'confirm'|'delete'|'draft'|'retry'|'link',op?:strin
     </template>
     <p v-else-if="!error" class="empty">Открываю чек…</p>
   </Modal>
-  <Modal v-if="ask==='leave'" title="Сохранить черновик?" @close="ask=undefined">
-    <p>Позиции сохранятся в очереди. Деньги и правила не изменятся.</p>
-    <button class="primary" @click="change('draft')">Сохранить и выйти</button>
+  <Modal v-if="ask==='leave'" :title="completedElsewhere?'Выйти без сохранения?':'Сохранить черновик?'" @close="ask=undefined">
+    <p v-if="completedElsewhere">Чек уже разобран. При выходе твои несохранённые правки пропадут. Чек в бюджете не изменится.</p>
+    <template v-else>
+      <p>Позиции сохранятся в очереди. Деньги и правила не изменятся.</p>
+      <button class="primary" @click="change('draft')">Сохранить и выйти</button>
+    </template>
     <button class="soft" @click="emit('close')">Выйти без сохранения</button>
   </Modal>
   <Modal v-if="ask==='replace'&&newer" title="Загрузить версию из бюджета?" @close="ask=undefined">

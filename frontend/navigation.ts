@@ -16,7 +16,7 @@ export const saving=ref(false)
 const live=shallowRef<View>({}), balances=shallowRef<View>({})
 const current=computed(()=>({...live.value,...balances.value,tz:viewZone.value}))
 let step:Step, lastHome:View={}
-const pending=ref(false)
+const pending=ref(0)
 const guards=new Set<()=>boolean>()
 export function guard(check:()=>boolean){
   guards.add(check)
@@ -121,7 +121,19 @@ function restore(y:number){
   })
 }
 function start(index=0):Step{return {id:crypto.randomUUID(),index,depth:0}}
+// A cancelled traversal or a missing history entry won't dispatch popstate.
+function traverse(delta:number,fallback:()=>void){
+  function recover(){
+    clearTimeout(pending.value)
+    pending.value=0
+    if(state.value)fallback()
+  }
+  pending.value=window.setTimeout(recover,500)
+  try{history.go(delta)}catch{recover()}
+}
 function read(next:Step){
+  clearTimeout(pending.value)
+  pending.value=0
   const same=visitId.value===next.id
   step=next
   shortLink.value=operationLink()
@@ -147,14 +159,12 @@ window.addEventListener('popstate',e=>{
   if(!state.value||!step||/^#(invite|debt|oauth)=/.test(location.hash))return
   const next:Step|undefined=e.state?.drengi
   if(!pending.value&&!leave()){
-    if(next&&next.index!==step.index){
-      pending.value=true
-      history.go(step.index-next.index)
-    }else history.pushState({drengi:step},'',address(page.value,current.value,card.value))
+    const stay=()=>history.pushState({drengi:step},'',address(page.value,current.value,card.value))
+    if(next&&next.index!==step.index)traverse(step.index-next.index,stay)
+    else stay()
     return
   }
   if(page.value==='home'&&!routeError.value)lastHome=current.value
-  pending.value=false
   read(next||start(step.index+1))
 })
 
@@ -189,13 +199,13 @@ export function showCard(layer:Card,replace=false){
 export function closeCard(fallback:Card={},all=false){
   if(pending.value)return
   shortLink.value=null
-  if(step.depth){
-    pending.value=true
-    history.go(all?-step.depth:-1)
-  }else{
+  function close(){
+    step.depth=0
     card.value=fallback
     write()
   }
+  if(step.depth)traverse(all?-step.depth:-1,close)
+  else close()
 }
 export function link(to:Page,f?:Partial<Filters>){
   return address(to,selection(to,f),to==='catalog'&&f?.asset?{item:f.asset}:{})
