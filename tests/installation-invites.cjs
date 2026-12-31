@@ -41,6 +41,7 @@ module.exports=async({browser,page,guest,origin,sql,api,click,checkThemes,press,
   await click('Создать ссылку')
   const field=page.locator('#invitation-link')
   await field.waitFor()
+  const revoked=(await field.inputValue()).split('=')[1]
   await click('Готово')
   const issued=await manage('installationInvites')
   assert.equal(issued.invitations.length,1)
@@ -72,6 +73,7 @@ module.exports=async({browser,page,guest,origin,sql,api,click,checkThemes,press,
   await press('Выйти и создать новый аккаунт')
   await press('Создать аккаунт с паролем')
   await guest.locator('#auth-signup').waitFor()
+  await api(guest,'signup',{token:revoked,login:'friend',password:randomUUID()},410)
   assert.equal(guest.url(),origin+'/')
   assert.equal(await guest.locator('input[name=profile]').count(),0)
   assert.deepEqual(await api(guest,'inviteInfo',{token}),{name:'Вася',...flags})

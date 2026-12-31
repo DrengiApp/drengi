@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,inviteToken,local,offerFirstBook,passkeyMode,operationLink,viewLink,registration,startTelegram,telegramLogin,telegramRequired,useSession,type InstallationInvite,type InviteInfo} from './model'
+import {account,api,bookUrl,Failure,findBook,installationInvitePassword,inviteToken,local,offerFirstBook,passkeyMode,operationLink,viewLink,registration,startTelegram,telegramLogin,telegramRequired,useSession,type InstallationInvite,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
 import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
@@ -100,7 +100,7 @@ async function changeUser(){
         <button v-if="telegramLogin" class="primary" :disabled="busy" @click="telegram('login')">
           <Icon name="send"/>Создать аккаунт через Telegram
         </button>
-        <template v-if="!telegramRequired">
+        <template v-if="!telegramRequired || installationInvitePassword">
           <button v-if="telegramLogin && !password" class="link" :disabled="busy" @click="password=true">Создать аккаунт с паролем</button>
           <Credentials v-else mode="signup" @busy="busy=$event"/>
         </template>
@@ -147,7 +147,7 @@ async function changeUser(){
     </template>
     <p v-else-if="!error" role="status">Проверяю приглашение…</p>
     <h1 v-else>Приглашение недоступно</h1>
-    <p v-if="!account && telegramRequired && !telegramLogin && (installation || invite?.canRegister)" class="warn">
+    <p v-if="!account && telegramRequired && !telegramLogin && (invite?.canRegister || (installation && !installationInvitePassword))" class="warn">
       Для регистрации нужен Telegram. Сейчас вход через него выключен. Обратись к владельцу установки.
     </p>
     <Notice :error="error"/>
@@ -171,6 +171,7 @@ async function changeUser(){
     <button v-if="registration==='open' && !telegramRequired" class="link" :disabled="busy" @click="signup=!signup">
       {{signup?'Уже есть аккаунт':'Зарегистрироваться с паролем'}}
     </button>
+    <small v-else-if="installationInvitePassword && !telegramLogin">Вход через Telegram выключен. Для регистрации открой приглашение в Дреньги от владельца установки.</small>
     <small v-else-if="telegramRequired && !telegramLogin">Регистрация временно недоступна. Для неё нужен вход через Telegram.</small>
     <small v-else-if="!local && !telegramFirst">Для регистрации открой приглашение в Дреньги или в бюджет.</small>
     <button v-if="telegramLogin && !signup && (!telegramFirst || password)" class="link" :disabled="busy" @click="telegram('recover')">

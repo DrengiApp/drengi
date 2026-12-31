@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref} from 'vue'
-import {api,Failure,local,passkeyMode,registration,telegramRequired,useSession,type AiConfig,type InstallationInvites,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
+import {api,Failure,installationInvitePassword,local,passkeyMode,registration,telegramRequired,useSession,type AiConfig,type InstallationInvites,type InstallationRights,type InstallationStats,type TelegramConfig} from './model'
 import Icon from './Icon.vue'
 import AiConnection from './AiConnection.vue'
 import InstallationStatsView from './InstallationStats.vue'
@@ -141,7 +141,8 @@ void load()
             </label>
             <label v-if="!telegramRequired"><input v-model="mode" type="radio" name="registration" value="open">Свободная любым доступным способом</label>
           </fieldset>
-          <small v-if="telegramRequired">Для регистрации, в том числе по приглашению, нужен Telegram. Привязка к аккаунту постоянная.</small>
+          <small v-if="installationInvitePassword">По ссылке «Пригласить пользователя» можно создать аккаунт с паролем. Без ссылки или по приглашению в бюджет нужен Telegram. Отвязать его после подключения нельзя.</small>
+          <small v-else-if="telegramRequired">Для регистрации, в том числе по приглашению, нужен Telegram. Привязка к аккаунту постоянная.</small>
           <small v-else-if="mode==='open'" class="warn">Любой посетитель сможет создать аккаунт с паролем без проверки почты или Telegram.</small>
           <fieldset v-if="!local" class="radio-options" :disabled="busy">
             <legend>Ключи доступа</legend>

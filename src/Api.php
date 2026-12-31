@@ -286,10 +286,13 @@ final class Api
                 return $accounts->cookie(new JsonResponse($out),$this->cookie());
             }
             $user = $accounts->current($p,in_array($action,['session','signIn','register','signup','setup'],true));
-            $telegramRequired = ResourcePolicy::installed()?->requiresTelegram() ?? false;
+            $policy = ResourcePolicy::installed();
+            $telegramRequired = $policy?->requiresTelegram() ?? false;
+            $installationInvitePassword = $telegramRequired && $policy->allowsInstallationInvitePassword();
             if ($action==='session') {
                 $out = $user ? $accounts->overview() : ['user'=>null,'books'=>[]];
                 if ($telegramRequired) $out['telegramRequired'] = true;
+                if ($installationInvitePassword) $out['installationInvitePassword'] = true;
                 if ($server && !$user && (new Installation($db))->pending()) {
                     $out += ['setup'=>true,'zones'=>\DateTimeZone::listIdentifiers()];
                 }
@@ -299,7 +302,8 @@ final class Api
                 return new JsonResponse($out);
             }
             if ($telegramRequired && ($action==='signup' || $action==='register')) {
-                throw new Problem('На этой установке зарегистрироваться можно только через Telegram.',403);
+                Problem::check($installationInvitePassword && $action==='signup' && InstallationInvites::matches($p['token']??null),
+                    'Для этой регистрации нужен Telegram.',403);
             }
             if ($action==='signup') {
                 Problem::check(!$user && (!$server || !(new Installation($db))->pending()),'Регистрация недоступна.',403);
