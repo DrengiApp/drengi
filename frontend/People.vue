@@ -19,8 +19,8 @@ const viewer=computed(()=>state.value!.viewer)
 const people=ref<Person[]>([]), pending=ref<Pending[]>([])
 const transfer=ref<{holder:string}>()
 const {data:counts,error:countError}=useData('peopleTotals',()=>people.value.length?{}:null)
-function total(person:Person){
-  const totals=counts.value?.totals
+function total(person:Person,field:'totals'|'edits'='totals'){
+  const totals=counts.value?.[field]
   if(totals)return Object.hasOwn(totals,person.id)?totals[person.id]:0
 }
 const selected=ref<Person>(), inviting=ref(false), target=ref<Person>(), canInviteUser=ref(false)
@@ -28,6 +28,7 @@ const creatingService=ref(false), serviceName=ref(''), serviceZone=ref(''), rese
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
 const listError=ref(''), loading=ref(true)
 const mine=computed(()=>selected.value?.id===viewer.value.member)
+const edits=computed(()=>selected.value&&total(selected.value,'edits'))
 const holder=computed(()=>!!transfer.value && transfer.value.holder===selected.value?.id)
 const editable=computed(()=>viewer.value.admin||mine.value)
 const zoneChanged=computed(()=>selected.value?.service&&serviceZone.value!==(selected.value.timezone||''))
@@ -39,9 +40,21 @@ const status=(person:Person)=>person.assigned_to?'Привязан к «'+assign
   person.service?(person.active?'Сервисный аккаунт':'Сервисный аккаунт · Без доступа'):
   person.id===transfer.value?.holder?'Владелец бюджета · Администратор':
   person.admin?'Администратор':person.active?'Участник':person.linked?'Бывший участник':'Из импорта · Без доступа'
-const groups=computed(()=>[true,false].map(active=>({
-  active,members:people.value.filter(o=>o.active===active && !o.assigned_to)
-})))
+const isFormer=(person:Person)=>!person.active && person.linked && !person.service
+const groups=computed(()=>{
+  const active:Person[]=[], inactive:Person[]=[], former:Person[]=[]
+  for(const person of people.value){
+    if(person.assigned_to)continue
+    if(person.active)active.push(person)
+    else if(isFormer(person)&&total(person)===0)former.push(person)
+    else inactive.push(person)
+  }
+  return [
+    {title:'С доступом',members:active},
+    {title:'Без доступа',members:inactive,imports:inactive.some(o=>!o.linked)},
+    {title:'Бывшие без операций',members:former,collapsed:true}
+  ].filter(group=>group.members.length)
+})
 const aliases=computed(()=>people.value.filter(o=>o.assigned_to===selected.value?.id))
 const candidates=computed(()=>people.value.filter(o=>o.active && o.id!==selected.value?.assigned_to && o.id!==viewer.value.member)
   .map(o=>({id:o.id,name:o.name,icon:o.icon||undefined})))
@@ -172,22 +185,22 @@ function entries(person:Person){
         </div>
       </div>
     </template>
-    <template v-for="{active,members} in groups" :key="String(active)">
-      <template v-if="members.length">
-        <h3>{{active?'С доступом':'Без доступа'}}</h3>
-        <small v-if="!active && viewer.admin">Открой профиль из импорта, чтобы проверить операции, связать его с участником или пригласить человека.</small>
-        <div class="people-list">
-          <button class="between identity" v-for="person in members" :key="person.id" @click="edit(person)">
-            <img v-if="person.icon" class="avatar" :src="icon(person.icon)" alt="">
-            <span class="avatar" v-else aria-hidden="true">{{Array.from(person.name)[0]?.toUpperCase()}}</span>
-            <span><strong>{{person.name}}{{person.id===viewer.member?' · Я':''}}</strong>
-              <small>{{status(person)}}<template v-if="!countError"> · Операций {{total(person)??'…'}}</template></small>
-            </span>
-            <Icon name="next" :size="15"/>
-          </button>
-        </div>
-      </template>
-    </template>
+    <component v-for="{title,members,imports,collapsed} in groups" :key="title"
+      :is="collapsed?'details':'section'" :class="collapsed?'rules':'stack'">
+      <summary v-if="collapsed">{{title}} · {{members.length}}</summary>
+      <h3 v-else>{{title}}</h3>
+      <small v-if="imports && viewer.admin">Открой профиль из импорта, чтобы проверить операции, связать его с участником или пригласить человека.</small>
+      <div class="people-list">
+        <button class="between identity" v-for="person in members" :key="person.id" @click="edit(person)">
+          <img v-if="person.icon" class="avatar" :src="icon(person.icon)" alt="">
+          <span class="avatar" v-else aria-hidden="true">{{Array.from(person.name)[0]?.toUpperCase()}}</span>
+          <span><strong>{{person.name}}{{person.id===viewer.member?' · Я':''}}</strong>
+            <small>{{status(person)}}<template v-if="!countError"> · Операций {{total(person)??'…'}}</template></small>
+          </span>
+          <Icon name="next" :size="15"/>
+        </button>
+      </div>
+    </component>
   </Modal>
   <Modal v-if="creatingService&&viewer.admin" title="Новый сервисный аккаунт" :busy="busy" @close="creatingService=false">
     <form class="stack" method="post" action="/api/createServiceAccount" @submit.prevent="createService">
@@ -245,9 +258,13 @@ function entries(person:Person){
           <Picker v-model="serviceZone" label="Часовой пояс" :options="timezones" :empty="defaultZoneLabel('UTC')" glyph="time" :disabled="busy"/>
           <small>Действует для всех ключей этого аккаунта в API и MCP. Время прежних операций сохранится.</small>
         </div>
-        <small>Изменения видны только в этом бюджете. Подписи в истории правок сохраняются.</small>
+        <small v-if="!isFormer(selected)">Изменения видны только в этом бюджете. Подписи в истории правок сохраняются.</small>
         <button type="submit" form="profile-form" class="primary" :disabled="busy||!dirty">Сохранить профиль</button>
       </template>
+      <small v-if="isFormer(selected)">
+        Удалить профиль нельзя. Он закреплён за прежним аккаунтом, чтобы участник мог вернуться со своими настройками.
+        <template v-if="edits">Записей от его имени в истории правок — {{edits.toLocaleString('ru')}}.</template>
+      </small>
       <button v-if="total(selected)!==0" class="soft" @click="entries(selected)">
         <Icon name="list"/>{{selected.assigned_to?'Операции исходного профиля':'Операции автора'}}<template v-if="counts"> · {{total(selected)}}</template>
       </button>

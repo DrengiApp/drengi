@@ -680,7 +680,8 @@ type Answers = {
   resourceUsage:{items:ResourceUsage[]}
   resourceInfo:unknown;resourceChange:unknown;resourceAdmin:{remainingMs:number}
   sessions:{sessions:ActiveSession[]}; revokeSession:{sessions:ActiveSession[]}
-  people:{people:Person[];invitations:Invitation[];canInviteUser:boolean;transfer?:{holder:string}}; peopleTotals:{totals:Record<string,number>}
+  people:{people:Person[];invitations:Invitation[];canInviteUser:boolean;transfer?:{holder:string}}
+  peopleTotals:{totals:Record<string,number>;edits:Record<string,number>}
   transferBook:{ok:boolean}
   invite:{id:string;token:string;expires:number;canRegister:boolean}; revoke:{ok:boolean}
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}

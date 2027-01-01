@@ -120,7 +120,11 @@ final readonly class Budgets
             CROSS JOIN LATERAL (VALUES (p.id),(p.assigned_to)) a(id)
             WHERE e.kind<>'opening' AND a.id IS NOT NULL
         ) ops GROUP BY id");
-        return ['totals'=>(object)$totals];
+        // An editor can have no operations of their own. Use the recorded actor, never a matching name.
+        $edits = $this->db->fetchAllKeyValue("SELECT h.actor_id,count(*) FROM history h
+            JOIN book_people p ON p.id=h.actor_id
+            WHERE NOT p.active AND p.linked AND NOT p.service GROUP BY h.actor_id");
+        return ['totals'=>(object)$totals,'edits'=>(object)$edits];
     }
 
     private function invitation(array $p, ?string $digest): array
