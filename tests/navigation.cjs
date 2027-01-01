@@ -269,7 +269,47 @@ module.exports=async function navigation(browser,storageState,base){
     await offline.locator('dialog[open]').waitFor({state:'hidden'})
     assert.equal(await draft.inputValue(),'12,34')
     await offline.close()
+    await checkBuildChange(await copy(base+'?book=personal#home','.composer .amount-input'),base)
     assert.deepEqual(errors,[])
     console.log('OK URL calendar, leap day, freeze, timezone, stale generation, catalog and settings')
   }finally{await ctx.close()}
+}
+
+async function checkBuildChange(tab,base){
+  // A deployment is noticed on the existing access check, without reloading a draft.
+  const amount=tab.locator('.composer .amount-input').first()
+  const prompt=tab.locator('.update-notice')
+  const reload=prompt.getByRole('button',{name:'Обновить'})
+  assert.equal(await prompt.count(),0)
+  let build='9.0.1'
+  await tab.route(base+'api/*',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,headers:{...response.headers(),'x-drengi-version':build}})
+  })
+  const check=async()=>{
+    const [response]=await Promise.all([tab.waitForResponse(base+'api/ratesVersion'),
+      tab.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))])
+    await response.finished()
+    await tab.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+  }
+  await amount.fill('12,34')
+  await check()
+  await prompt.getByText(/9\.0\.1/).waitFor()
+  assert.ok(await reload.isDisabled())
+  assert.equal(await amount.inputValue(),'12,34')
+  await prompt.getByRole('button',{name:'Позже'}).click()
+  await check()
+  assert.equal(await prompt.count(),0)
+  await amount.fill('')
+  build='9.0.2'
+  await check()
+  await prompt.getByText(/9\.0\.2/).waitFor()
+  await tab.unroute(base+'api/*')
+  const url=tab.url()
+  await Promise.all([tab.waitForEvent('load'),reload.press('Enter')])
+  await amount.waitFor()
+  assert.equal(tab.url(),url)
+  assert.equal(await prompt.count(),0)
+  await tab.close()
+  console.log('OK build change, draft guard, dismissal per build and manual reload at the same URL')
 }

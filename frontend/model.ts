@@ -333,6 +333,8 @@ watch(exportJob,(job,previous,cancel)=>{
   cancel(()=>clearInterval(timer))
 })
 export const ratesVersion = ref('')
+export const serverBuild = ref('')
+let requestNumber=0, buildRequest=0
 export const notice = ref('')
 export function operationLink(hash=location.hash){
   const match=/^#t\/([\w-]{1,128})\/([\w-]{12})\/([\w-]{1,160})$/.exec(hash)
@@ -761,6 +763,7 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
     const selection=['journal','report','statement','balances','debtView','exportTable','bulkPreview','bulk'].includes(action)
     body=JSON.stringify(global?{...data,identity}:{zone:selection?viewZone.value:zone.value,...data,book,identity,...context})
   }
+  const number=++requestNumber
   let res:Response
   for(let attempt=0;;attempt++){
     try {
@@ -773,6 +776,12 @@ export async function api<K extends keyof Answers>(action:K,data:object={}, sign
       if (!attempt && write) continue
       throw new Failure(write?'Связь прервалась. Повтори без изменений или проверь журнал.':'Нет связи с сервером.')
     }
+  }
+  // An older request can finish on the previous server after the switch.
+  const build=res.headers.get('X-Drengi-Version')
+  if(build && number>buildRequest){
+    buildRequest=number
+    serverBuild.value=build
   }
   const download=action==='export'||action==='convert'||action==='exportTable'||action==='receiptFile'||action==='exportReceiptFiles'
   const mime=res.headers.get('Content-Type')?.split(';')[0]||''

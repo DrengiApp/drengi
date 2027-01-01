@@ -12,6 +12,7 @@ import Books from './Books.vue'
 import Settings from './Settings.vue'
 import {extension,version} from './extension'
 import OtpOffer from './OtpOffer.vue'
+import UpdateNotice from './UpdateNotice.vue'
 import Welcome from './Welcome.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -172,6 +173,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
         </div>
       </div>
     </header>
+    <UpdateNotice v-if="!debtInvite" class="frame" :draft="entry?.hasDraft" :busy="saving"/>
     <component v-if="extension" :is="extension.header" :key="state.book.book" class="frame"/>
     <OtpOffer class="frame" @setup="openSettings('otp')"/>
     <aside v-if="importedPeople" class="frame panel stack" role="status">
@@ -250,6 +252,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
           <Icon :name="dark?'sun':'moon'"/>
         </button>
       </div>
+      <UpdateNotice v-if="!replaced && !setupZones && !telegramCallback && oauthTicket===null && inviteToken===null && !debtInvite"/>
       <label v-if="debtInvite" class="field">Приглашение к взаиморасчётам
         <input readonly :value="debtInvite" autocomplete="off" spellcheck="false" @focus="($event.target as HTMLInputElement).select()">
         <small>Войди в свой бюджет. Если он на другом сервере, скопируй ссылку и вставь в настройках долгового счёта там.</small>

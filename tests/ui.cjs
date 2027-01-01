@@ -6,12 +6,14 @@ const {DRENGI_PORT,DRENGI_DATABASE,DRENGI_HOME} = process.env
 assert.equal(DRENGI_DATABASE,'drengi_test')
 assert.equal(DRENGI_PORT,'43188')
 const base='http://127.0.0.1:43188/'
+const build=require('node:fs').readFileSync('VERSION','utf8').trim()
 const file=pathToFileURL(DRENGI_HOME+'/Drengi.html').href
 const hasCaret=el=>el===document.activeElement&&el.selectionStart===el.selectionEnd
 
 async function waitOk(page,action){
   const response=await page.waitForResponse(base+'api/'+action)
   assert.equal(response.status(),200,`${action} returned HTTP ${response.status()}`)
+  assert.equal(response.headers()['x-drengi-version'],build)
 }
 
 async function downloadFile(page,action,trigger){
@@ -390,6 +392,8 @@ async function test(browser) {
   const call=(params,headers={})=>ctx.request.post(base+'api/catalog',{headers:{Origin:base.slice(0,-1),'X-Drengi':'1',...headers},data:params})
   const denied=await call({book:'personal'})
   assert.equal(denied.status(),401)
+  assert.equal(denied.headers()['x-drengi-version'],build)
+  assert.equal((await ctx.request.get(base+'api/v1/openapi.json')).headers()['x-drengi-version'],undefined)
   assert.match(denied.headers()['cache-control'],/no-store/)
   await waitText('Вход в Дреньги')
   await pg.getByRole('heading',{name:'Что это?'}).waitFor()
@@ -413,6 +417,7 @@ async function test(browser) {
   assert.ok(await compressed.text()===await plain.text())
   const session=await ctx.request.post(base+'api/session',{headers:{Origin:base.slice(0,-1),'X-Drengi':'1','Accept-Encoding':'gzip'},data:{}})
   assert.equal(session.status(),200)
+  assert.equal(session.headers()['x-drengi-version'],build)
   assert.equal(session.headers()['content-encoding'],undefined)
   assert.equal(await pg.evaluate(async()=>{
     const r=await fetch('/api/catalog',{method:'POST',headers:{'Content-Type':'application/json','X-Drengi':'1'},body:'{"book":"personal"}'})

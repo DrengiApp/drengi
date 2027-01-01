@@ -242,6 +242,14 @@ final class Api
                 return new Response('',503);
             }
         }
+        // Keep files, errors and the version fields of individual records unchanged.
+        $response = $this->browser($request,$action);
+        $response->headers->set('X-Drengi-Version',trim(file_get_contents(dirname(__DIR__).'/VERSION')));
+        return $response;
+    }
+
+    private function browser(Request $request, string $action): Response
+    {
         try {
             $upload = in_array($action,['import','convert','append','uploadReceipt','restoreReceiptFiles'],true);
             $server = (bool)getenv('DRENGI_ORIGIN');

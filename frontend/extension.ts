@@ -7,5 +7,6 @@ type Extension={
   displayVersion?:(build:string)=>string
 }
 export const extension=Object.values(import.meta.glob<Extension>('./LocalExtension.ts',{eager:true,import:'default'}))[0]
-const build=rawVersion.trim()
-export const version=extension?.displayVersion?.(build)??build
+export const build=rawVersion.trim()
+export const displayVersion=(value:string)=>extension?.displayVersion?.(value)??value
+export const version=displayVersion(build)
