@@ -6,7 +6,7 @@ import {archivedBy,asof,day,viewToday as today,formatDay,iso,monthStart,listSear
 import {useData} from './useData'
 import {discrepancy,linked} from './debts'
 import {favoriteOrder,treeLevels} from './tree'
-import {convert,sums} from './money'
+import {sums} from './money'
 import Money from './Money.vue'
 import Openings from './Openings.vue'
 import Picker from './Picker.vue'
@@ -28,14 +28,14 @@ function fold(id:string){
   if(id==='excluded')include.value=!include.value
   else toggleFold(prefs.folded,id)
 }
-// Keep the sidebar's date and filters in the URL even while the panel is hidden.
-const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value})
 const account=ref(seed.balanceAccount)
 const opening=ref<string>()
 const search=ref(seed.search||'')
 const q=computed(()=>listSearch(search.value))
 const balanceUnit=computed(()=>displayAsset(options.balanceUnit))
 const target=computed(()=>options.balanceConvert?units.value[balanceUnit.value]:undefined)
+// The server values each account/currency pair once. Filtering and folding stay local.
+const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value,target:target.value?.id||''})
 useView(()=>({balanceAccount:account.value,asof:balanceDay.value,search:search.value,
   debts:options.debts,archive:options.archive,zeros:options.zeros,excluded:include.value,balanceTarget:target.value?.id||''}),true)
 const sum=(rows:MoneyRow[])=>{
@@ -54,7 +54,7 @@ const view=computed(()=>{
   const children=Map.groupBy(objects,o=>o.parent)
   const rank=new Map(state.value!.assets.map((c,i)=>[c.id,i]))
   const rows=Map.groupBy((data.value?.balances||[]).slice().sort((a,b)=>rank.get(a.asset)!-rank.get(b.asset)!),r=>r.account)
-  const to=target.value, quotes=data.value?.quotes||{}
+  const to=target.value
   const missing=new Set<string>(),ids=new Set<string>()
   const accounts=new Map<string,MoneyRow[]|null>()
   const showZero=options.zeros||!!q.value||!!account.value
@@ -77,12 +77,11 @@ const view=computed(()=>{
     const counted=!o.excluded||include.value
     let net=0n, complete=true
     for(const row of list){
-      const from=units.value[row.asset]
-      const n=convert(BigInt(row.minor),from,to,quotes)
-      if(n===null){
+      if(row.converted==null){
         complete=false
-        if(counted)for(const c of [from,to])if(!quotes[c.id]?.n)missing.add(c.id)
-      }else net+=n
+        if(counted && row.missing)missing.add(row.missing)
+        if(counted && row.missingTarget)missing.add(to.id)
+      }else net+=BigInt(row.converted)
     }
     if(complete&&!net&&!showZero&&!discrepancy(o.id))continue
     const side=!o.debt?section:!complete?'unknown':net<0n?'debt':net>0n?'owed':'zero'

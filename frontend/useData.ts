@@ -1,5 +1,5 @@
 import {ref, shallowRef, watch} from 'vue'
-import {api, changes, ratesVersion, state, viewToday, viewZone, zone} from './model'
+import {api, changes, state, viewToday, viewZone, zone} from './model'
 
 // A late response must never repaint a different day or filter.
 export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=>object|null, delay=0, onError?:(e:unknown)=>void) {
@@ -8,16 +8,15 @@ export function useData<T extends Parameters<typeof api>[0]>(action:T, query:()=
   const error=ref('')
   const loading=ref(false)
   const reload=ref(0)
-  const priced=['balances','quotes','rateHistory','statement','report'].includes(action)
   watch(()=>{
     const params=query()
-    const prices=priced||action==='journal'&&params&&'target' in params&&!!params.target
+    const prices=action==='quotes'||action==='rateHistory'||(params && 'target' in params && !!params.target)
     return [JSON.stringify(params),zone.value,state.value?.merged.length,changes.value,reload.value,
-      prices&&ratesVersion.value,prices&&viewToday.value,viewZone.value] as const
+      viewZone.value,prices&&viewToday.value] as const
   },([raw,z,merges],old,cancel)=>{
     // Cached rows can reference an account or currency that has just disappeared.
     if(old&&old[2]!==merges)data.value=undefined
-    if (old && (old[0]!==raw || old[1]!==z || old[7]!==viewZone.value)) data.value=undefined
+    if (old && (old[0]!==raw || old[1]!==z || old[5]!==viewZone.value)) data.value=undefined
     error.value=''
     if (raw==='null') {data.value=undefined;loading.value=false;return}
     const ctrl=new AbortController()

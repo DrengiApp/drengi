@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,provide,ref,watch} from 'vue'
-import {account,api,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,items,locked,navIcons,networkError,notice,now,pages,prefs,selectionZone,zoneName,ratesVersion,refreshDeviceZone,savePreferences,theme,state,today,unavailable,zone,
+import {account,api,books,bootstrap,changes,dark,day,headerMark,headerTint,hidden,inviteToken,items,locked,navIcons,networkError,notice,now,pages,prefs,selectionZone,zoneName,refreshDeviceZone,savePreferences,theme,state,today,unavailable,zone,
   local,oauthTicket,type JournalLocation,reloadBook,replaced,setupZones,telegramCallback,telegramLogin,type Page,type Go} from './model'
 import {card,closeCard,follow,initial,link,navigate,page,refreshCalendar,routeError,saving,shortLink,showCard,startNavigation,visitId} from './navigation'
 import type {Screen} from './views'
@@ -117,7 +117,6 @@ async function checkAccess(){
   if(document.hidden||locked.value||!state.value)return
   try {
     const result=await api('ratesVersion')
-    ratesVersion.value=result.ratesVersion
     if(receiptCount.value!==result.receiptCount){receiptCount.value=result.receiptCount;queue.value?.refresh()}
     if(state.value && (result.admin!==state.value.viewer.admin || result.name!==state.value.viewer.name ||
         result.icon!==state.value.viewer.icon || result.title!==state.value.book.name || result.bookId!==state.value.viewer.bookId ||

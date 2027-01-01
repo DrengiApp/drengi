@@ -53,8 +53,8 @@ export type ReceiptReview = {receipt:Receipt&{op_version:number|null;source:stri
   original:Line&{version:number;debit:string;currency:string}|null;
   matches:{op:string;moment:string;account:string;note:string;lines:number;receipt:string|null;version:number}[]}
 export type MoneyRow = {asset:string;minor:string}
-export type Balance = MoneyRow & {account:string}
-export type BalanceData = {balances:Balance[];quotes:Quotes;snapshot:string;emptyJournal:boolean}
+export type Balance = MoneyRow & {account:string;converted?:string|null;missing?:string|null;missingTarget?:boolean}
+export type BalanceData = {balances:Balance[];snapshot:string;emptyJournal:boolean}
 export type Totals = {asset:string;incoming:string;outgoing:string}
 export type TimeCounts=Record<'recordedZone'|'recordedOffset',{value:string;count:number}[]>
 export type Journal = {ops:Line[][];total:number;totals:(Totals & MoneyRow & {kind:Kind;converted?:string|null})[];earlier?:string;later?:string;recent?:Line[][];snapshot?:string;timeCounts?:TimeCounts}
@@ -112,7 +112,7 @@ export type OAuthRequest = {client:string;redirect:string;deny:string;offline:bo
   context:{member:string;access:string;generation:string}}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
-export type Catalog = {revision:number;ratesVersion:string;receiptCount:number;
+export type Catalog = {revision:number;receiptCount:number;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;welcome:'first'|'quick'|null;preferences:Partial<Preferences & typeof deviceDefaults>;access_id:string;
     bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;viewStamp:string;can_undo:boolean;first_operation_at:string|null;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
@@ -332,7 +332,6 @@ watch(exportJob,(job,previous,cancel)=>{
   },3000)
   cancel(()=>clearInterval(timer))
 })
-export const ratesVersion = ref('')
 export const serverBuild = ref('')
 let requestNumber=0, buildRequest=0
 export const notice = ref('')
@@ -956,7 +955,7 @@ export async function bootstrap() {
     const key='drengi:layout:'+next.viewer.access_id+':'+next.book.viewStamp
     if(key!==layoutKey)loadLayout(key,next.viewer.preferences)
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
-    state.value=next;ratesVersion.value=next.ratesVersion;receiptCount.value=next.receiptCount;locked.value=false
+    state.value=next;receiptCount.value=next.receiptCount;locked.value=false
   }
   catch(e){if(id===reloadId && !locked.value && !unavailable.value)networkError.value=(e as Error).message}
 }

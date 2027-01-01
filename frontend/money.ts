@@ -1,4 +1,4 @@
-import type {Asset,MoneyRow,Quotes} from './model'
+import type {Asset,MoneyRow} from './model'
 
 export const power = (n:number) => 10n ** BigInt(n)
 export function decimal(n:string|bigint, scale:number, compact=true) {
@@ -21,14 +21,6 @@ export function ratio(a:bigint,b:bigint,decimals=2) {
 export function exchangeRate(from:bigint,a:Asset,to:bigint,b:Asset) {
   const x=from*power(b.scale), y=to*power(a.scale)
   return x>=y?'1 '+b.code+' ≈ '+ratio(x,y,7)+' '+a.code:'1 '+a.code+' ≈ '+ratio(y,x,7)+' '+b.code
-}
-export function convert(n:bigint, from:Asset, to:Asset, quotes:Quotes) {
-  if(!n || from.id===to.id)return n
-  const a=quotes[from.id], b=quotes[to.id]
-  if(!a?.n || !b?.n)return null
-  const num=(n<0n?-n:n)*BigInt(a.n)*BigInt(b.d)*power(to.scale)
-  const den=BigInt(a.d)*BigInt(b.n)*power(from.scale)
-  return (n<0n?-1n:1n)*((num+den/2n)/den)
 }
 export const share = (a:bigint,b:bigint) => b ? Number(a*10000n/b)/100 : 0
 // Evaluate the four arithmetic operators as rational numbers, without eval or floats.

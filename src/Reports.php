@@ -43,14 +43,14 @@ final readonly class Reports
     private const ACCOUNT_BALANCES = <<<'SQL'
         SELECT CAST(:day AS date) AS day,account,asset,sum(minor) AS minor FROM entries
         WHERE book=current_setting('drengi.book') AND (kind='opening' OR moment<:until)
-            AND account IN (SELECT jsonb_array_elements_text(CAST(:accounts AS jsonb)))
+            AND (CAST(:accounts AS jsonb) IS NULL OR account IN (SELECT jsonb_array_elements_text(CAST(:accounts AS jsonb))))
         GROUP BY account,asset
         SQL;
 
-    public function balanceRows(string $day,array $accounts,string $target): iterable
+    public function balanceRows(string $day,?array $accounts,string $target): iterable
     {
         [,$until]=Clock::range($day,$day,$this->zone);
-        $params=compact('day','until')+['accounts'=>json_encode($accounts,JSON_THROW_ON_ERROR)];
+        $params=compact('day','until')+['accounts'=>$accounts===null ? null : json_encode($accounts,JSON_THROW_ON_ERROR)];
         if ($target==='') {
             $sql='SELECT account,asset,minor::text FROM ('.self::ACCOUNT_BALANCES.') b';
         } else {
@@ -58,7 +58,8 @@ final readonly class Reports
             $params['target']=$target;
             $sql=Rates::valued($this->db,$this->zone,'historical',self::ACCOUNT_BALANCES).'
                 SELECT account,asset,minor::text,trim_scale(converted)::text AS converted,
-                    CASE WHEN converted IS NULL THEN missing_asset END AS missing FROM valued';
+                    CASE WHEN converted IS NULL THEN missing_asset END AS missing,
+                    converted IS NULL AND target_source IS NULL AS "missingTarget" FROM valued';
         }
         return $this->db->iterateAssociative($sql.' JOIN assets a ON a.id=asset ORDER BY a.main DESC,a.position,a.id',$params);
     }

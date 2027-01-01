@@ -893,6 +893,26 @@ final class LedgerTest extends TestCase
         self::assertSame('-274',$friend['minor']);
     }
 
+    public function testBalancePanelUsesExportRoundingAndKeepsUnpricedAccounts(): void
+    {
+        $day = '2016-01-02';
+        $rows = iterator_to_array($this->read->balanceRows($day,null,'usd'));
+        $forExport = iterator_to_array($this->read->balanceRows($day,['cash','joint1'],'usd'));
+        $converted = [];
+        foreach ($forExport as $row) {
+            self::assertContains($row,$rows);
+            if ($row['asset']==='eur') $converted[$row['account']] = $row['converted'];
+        }
+        self::assertSame('15563',$converted['cash']);
+        self::assertSame('35688',$converted['joint1']);
+        $rows = iterator_to_array($this->read->balanceRows('2020-02-29',null,'eur'));
+        $rub = array_find($rows,fn($row)=>$row['account']==='other' && $row['asset']==='rub');
+        self::assertSame('862000',$rub['minor']);
+        self::assertNull($rub['converted']);
+        self::assertSame('rub',$rub['missing']);
+        self::assertFalse($rub['missingTarget']);
+    }
+
     public function testBranchTotalsAndCrossCurrencyBalances(): void
     {
         $uah=$this->write(['kind'=>'asset','instrument'=>'iso:UAH','code'=>'UAH','name'=>'₴','scale'=>2],'add')['op'];

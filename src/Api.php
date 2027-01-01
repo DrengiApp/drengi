@@ -531,7 +531,7 @@ final class Api
             $accounts->requireRecent($p,allowPassword:true);
         }
         $result = match ($action) {
-            'catalog' => $r->catalog()+['viewer'=>$viewer,'ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
+            'catalog' => $r->catalog()+['viewer'=>$viewer,
                 'iconTokens'=>$db->fetchAllKeyValue('SELECT id,public_id FROM icons'),
                 'receiptCount'=>$receipts->count()],
             'receipts' => $receipts->listing($p),
@@ -582,9 +582,13 @@ final class Api
             'journal' => $r->journal($p),
             'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through']),
                 'receipts'=>isset($p['account']) ? $receipts->atCutoff($p['account'],$p['through']) : []] :
-                ['balances'=>Reports::balances($db, $p['day']??'', $zone), 'quotes'=>Rates::at($db,$p['day']??'',$zone),
+                ['balances'=>($p['target']??'')===''
+                    ? Reports::balances($db,$p['day']??'',$zone)
+                    : iterator_to_array($r->balanceRows($p['day']??'',null,$p['target']),false),
                     'snapshot'=>$r->priceSnapshot(),
-                    'emptyJournal'=>$db->fetchOne("SELECT NOT EXISTS(SELECT FROM entries WHERE book=current_setting('drengi.book') AND kind<>'opening')")],
+                    'emptyJournal'=>$db->fetchOne("SELECT NOT EXISTS(SELECT FROM entries WHERE book=current_setting('drengi.book') AND kind<>'opening')")]
+                // Tabs opened before server-side conversion never sent a target.
+                + (array_key_exists('target',$p) ? [] : ['quotes'=>Rates::at($db,$p['day']??'',$zone)]),
             'balanceValue' => $r->balanceValue($p),
             'quotes' => ['quotes'=>Rates::at($db,$p['day']??'',$zone),
                 'used'=>isset($p['asset'])?$r->assetUsed($p['asset']):null,
