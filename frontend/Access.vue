@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,bookUrl,Failure,findBook,installationInvitePassword,inviteToken,local,offerFirstBook,passkeyMode,operationLink,viewLink,registration,startTelegram,telegramLogin,telegramRequired,useSession,type InstallationInvite,type InviteInfo} from './model'
+import {account,accountLabel,api,bookUrl,Failure,findBook,installationInvitePassword,inviteToken,local,offerFirstBook,passkeyMode,operationLink,viewLink,registration,startTelegram,telegramLogin,telegramRequired,useSession,type InstallationInvite,type InviteInfo} from './model'
 import Credentials from './Credentials.vue'
 import RegistrationInvite from './RegistrationInvite.vue'
 import Icon from './Icon.vue'
@@ -17,7 +17,6 @@ const passwordInvite=computed(()=>invite.value?.canRegister && !telegramRequired
 const keySignup=ref(false)
 const canSignupWithKey=computed(()=>supportsKeys && passkeyMode.value==='signup' && !telegramRequired.value)
 const password=ref(location.hash==='#change-password')
-const who=computed(()=>account.value?.login||(account.value?.telegram?account.value.telegramProfile?.name||'Telegram':account.value?.passkey?'Ключ доступа · '+account.value.id.slice(0,8):'Локальный владелец'))
 async function telegram(intent:'login'|'recover'){
   busy.value=true;error.value=''
   try{await startTelegram(intent)}
@@ -91,7 +90,7 @@ async function changeUser(){
     <template v-if="installation">
       <RegistrationInvite :invite="installation"/>
       <template v-if="account">
-        <p>Ты уже вошёл в аккаунт <strong><bdi>{{who}}</bdi></strong>. Ссылка предназначена для нового аккаунта. Твои права не изменились.</p>
+        <p>Ты уже вошёл в аккаунт <strong><bdi>{{accountLabel}}</bdi></strong>. Ссылка предназначена для нового аккаунта. Твои права не изменились.</p>
         <button class="link" :disabled="busy" @click="changeUser">Выйти и создать новый аккаунт</button>
       </template>
       <PasskeySignup v-else-if="keySignup && canSignupWithKey" v-model:busy="busy" @cancel="keySignup=false"/>
@@ -116,7 +115,7 @@ async function changeUser(){
       <small>Участники видят все счета и могут менять операции.</small>
       <template v-if="account">
         <form class="stack" method="post" @submit.prevent="join">
-          <p>Аккаунт · <strong><bdi>{{who}}</bdi></strong></p>
+          <p>Аккаунт · <strong><bdi>{{accountLabel}}</bdi></strong></p>
           <label v-if="!invite.assigned" class="field">Имя в этом бюджете
             <input v-model="profile" autocomplete="nickname" name="profile" required maxlength="80">
           </label>

@@ -1999,7 +1999,8 @@ async function test(browser){
     await loginForm(pg,login,bobPass)
     return pg
   })
-  await require('./oauth.cjs')({base,pg:await page(320),api,layout,click,fill,ownerPass,id,book:mcpBook.book})
+  await require('./oauth.cjs')({base,pg:await page(320),api,layout,click,fill,ownerPass,id,book:mcpBook.book,
+    otherUser:{login,password:bobPass}})
   await api(bob,'profile',{...member,target:'me',name:'Подмена'},403)
   const directory=await api(bob,'people',member)
   assert.ok(!JSON.stringify(directory).includes('local-owner')&&!JSON.stringify(directory).includes(id))

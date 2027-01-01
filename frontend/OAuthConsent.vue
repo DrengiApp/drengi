@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {account,api,Failure,telegramLogin,useSession,type ApiKey,type OAuthRequest} from './model'
+import {account,accountLabel,api,Failure,telegramLogin,useSession,type ApiKey,type OAuthRequest} from './model'
 import PasskeyLogin from './PasskeyLogin.vue'
 import Credentials from './Credentials.vue'
 import KeyRights from './KeyRights.vue'
@@ -18,10 +18,18 @@ const scope=ref<ApiKey['scope']>('identity')
 const writes=ref<ApiKey['writes']>([])
 const catalogWrites=ref<ApiKey['catalogWrites']>([])
 const duration=ref('once')
+const noAccess=ref(false)
 
+function failed(e:unknown){
+  if(e instanceof Failure && e.status===403 && e.extras.unavailable){
+    request.value=undefined
+    noAccess.value=true
+  }else error.value=(e as Error).message
+}
 async function load(){
   loading.value=true
   error.value=''
+  noAccess.value=false
   request.value=undefined
   scope.value='identity'
   writes.value=[]
@@ -30,10 +38,17 @@ async function load(){
     if(!account.value)useSession(await api('session'))
     if(account.value)request.value=await api('oauthPreview',{ticket:props.ticket})
     duration.value=request.value?.offline?'30d':'once'
-  }catch(e){error.value=(e as Error).message}
+  }catch(e){failed(e)}
   finally{loading.value=false}
 }
 void load()
+async function changeUser(){
+  if(busy.value||!account.value)return
+  busy.value=true;error.value=''
+  try{await api('logout');await load()}
+  catch(e){error.value=(e as Error).message}
+  finally{busy.value=false}
+}
 async function approve(){
   if(!request.value||busy.value)return
   busy.value=true
@@ -45,7 +60,7 @@ async function approve(){
     location.replace(answer.redirect)
   }catch(e){
     if(e instanceof Failure && e.extras.step==='reauth')reauth.value={passwordOnly:!!e.extras.passwordOnly}
-    else error.value=(e as Error).message
+    else failed(e)
     busy.value=false
   }
 }
@@ -65,6 +80,12 @@ function deny(){
       <button type="button" class="link" @click="load">Я вошёл, продолжить</button>
     </template>
   </Credentials>
+  <template v-else-if="noAccess">
+    <p role="alert">У аккаунта «<strong><bdi>{{accountLabel}}</bdi></strong>» нет доступа к этому бюджету.</p>
+    <p>Войди в аккаунт участника бюджета, чтобы продолжить подключение.</p>
+    <small>Выход завершит текущий сеанс Дренег во всех вкладках этого профиля браузера.</small>
+    <button type="button" class="primary" :disabled="busy" @click="changeUser">Выйти и сменить аккаунт</button>
+  </template>
   <template v-else-if="request">
     <div class="stack client">
       <p>Приложение <strong><bdi>{{request.client}}</bdi></strong> запрашивает доступ к бюджету

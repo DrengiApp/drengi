@@ -121,6 +121,7 @@ export type Catalog = {revision:number;receiptCount:number;resources?:unknown;
 export const state = shallowRef<Catalog>()
 export const exceptionTags=computed(()=>state.value?.book.exception_tags||[])
 export const account = shallowRef<User>()
+export const accountLabel=computed(()=>account.value?.login||(account.value?.telegram?account.value.telegramProfile?.name||'Telegram':account.value?.passkey?'Ключ доступа · '+account.value.id.slice(0,8):'Локальный владелец'))
 export const books = shallowRef<Overview['books']>([])
 export const local = location.protocol==='http:' && location.hostname==='127.0.0.1'
 export const passwordRules='minlength: 15; maxlength: 256;'
@@ -697,7 +698,7 @@ type Answers = {
   bulkPreview:BulkPlan; timePreview:TimePreview
 } & Record<'save'|'void'|'timeChange'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>
 export class Failure extends Error {
-  constructor(message:string, public extras:{code?:string;allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;passwordOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
+  constructor(message:string, public extras:{code?:string;unavailable?:boolean;allowOnce?:boolean;offsets?:string[];existing?:string;step?:string;appOnly?:boolean;passwordOnly?:boolean;field?:string;transactionsOnly?:boolean}={}, public status=0){super(message)}
 }
 const sync = new BroadcastChannel('drengi')
 function clearBook(){

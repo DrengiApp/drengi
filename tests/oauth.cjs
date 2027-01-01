@@ -2,7 +2,7 @@ const assert=require('node:assert/strict')
 const {randomUUID,randomBytes,createHash}=require('node:crypto')
 const {client}=require('./mcp.cjs')
 
-module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass,id,book}){
+module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass,id,book,otherUser}){
   const origin=base.slice(0,-1),resource=base+'mcp/'+book
   const redirect_uri='https://drengi.example.com/oauth/return?via=client'
   const challenge=await fetch(resource,{method:'POST'})
@@ -73,7 +73,25 @@ module.exports=async function testOAuth({base,pg,api,layout,click,fill,ownerPass
   }
   // The fake app never goes out over the network.
   await pg.route('https://drengi.example.com/**',r=>r.fulfill({contentType:'text/html',body:'OK'}))
+  await api(pg,'signIn',otherUser)
+  const switchUser=pg.getByRole('button',{name:'Выйти и сменить аккаунт'})
+  await pg.goto(base+'#oauth=bad')
+  await pg.getByText(/Запрос на подключение недействителен/).waitFor()
+  assert.equal(await switchUser.count(),0)
   await pg.goto(url())
+  const denied=pg.getByRole('alert').filter({hasText:'нет доступа к этому бюджету'})
+  await denied.waitFor()
+  assert.ok((await denied.innerText()).includes(otherUser.login))
+  assert.doesNotMatch(await pg.locator('.gate').innerText(),/Ассистент|Разрешить доступ/)
+  assert.equal(pg.url(),base)
+  await layout(pg)
+  await click(pg,'Светлая тема')
+  await layout(pg)
+  await click(pg,'Тёмная тема')
+  await switchUser.click()
+  await pg.locator('#auth-signIn').waitFor()
+  assert.equal((await api(pg,'session')).user,null)
+  // Continue the original request after signing in. The callback must retain its state.
   await fill(pg,'Логин','local-owner')
   await fill(pg,'Пароль',ownerPass)
   await click(pg,'Войти')
