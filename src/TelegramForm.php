@@ -131,7 +131,7 @@ final class TelegramForm
     {
         // Always map the original sides. An intermediate, incomplete choice must not replace them.
         $old = $draft['original']??$draft;
-        $keep = array_intersect_key($draft,array_flip(['when','zone','fold','linked','addedLinks','unlinked','incomingCount']));
+        $keep = array_intersect_key($draft,array_flip(['when','zone','fold','linked','addedLinks','unlinked','incomingCount','externalLinks','attachedUrls']));
         if (!isset($draft['fold'])) unset($old['fold']);
         if ($kind===$old['kind']) return array_replace($old,$keep);
         $d = $keep+['original'=>$old]+array_intersect_key($old,array_flip([
@@ -173,7 +173,7 @@ final class TelegramForm
         if (isset($draft['op']) && $draft['kind']!==$kind) {
             $draft = $this->changeKind($draft,$kind);
         } elseif (!$draft || $draft['kind']!==$kind) {
-            $keep = $draft ? array_intersect_key($draft,array_flip(['when','account','asset','amount','note','tags','linked','addedLinks'])) : [];
+            $keep = $draft ? array_intersect_key($draft,array_flip(['when','account','asset','amount','note','tags','linked','addedLinks','externalLinks'])) : [];
             $draft = $keep+$this->fresh($kind,true);
             if (!$keep && isset($patch['account']) && !isset($patch['asset'])) {
                 $draft['asset'] = $this->currency($patch['account'],true);
@@ -189,9 +189,11 @@ final class TelegramForm
         if (isset($patch['asset'])) $draft['recent'] = false;
         if (array_key_exists('when',$patch) && $patch['when']!==$draft['when']) unset($draft['fold']);
         $d = $patch+$draft;
-        if (isset($patch['note']) && str_contains($patch['note'],'/#t/')) {
+        if (isset($patch['note']) && str_contains($patch['note'],'://')) {
             $preview=(new OperationLinks($this->db,$d['zone']))->preview($patch['note'],$d['op']??'');
             $d['note']=$preview['note'];
+            $d['externalLinks']=ExternalLinks::merge($d['externalLinks']??[],
+                array_map(static fn($r)=>['url'=>$r['url']],$preview['externalLinks']));
             foreach ($preview['related'] as $r) {
                 $url=$r['links']['web'];
                 if (isset($d['unlinked'][$url])) unset($d['unlinked'][$url]);
@@ -278,6 +280,8 @@ final class TelegramForm
             if ($r['incoming']) $d['incomingCount']=($d['incomingCount']??0)+1;
             else $d['linked'][$r['links']['web']]=self::linkLabel($r);
         }
+        $d['externalLinks']=$operation['externalLinks'];
+        $d['attachedUrls']=array_column($d['externalLinks'],'url');
         if ($paired) {
             $in = $lines[1];
             $d['toAccount'] = $in['account'];
@@ -340,6 +344,8 @@ final class TelegramForm
             Problem::check($item['tags']===$this->activeTags($item['tags']),'Теги изменились. Проверь операцию на сайте.');
         }
         return compact('lines')+array_intersect_key($d,['op'=>true,'version'=>true])+[
+            'externalLinks'=>$d['externalLinks']??[],
+            'removeExternalLinks'=>array_values(array_diff($d['attachedUrls']??[],array_column($d['externalLinks']??[],'url'))),
             'related'=>array_keys($d['addedLinks']??[]),'removeRelated'=>array_keys($d['unlinked']??[])];
     }
 

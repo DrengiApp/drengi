@@ -2290,6 +2290,20 @@
           "links": {"$ref":"#/components/schemas/Links"}
         }
       },
+      "ExternalLinks": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "Веб-адреса всей операции. По URL можно добавить ссылку или обновить название. Пустой title сбрасывает название, отсутствие title сохраняет прежнее.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "url": {"type":"string","format":"uri","pattern":"^https?://","maxLength":4096},
+            "title": {"type":"string","maxLength":160}
+          },
+          "required": ["url"],
+          "additionalProperties": false
+        }
+      },
       "OutgoingLinks": {
         "type": "array",
         "description": "Добавить до 32 адресов links.web операций текущего бюджета. Адреса в новых комментариях добавляются к списку. Пустой массив оставляет связи как есть. Требуется transactions:read.",
@@ -2306,6 +2320,7 @@
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/TransactionLine"}},
           "receiptId": {"type":"string","format":"uuid","description":"В карточке операции, если к ней прикреплён чек."},
           "related": {"type":"array","items":{"$ref":"#/components/schemas/RelatedTransaction"}},
+          "externalLinks": {"$ref":"#/components/schemas/ExternalLinks"},
           "links": {"$ref":"#/components/schemas/Links"},
           "actions": {
             "type": "object",
@@ -2764,6 +2779,7 @@
           "receipt": {"$ref":"#/components/schemas/ReceiptAttachment"},
           "timezone": {"$ref":"#/components/schemas/RecordingZone"},
           "related": {"$ref":"#/components/schemas/OutgoingLinks"},
+          "externalLinks": {"$ref":"#/components/schemas/ExternalLinks"},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/NewLine"},"minItems":1,"maxItems":150},
           "reason": {"type":"string","maxLength":500}
         },
@@ -2779,12 +2795,14 @@
           "timezone": {"$ref":"#/components/schemas/RecordingZone"},
           "expectedVersion": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
           "related": {"$ref":"#/components/schemas/OutgoingLinks"},
+          "externalLinks": {"$ref":"#/components/schemas/ExternalLinks"},
+          "removeExternalLinks": {"type":"array","maxItems":32,"items":{"type":"string","format":"uri","maxLength":4096},"description":"Убрать перечисленные внешние ссылки."},
           "removeRelated": {"type":"array","maxItems":32,"items":{"type":"string","format":"uri"},"description":"Снять только перечисленные исходящие связи по links.web."},
           "lines": {"type":"array","items":{"$ref":"#/components/schemas/LineChange"},"minItems":1,"maxItems":150},
           "reason": {"type":"string","maxLength":500}
         },
         "required": ["expectedVersion"],
-        "anyOf": [{"required":["lines"]},{"required":["receipt"]},{"required":["related"],"properties":{"related":{"minItems":1}}},{"required":["removeRelated"],"properties":{"removeRelated":{"minItems":1}}}],
+        "anyOf": [{"required":["lines"]},{"required":["receipt"]},{"required":["related"],"properties":{"related":{"minItems":1}}},{"required":["removeRelated"],"properties":{"removeRelated":{"minItems":1}}},{"required":["externalLinks"],"properties":{"externalLinks":{"minItems":1}}},{"required":["removeExternalLinks"],"properties":{"removeExternalLinks":{"minItems":1}}}],
         "additionalProperties": false
       },
       "VoidTransaction": {

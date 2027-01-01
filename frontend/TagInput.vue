@@ -54,7 +54,7 @@ function keydown(e:KeyboardEvent){
   <div class="tag-input">
     <textarea ref="input" v-model="text" :disabled="disabled" :aria-label="label" :placeholder="quick?label:undefined"
       aria-autocomplete="list" :aria-controls="matches.length?listId:undefined"
-      :aria-activedescendant="matches.length?listId+'-'+active:undefined" autocomplete="off" maxlength="1500" :rows="quick?1:3"
+      :aria-activedescendant="matches.length?listId+'-'+active:undefined" autocomplete="off" :maxlength="quick?undefined:1500" :rows="quick?1:3"
       class="memo" @input="scan" @click="scan" @keydown="keydown" @keyup.left.right.home.end="scan" @blur="token=undefined"></textarea>
     <div v-if="matches.length" :id="listId" class="suggestions" role="listbox" aria-label="Подсказки тегов">
       <button v-for="(match,i) in matches" :key="match.name" type="button" role="option" :id="listId+'-'+i"

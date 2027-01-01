@@ -285,12 +285,16 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   await browser('settings',{request:randomUUID(),feeCategory:null,previous:'fee'})
   const transfer={timezone,occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
     amount:'10',requestId:randomUUID(),fee:{amount:'0.01'}}
-  const moved=await call('create_transfer',{...transfer,related:[credited.links.web]})
+  const blockUrl='https://example.org/blocks/123'
+  const moved=await call('create_transfer',{...transfer,related:[credited.links.web],externalLinks:[{url:blockUrl,title:'Перевод'}]})
+  assert.deepEqual(moved.transaction.externalLinks,[{url:blockUrl,title:'Перевод'}])
   assert.equal(moved.links.web,moved.transaction.links.web)
   assert.equal(moved.transaction.related[0].transactionId,credited.id)
   assert.equal((await call('get_transaction',{id:credited.id})).related[0].incoming,true)
-  const detached=await call('edit_transaction',{requestId:randomUUID(),id:credited.id,expectedVersion:credited.version,related:[moved.links.web]})
-  const detachedAgain=await call('edit_transaction',{requestId:randomUUID(),id:credited.id,expectedVersion:detached.version,removeRelated:[moved.links.web]})
+  const detached=await call('edit_transaction',{requestId:randomUUID(),id:credited.id,expectedVersion:credited.version,related:[moved.links.web],externalLinks:[{url:blockUrl}]})
+  assert.deepEqual((await call('get_transaction',{id:credited.id})).externalLinks,[{url:blockUrl,title:''}])
+  const detachedAgain=await call('edit_transaction',{requestId:randomUUID(),id:credited.id,expectedVersion:detached.version,removeRelated:[moved.links.web],removeExternalLinks:[blockUrl]})
+  assert.deepEqual(detachedAgain.transaction.externalLinks,[])
   assert.equal(detachedAgain.transaction.related[0].incoming,true)
   const receiptLine={amount:'2.40',sourceId,tagIds:[tag],note:'Проверка вида'}
   const deposit=await call('create_income',{...common,requestId:randomUUID(),items:[receiptLine],related:[credited.links.web]})

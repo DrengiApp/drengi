@@ -115,6 +115,7 @@ final readonly class TransactionImport
                 if ($error) throw new Problem($error);
                 $rows = $map->operation($lines);
                 $op = 'n'.bin2hex(random_bytes(12));
+                if (isset($lines[0]['externalLinks'])) $rows[0]['urls']=$lines[0]['externalLinks'];
                 foreach ($rows as $row) {
                     foreach (['account','asset','ref'] as $key) $row[$key]=$resolve($row[$key]);
                     TagNotes::translate($row,$resolve);
@@ -139,20 +140,27 @@ final readonly class TransactionImport
     private function flush(array &$batch): void
     {
         $this->db->executeStatement(<<<'SQL'
-            WITH added AS (
+            WITH input AS (
+                SELECT * FROM jsonb_to_recordset(CAST(? AS jsonb)) v(op text,wall timestamp,moment timestamptz,zone text,
+                    kind text,account text,ref text,asset text,minor bigint,note text,tags text[],author text,mentions jsonb,urls jsonb)
+            ), links AS (
+                INSERT INTO operation_urls(book,op,urls)
+                SELECT current_setting('drengi.book'),op,urls FROM input WHERE urls IS NOT NULL RETURNING op,urls
+            ), added AS (
                 INSERT INTO entries(book,op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions)
                 SELECT current_setting('drengi.book'),op,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions
-                FROM jsonb_to_recordset(CAST(? AS jsonb)) v(op text,wall timestamp,moment timestamptz,zone text,
-                    kind text,account text,ref text,asset text,minor bigint,note text,tags text[],author text,mentions jsonb)
+                FROM input
                 RETURNING id,op,original,wall,moment,zone,kind,account,ref,asset,minor,note,tags,author,mentions
+            ), snapshots AS (
+                SELECT op,jsonb_agg(to_jsonb(a)||jsonb_build_object('id',id::text,'minor',minor::text,'when',timezone(?,moment),
+                    'tagNames',(SELECT jsonb_object_agg(t.id,t.name) FROM objects t WHERE t.kind='tag' AND t.id=ANY(a.tags))) ORDER BY id) AS lines
+                FROM added a GROUP BY op
             )
             INSERT INTO history(book,op,action,actor,actor_id,reason,result,request,fingerprint)
             SELECT current_setting('drengi.book'),op,'create',?,?,'Импорт операций',
-                jsonb_agg(to_jsonb(a)||jsonb_build_object('id',id::text,'minor',minor::text,'when',timezone(?,moment),
-                    'tagNames',(SELECT jsonb_object_agg(t.id,t.name) FROM objects t WHERE t.kind='tag' AND t.id=ANY(a.tags))) ORDER BY id),
-                gen_random_uuid(),''
-            FROM added a GROUP BY op
-            SQL,[json_encode($batch,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->viewer['name'],$this->viewer['member'],$this->zone]);
+                CASE WHEN urls IS NULL THEN lines ELSE jsonb_set(lines,'{0,externalLinks}',urls) END,gen_random_uuid(),''
+            FROM snapshots LEFT JOIN links USING(op)
+            SQL,[json_encode($batch,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->zone,$this->viewer['name'],$this->viewer['member']]);
         $batch = [];
     }
 }

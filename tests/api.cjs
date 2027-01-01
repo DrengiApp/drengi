@@ -417,17 +417,22 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const sent=await send(editor,create,payment,201)
   const move=await read(revise,sent.links.transaction)
   assert.equal(move.links.web,sent.links.web)
-  const linked=await send(editor,create,{lines:[{...unclassified,note:'Компенсация '+move.links.web}]},201)
+  const external='https://example.org/tx/01?test=1#details'
+  const linked=await send(editor,create,{lines:[{...unclassified,note:'Компенсация '+move.links.web+' '+external}],
+    externalLinks:[{url:external,title:'Квитанция'}]},201)
   const related=await read(editor,linked.links.transaction)
   assert.equal(related.lines[0].note,'Компенсация')
+  assert.deepEqual(related.externalLinks,[{url:external,title:'Квитанция'}])
+  await send(editor,related.actions.update,{expectedVersion:related.version,externalLinks:[{url:'javascript:alert(1)'}]},422)
   assert.equal(related.related[0].links.web,move.links.web)
   assert.equal((await read(editor,sent.links.transaction)).related[0].incoming,true)
   await send(editor,move.actions.update,{removeRelated:[related.links.web],expectedVersion:move.version},409)
-  const unlink={removeRelated:[move.links.web],expectedVersion:related.version}
+  const unlink={removeRelated:[move.links.web],removeExternalLinks:[external],expectedVersion:related.version}
   const removedLink=await send(editor,related.actions.update,unlink)
   await send(editor,related.actions.update,unlink,409)
   const afterUnlink=await read(editor,linked.links.transaction)
   assert.deepEqual(afterUnlink.related,[])
+  assert.deepEqual(afterUnlink.externalLinks,[])
   assert.deepEqual(afterUnlink.lines,related.lines)
   await send(editor,related.actions.void,{expectedVersion:removedLink.version,reason:'Проверка связи'})
   const reverse=await read(undo,sent.links.transaction)

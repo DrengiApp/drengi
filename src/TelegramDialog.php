@@ -300,6 +300,9 @@ final class TelegramDialog
                 return $this->show(TelegramScreen::editor($form,$d,linkPage:$arg));
             case 'unlink':
                 return $this->editor(TelegramForm::unlink($d,$arg));
+            case 'detachUrl':
+                array_splice($d['externalLinks'],$arg,1);
+                return $this->editor($d);
             case 'choose':
                 if (!isset($action[2])) unset($this->state['filter']);
                 $this->state['picker'] = $arg;
@@ -334,6 +337,7 @@ final class TelegramDialog
                 $this->state['input'] = $arg;
                 return $this->show(TelegramScreen::prompt($form,$d,$arg));
             case 'clear':
+                if (str_starts_with($arg,'linkTitle:')) return $this->editor(TelegramInput::field($form,$d,$arg,''));
                 return $this->editor($form->revise($d,[$arg=>'']));
             case 'now':
                 return $this->editor($form->revise($d,['when'=>null]));

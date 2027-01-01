@@ -546,7 +546,8 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   const line={when:'2028-04-01 23:30:00',kind:'expense',account:'cash',asset:'eur',ref:'food',minor:'-1250'}
   const create=(book,note)=>api(owner,'save',{...book,zone:'UTC',request:randomUUID(),lines:[{...line,note}]})
   const detail=(pg,book,op)=>api(pg,'operation',{...book,op,includeHistory:false})
-  const first=await create(privateBook,'Исходная покупка')
+  const externalUrl='https://example.org/tx/'+'abcd'.repeat(16)+'?from=a&to=b#event'
+  const first=await create(privateBook,'Исходная покупка '+externalUrl)
   const target=(await detail(owner,privateBook,first.op)).links.web
   const second=await create(home,'Возврат '+target)
   const source=await detail(owner,home,second.op)
@@ -675,8 +676,36 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   await api(owner,'void',{...home,op:second.op,version:lastVersion,reason:'Проверка',request:randomUUID()})
   await pg.goto(source.links.web)
   await dialog.getByText('Запись удалена или отсутствует.').waitFor()
+  await pg.goto(target)
+  const external=dialog.locator('.web-link')
+  await external.locator('a').waitFor()
+  assert.equal(await external.locator('a').getAttribute('href'),externalUrl)
+  assert.equal(await external.locator('a').getAttribute('rel'),'noopener noreferrer')
+  await checkCopy(pg,'Скопировать адрес',externalUrl,'Ссылка скопирована')
+  await click(external,'Дать ссылке название')
+  const name=pg.getByRole('textbox',{name:'Название ссылки'})
+  await name.fill('Заказ кофе')
+  await name.press('Enter')
+  await external.getByText('Заказ кофе',{exact:true}).waitFor()
+  await pg.reload()
+  await external.getByText('Заказ кофе',{exact:true}).waitFor()
+  for(const theme of ['light','dark']){
+    await pg.evaluate(theme=>document.documentElement.dataset.theme=theme,theme)
+    await layout(pg)
+    assert.ok(await external.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  }
+  await click(dialog,'Повторить')
+  await dialog.locator('.composer').waitFor()
+  assert.equal(await external.count(),0)
+  await click(dialog,'Назад к записи')
+  await click(dialog,'Изменить')
+  await click(external,'Убрать ссылку')
+  await click(dialog,'Сохранить изменения')
+  await dialog.waitFor({state:'hidden'})
+  const latest=await detail(owner,privateBook,first.op)
+  assert.deepEqual(latest.externalLinks,[])
   await pg.close()
-  await api(owner,'void',{...privateBook,...first,reason:'Проверка',request:randomUUID()})
+  await api(owner,'void',{...privateBook,...first,version:latest.version,reason:'Проверка',request:randomUUID()})
   console.log('OK transaction links, copy, journal focus, permissions, cross-budget edit, stale and deleted targets')
 }
 

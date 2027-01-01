@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {protect,details,card,closeCard,cardUrl,follow} from './navigation'
-import {api,changes,formatDay,kindOf,prefs,requestKey,singular,toast,historyTime,viewZone,zone,type JournalLocation,type Line,type Operation} from './model'
+import {api,changes,formatDay,kindOf,prefs,requestKey,singular,toast,historyTime,viewZone,zone,type ExternalLink,type JournalLocation,type Line,type Operation} from './model'
 import {useData} from './useData'
 import Entry from './Entry.vue'
 import History from './History.vue'
@@ -12,6 +12,7 @@ import Money from './Money.vue'
 import Notice from './Notice.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
 import TimeEdit from './TimeEdit.vue'
+import WebLinks from './WebLinks.vue'
 
 const p=defineProps<{op:string;stamp?:string;preview?:Line[]}>()
 const emit=defineEmits<{located:[place:JournalLocation];close:[];saved:[d:string];reconcile:[account:string]}>()
@@ -60,6 +61,17 @@ const relatedCount=computed(()=>lines.value?.find(r=>r.relatedCount)?.relatedCou
 const title=computed(()=>action.value==='edit'?'Редактирование':action.value==='copy'?'Повторить операцию':
   action.value==='void'?'Удалить операцию?':kind.value?singular[kind.value]:'Операция')
 function start(a:typeof action.value){working.value=data.value;action.value=a;problem.value=''}
+async function rename(link:ExternalLink){
+  const current=data.value!
+  if(current.externalLinks?.some(r=>r.url===link.url&&r.title===link.title))return
+  busy.value=true
+  try{
+    const saved=await api('save',request({op:p.op,version:current.version,lines:[],externalLinks:[link]}))
+    data.value={...current,version:saved.version,externalLinks:current.externalLinks?.map(r=>r.url===link.url?link:r)}
+    changes.value++
+    toast('Изменения сохранены')
+  }finally{busy.value=false}
+}
 async function remove(){
   if(busy.value||!working.value)return
   busy.value=true
@@ -98,6 +110,7 @@ async function remove(){
       </label>
       <LineList v-if="lines" :lines="lines" detail/>
       <div v-else class="pending-lines" aria-hidden="true"><i/><i/><i/></div>
+      <WebLinks v-if="data?.externalLinks?.length" :links="data.externalLinks" :version="data.version" :rename="rename"/>
       <section v-if="data?.related?.length" class="related">
         <h3>Связанные операции</h3>
         <a v-for="r in data.related" :key="r.links.web" :href="r.links.web" rel="noopener noreferrer">
@@ -110,7 +123,7 @@ async function remove(){
         </a>
       </section>
       <section v-else-if="!data && relatedCount" class="related" aria-hidden="true">
-        <h3>Связанные операции</h3>
+        <h3>Ссылки</h3>
         <i v-for="n in relatedCount" :key="n" class="pending-related"/>
       </section>
       <fieldset v-if="kind!=='opening'" class="flex wrap operation-actions" :disabled="!data" :inert="!data">

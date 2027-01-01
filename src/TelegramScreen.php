@@ -220,8 +220,20 @@ final class TelegramScreen
             $entities[] = self::entity('italic',$text,$note);
             $text .= $note;
         }
+        foreach ($d['externalLinks']??[] as $i=>$link) {
+            if ($i===5) { $text.="\nЕщё ссылок — ".(count($d['externalLinks'])-$i); break; }
+            $text.="\n🔗 ";
+            $label=self::linkName($link);
+            if (strlen($link['url'])<=2048) $entities[]=self::entity('text_link',$text,$label)+['url'=>$link['url']];
+            $text.=$label;
+        }
         if ($d['recent']??false) $text .= "\n\nВалюта взята из последней операции в чате за час.";
         return [$text,$entities];
+    }
+
+    private static function linkName(array $link): string
+    {
+        return ($link['title']!=='' ? self::clean($link['title'],40).' · ' : '').self::clean(parse_url($link['url'],PHP_URL_HOST),48);
     }
 
     public static function posted(TelegramForm $form, array $d, bool $deleted=false): array
@@ -274,6 +286,9 @@ final class TelegramScreen
         $links=[];
         foreach ($d['linked']??[] as $url=>$label) {
             $links[] = [['✕ Снять связь · '.self::clean($label,40),'unlink',$url]];
+        }
+        foreach ($d['externalLinks']??[] as $i=>$link) {
+            $links[]=[['✏️ '.self::linkName($link),'input','linkTitle:'.$i],['✕ Убрать','detachUrl',$i]];
         }
         array_push($rows,...self::page($links,$linkPage,['linkPage']));
         $code = null;
@@ -383,6 +398,14 @@ final class TelegramScreen
     public static function prompt(TelegramForm $form, array $d, string $field, string $error=''): array
     {
         $rows = [];
+        if (str_starts_with($field,'linkTitle:')) {
+            $link=$d['externalLinks'][(int)substr($field,10)];
+            if ($link['title']!=='') $rows[]=[['Убрать название','clear',$field]];
+            $rows[]=[['← Назад','form']];
+            $address=$link['url'];
+            if (strlen($address)>1000) $address=substr($address,0,500).'…'.substr($address,-100);
+            return [trim("Напиши название ссылки.\n".$address."\n".$error),$rows];
+        }
         if (in_array($field,['fee','note'],true) && $d[$field]!=='') $rows[] = [['🗑 Убрать','clear',$field,'style'=>'danger']];
         if ($field==='when' && $d['when']!==null) $rows[] = [['🕒 Сейчас','now']];
         $rows[] = [['← Назад','form']];

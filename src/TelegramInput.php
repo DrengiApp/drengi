@@ -23,6 +23,12 @@ final class TelegramInput
     public static function field(TelegramForm $form, array $d, string $field, string $text): array
     {
         $text = trim($text);
+        if (str_starts_with($field,'linkTitle:')) {
+            $link=$d['externalLinks'][(int)substr($field,10)];
+            $link['title']=$text;
+            $d['externalLinks']=ExternalLinks::merge($d['externalLinks'],[$link]);
+            return $d;
+        }
         if ($field==='when') {
             if (mb_strtolower($text)==='сейчас') return $form->revise($d,['when'=>null]);
             [$day,$time] = explode(' ',$d['when']??$form->now);
@@ -35,7 +41,10 @@ final class TelegramInput
                 Clock::at($text,$d['zone'],null,0);
             } else throw new Problem('Нужны дата в формате ДД.ММ.ГГГГ или время ЧЧ:ММ.');
         } elseif ($field==='note') {
-            Problem::check($text!=='' && mb_strlen($text)<=500 && !str_contains($text,"\0"),'Напиши примечание до 500 знаков.');
+            Problem::check($text!=='' && !str_contains($text,"\0"),'Напиши примечание до 500 знаков.');
+            $draft=$form->revise($d,['note'=>$text]);
+            Problem::check(mb_strlen($draft['note'])<=500,'Напиши примечание до 500 знаков.');
+            return $draft;
         } else {
             $asset = match ($field) {
                 'amount'=>$d['asset'],'fee'=>$d['feeAsset']??$d['asset'],'received'=>$d['toAsset'],

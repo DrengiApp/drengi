@@ -26,7 +26,8 @@ module.exports=async function settlements(ctx,base){
   const move=async(book,account,asset,minor,when,note)=>book.call('save',{lines:[
     {kind:'transfer',asset,minor:String(-Math.abs(minor)),account:minor<0?account:'cash',when,note},
     {kind:'transfer',asset,minor:String(Math.abs(minor)),account:minor<0?'cash':account,when,note}]})
-  await move(a,ours,'eur',100000,'2025-12-12 13:05:23','Ремонт велосипеда')
+  const invoice='https://example.org/invoice/1'
+  await move(a,ours,'eur',100000,'2025-12-12 13:05:23','Ремонт велосипеда '+invoice)
   await move(a,ours,'usd',10000,'2025-12-14 10:15:00','Билеты')
   const button=name=>pg.getByRole('button',{name,exact:typeof name==='string'})
   const sharing=pg.getByRole('group',{name:'Что показывать друг другу'})
@@ -110,7 +111,9 @@ module.exports=async function settlements(ctx,base){
   const backup=process.env.DRENGI_HOME+'/settled.drengi'
   fs.writeFileSync(backup,await a.call('export'),{flag:'wx'})
   try{
-    assert.match(execFileSync('python3',['tools/check_archive.py',backup],{encoding:'utf8'}),/debt_marks=1\b/)
+    const checked=execFileSync('python3',['tools/check_archive.py',backup],{encoding:'utf8'})
+    assert.match(checked,/debt_marks=1\b/)
+    assert.match(checked,/operation_urls=1\b/)
   }finally{fs.unlinkSync(backup)}
   await layout(375)
   await click('Движения')
@@ -175,6 +178,7 @@ module.exports=async function settlements(ctx,base){
   await pg.locator('.debt-matrix').waitFor()
   await click('Всё время')
   await text('Ремонт велосипеда')
+  assert.ok(!(await pg.locator('.debt-history').innerText()).includes(invoice))
   await click(/^Подтверждения/)
   await pg.getByText(/Другая сторона подтвердила.*прежняя связь/).waitFor()
   await pg.locator('.settlements .section-title').getByRole('link',{name:'Выписка'}).click()

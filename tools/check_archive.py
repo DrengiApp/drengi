@@ -28,13 +28,16 @@ def check(path, number):
             section = 'manifest'
             require(archive.getinfo('manifest.json').file_size <= 524288)
             meta = json.loads(archive.read('manifest.json'))
-            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4', 'drengi-book/5', 'drengi-book/6') and isinstance(meta['settings'], dict))
+            require(meta['format'] in ('drengi-book/2', 'drengi-book/3', 'drengi-book/4', 'drengi-book/5', 'drengi-book/6', 'drengi-book/7') and isinstance(meta['settings'], dict))
             utc = meta['format'] != 'drengi-book/2'
-            tables = TABLES + RECEIPTS if meta['format'] in ('drengi-book/4', 'drengi-book/5', 'drengi-book/6') else TABLES
-            if meta['format'] in ('drengi-book/5', 'drengi-book/6'):
+            version = int(meta['format'].split('/')[1])
+            tables = TABLES + RECEIPTS if version >= 4 else TABLES
+            if version >= 5:
                 tables += ('debt_marks',)
-            if meta['format'] == 'drengi-book/6':
+            if version >= 6:
                 tables += ('operation_links',)
+            if version >= 7:
+                tables += ('operation_urls',)
             require(('timezone' in meta['settings']) != utc)
             require(set(meta['files']) == set(tables))
             expected = {'manifest.json', *(table + '.jsonl' for table in tables)}
@@ -46,7 +49,7 @@ def check(path, number):
             authors, users, source, tag_names = {}, set(), set(), {}
             assignments, descriptions = {}, {}
             receipts, attachments, rules = {}, set(), set()
-            operations, relations = set(), set()
+            operations, relations, linked = set(), set(), set()
             has_member = False
             for section in tables:
                 raw, content = hashlib.sha256(), hashlib.sha256()
@@ -111,6 +114,14 @@ def check(path, number):
                                 require(isinstance(amount['code'], str) and len(amount['code']) <= 64)
                                 require(isinstance(amount['name'], str) and len(amount['name']) <= 160)
                                 require(re.fullmatch(r'-?[1-9][0-9]{0,39}', amount['minor']))
+                        elif section == 'operation_urls':
+                            require(set(row) == {'op', 'urls'} and row['op'] in operations and row['op'] not in linked)
+                            linked.add(row['op'])
+                            require(isinstance(row['urls'], list) and 1 <= len(row['urls']) <= 32)
+                            require(len({link['url'] for link in row['urls']}) == len(row['urls']))
+                            for link in row['urls']:
+                                require(set(link) == {'url', 'title'} and isinstance(link['title'], str) and len(link['title']) <= 160)
+                                require(len(link['url']) <= 4096 and re.fullmatch(r'https?://[^\s/?#@\\]+(?:[/?#][^\s\\]*)?', link['url']))
                         elif section == 'operation_links':
                             pair = (row['op'], row['target_op'])
                             require(set(row) == {'op', 'target_op'} and pair not in relations)

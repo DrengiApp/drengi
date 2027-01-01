@@ -13,7 +13,9 @@ final readonly class BookArchive
     private const RECEIPTS = 'drengi-book/4';
     private const MARKS = 'drengi-book/5';
     private const LINKS = 'drengi-book/6';
+    private const URLS = 'drengi-book/7';
     private const TRANSACTIONS = 'drengi-transactions/1';
+    private const TRANSACTIONS_URLS = 'drengi-transactions/2';
     private const TRANSACTION_SECTIONS = [
         'assets'=>'id,name,code,scale,crypto',
         'objects'=>'id,kind,name,parent,debt,is_default',
@@ -38,9 +40,10 @@ final readonly class BookArchive
     private static function sections(string $format=self::FORMAT): array
     {
         $tables = BookData::COLUMNS;
-        if ($format!==self::LINKS) unset($tables['operation_links']);
-        if (!in_array($format,[self::MARKS,self::LINKS],true)) unset($tables['debt_marks']);
-        if (!in_array($format,[self::RECEIPTS,self::MARKS,self::LINKS],true)) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
+        if ($format!==self::URLS) unset($tables['operation_urls']);
+        if (!in_array($format,[self::LINKS,self::URLS],true)) unset($tables['operation_links']);
+        if (!in_array($format,[self::MARKS,self::LINKS,self::URLS],true)) unset($tables['debt_marks']);
+        if (!in_array($format,[self::RECEIPTS,self::MARKS,self::LINKS,self::URLS],true)) unset($tables['receipts'],$tables['receipt_rules'],$tables['receipt_files']);
         if ($format==='drengi-book/1') {
             unset($tables['book_sources']);
             $tables['history'] = str_replace('actor_id,','',$tables['history']);
@@ -48,6 +51,11 @@ final readonly class BookArchive
             $tables['archive_users'] = $format==='drengi-book/2' ? 'id,name,member,timezone' : 'id,name,member';
         }
         return $tables;
+    }
+
+    private static function transactionSections(string $format): array
+    {
+        return self::TRANSACTION_SECTIONS+($format===self::TRANSACTIONS_URLS ? ['operation_urls'=>BookData::COLUMNS['operation_urls']] : []);
     }
 
     private static function section(string $table): string
@@ -66,7 +74,9 @@ final readonly class BookArchive
         $zip = new ZipArchive();
         try {
             $format = self::FORMAT;
-            if (!$operations && !$converted) {
+            if (!$converted && $this->db->fetchOne('SELECT 1 FROM public.operation_urls LIMIT 1')) {
+                $format=$operations ? self::TRANSACTIONS_URLS : self::URLS;
+            } elseif (!$operations && !$converted) {
                 if ($this->db->fetchOne('SELECT 1 FROM public.operation_links WHERE book=target_book LIMIT 1')) $format=self::LINKS;
                 elseif ($this->db->fetchOne('SELECT 1 FROM public.debt_marks LIMIT 1')) $format=self::MARKS;
                 elseif ($this->db->fetchOne('SELECT EXISTS(SELECT FROM public.receipts) OR EXISTS(SELECT FROM public.receipt_rules)')) $format=self::RECEIPTS;
@@ -74,11 +84,11 @@ final readonly class BookArchive
             $meta = ['format'=>$format,'settings'=>$settings];
             $media = new ReceiptFiles($this->db);
             $originals = $originals && $format!==self::FORMAT && $media->fits();
-            if ($operations) $meta = ['format'=>self::TRANSACTIONS];
+            if ($operations) $meta = ['format'=>$format===self::TRANSACTIONS_URLS ? $format : self::TRANSACTIONS];
             elseif (!$converted) $meta['origin'] = $this->db->fetchOne('SELECT archive_id FROM public.books');
             Problem::check($path && $zip->open($path,ZipArchive::OVERWRITE)===true, 'Не удалось создать архив.',500);
             $total = 524288; // Reserve space for the manifest within the same read/write limit.
-            foreach ($operations ? self::TRANSACTION_SECTIONS : self::sections($format) as $table=>$cols) {
+            foreach ($operations ? self::transactionSections($format) : self::sections($format) as $table=>$cols) {
                 $name = self::section($table);
                 $fields = preg_replace('/\b(wall|moment|minor|factor|eur)\b/','$1::text AS $1',$cols);
                 if ($table==='entries') $fields=str_replace(',note,',','.TagNotes::sql($schema).' AS note,',$fields);
@@ -94,7 +104,7 @@ final readonly class BookArchive
                 $sort = match ($table) {
                     'manual_rates','rate_rules'=>'asset,day', 'history'=>'version', 'book_sources'=>'section,key',
                     'entries'=>$converted?'wall,id':'id','debt_marks'=>'account,created,through,amounts',
-                    'operation_links'=>'op,target_op', default=>'id',
+                    'operation_links'=>'op,target_op','operation_urls'=>'op', default=>'id',
                 };
                 $fp = $files[] = tmpfile();
                 if (!$fp) throw new Problem('Не удалось создать временный файл.',500);
@@ -102,6 +112,7 @@ final readonly class BookArchive
                 $hash = hash_init('sha256');
                 $where = !$operations ? '' : match ($table) {
                     'entries'=>" WHERE kind<>'opening'",
+                    'operation_urls'=>'',
                     'assets'=>" WHERE id IN (SELECT asset FROM entries WHERE kind<>'opening')",
                     'objects'=><<<'SQL'
                          WHERE kind<>'author' AND id IN (
@@ -167,7 +178,7 @@ final readonly class BookArchive
     private static function native(ZipArchive $zip, string $prefix, array $meta, BookData $data, array $files, bool $partial): array
     {
         $legacy = $meta['format']==='drengi-book/1';
-        $tables = $partial ? self::TRANSACTION_SECTIONS : self::sections($meta['format']);
+        $tables = $partial ? self::transactionSections($meta['format']) : self::sections($meta['format']);
         unset($files[$prefix.'manifest.json']);
         $settings = $partial ? [] : ($meta['settings']??null);
         if (!$partial) Problem::check(is_array($settings) && !array_diff(explode(',',self::SETTINGS),array_keys($settings))
@@ -176,7 +187,7 @@ final readonly class BookArchive
             && ($settings['fee_category']===null || is_string($settings['fee_category']))
             && is_int($settings['movements']) && $settings['movements']>=0 && is_int($settings['controls']) && $settings['controls']>=0,
             'Неполное описание бюджета Drengi.');
-        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS,self::MARKS,self::LINKS],true)
+        $oldZone = $partial || in_array($meta['format'],[self::FORMAT,self::RECEIPTS,self::MARKS,self::LINKS,self::URLS],true)
             ? null : Clock::zone($settings['timezone']??'')->getName();
         unset($settings['timezone']);
         if (isset($settings['default_timezone'])) Clock::preference($settings['default_timezone']);
@@ -314,12 +325,12 @@ final readonly class BookArchive
         if ($prefix!==null) {
             $meta = json_decode($zip->getFromName($prefix.'manifest.json'),true,32,JSON_THROW_ON_ERROR);
             $type = $meta['format']??null;
-            $partial = $type===self::TRANSACTIONS || ($type===self::FORMAT &&
+            $partial = in_array($type,[self::TRANSACTIONS,self::TRANSACTIONS_URLS],true) || ($type===self::FORMAT &&
                 count($meta['files']??[])===count(self::TRANSACTION_SECTIONS));
             if ($partial && !$operations) {
                 throw new Problem('Этот файл содержит только операции. Выбери «Добавить операции».',422,['transactionsOnly'=>true]);
             }
-            if ($partial || in_array($meta['format']??null,[self::LINKS,self::MARKS,self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
+            if ($partial || in_array($meta['format']??null,[self::URLS,self::LINKS,self::MARKS,self::RECEIPTS,self::FORMAT,'drengi-book/2','drengi-book/1'],true)) {
                 Problem::check(!$convert,'Этот файл уже в формате Drengi.');
                 Problem::check($tagMode==='link','В архиве Drengi связи тегов уже сохранены.');
                 $legacy = $meta['format']==='drengi-book/1';

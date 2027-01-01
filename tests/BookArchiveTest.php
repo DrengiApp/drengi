@@ -52,7 +52,7 @@ final class BookArchiveTest extends TestCase
         foreach (BookData::COLUMNS as $table=>$cols) {
             $order = match ($table) {
                 'history'=>'version', 'manual_rates','rate_rules'=>'asset,day', 'book_sources'=>'section,key',
-                'debt_marks'=>'account,created,through,amounts','operation_links'=>'op,target_op',default=>'id',
+                'debt_marks'=>'account,created,through,amounts','operation_links'=>'op,target_op','operation_urls'=>'op',default=>'id',
             };
             $where = $table==='receipt_files' ? ' WHERE NOT previous' : '';
             $result[$table] = $this->db->fetchAllAssociative("SELECT $cols FROM $table$where ORDER BY $order");
@@ -95,10 +95,12 @@ final class BookArchiveTest extends TestCase
                 'asset'=>'rub','minor'=>'-20','note'=>$note]]])['op'];
         $first=$add('');
         $url=$read->operation($first)['links']['web'];
-        $second=$add($url);
+        $second=$add($url.' https://example.org/tx/1');
         $files=$this->contents($this->archive->export());
         self::assertSame(['op'=>$second,'target_op'=>$first],json_decode($files['operation_links.jsonl'],true));
+        self::assertSame('drengi-book/7',json_decode($files['manifest.json'],true)['format']);
         $this->load($this->load()['confirm']);
+        self::assertSame('https://example.org/tx/1',$read->operation($second)['externalLinks'][0]['url']);
         $link=$read->operation($second)['related'][0];
         self::assertSame($first,$link['transactionId']);
         self::assertNotSame($url,$link['links']['web']);

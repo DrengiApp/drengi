@@ -165,8 +165,10 @@ final class TransactionFile
         $op = null;
         $lines = [];
         $sql = <<<'SQL'
-            SELECT op,wall,moment,zone,kind,account,ref,asset,minor::text,note,mentions,array_to_json(tags) AS tags
-            FROM pg_temp.entries WHERE kind<>'opening' ORDER BY min(id) OVER (PARTITION BY op),id
+            SELECT op,wall,moment,zone,kind,account,ref,asset,minor::text,note,mentions,array_to_json(tags) AS tags,
+                CASE WHEN id=min(id) OVER (PARTITION BY op) THEN urls END AS urls
+            FROM pg_temp.entries LEFT JOIN pg_temp.operation_urls USING(op)
+            WHERE kind<>'opening' ORDER BY min(id) OVER (PARTITION BY op),id
             SQL;
         foreach ($db->iterateAssociative($sql) as $r) {
             if ($op!==$r['op'] && $lines) {
@@ -174,7 +176,8 @@ final class TransactionFile
                 $lines = [];
             }
             $op = $r['op'];
-            unset($r['op']);
+            if ($r['urls']!==null) $r['externalLinks']=json_decode($r['urls'],true,8,JSON_THROW_ON_ERROR);
+            unset($r['op'],$r['urls']);
             $r['floating'] = !$native && $r['zone']!=='archive';
             $r['zone'] = 'archive';
             $r['account'] = $ids[$r['account']];

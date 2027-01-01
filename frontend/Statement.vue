@@ -120,7 +120,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
         <time>{{iso(r.when)}} <small>{{r.when.slice(11,16)}}</small></time>
         <span class="row-info">
           <a v-bind="details({op:r.op})" @click.stop class="op-title" :aria-labelledby="prefix+'-'+r.id">{{title(r)}}<AccountName v-if="r.peer" :account="r.peer" :arrow="arrow(r)"/>
-            <small v-if="r.relatedCount" class="inline linked-count" :aria-label="'Связанных операций — '+r.relatedCount"><Icon name="link" :size="14"/>{{r.relatedCount}}</small>
+            <small v-if="r.relatedCount" class="inline linked-count" :aria-label="'Ссылок и связей — '+r.relatedCount"><Icon name="link" :size="14"/>{{r.relatedCount}}</small>
           </a>
           <LineNotes :rows="[r]"/>
         </span>

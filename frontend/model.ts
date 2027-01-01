@@ -23,7 +23,8 @@ export type Asset = Choice & {instrument:string|null;code:string;scale:number;cr
 export type Quote = {n:string;d:string;source:string;asof:string;observed:string|null}
 export type Quotes = Record<string,Quote|undefined>
 export type AssetChange = Asset & {base?:string;day?:string;price?:string|null;rule?:Rule|null;import?:RatePreview}
-export type Line = {op:string;id:string;relatedCount?:number;when:string;wall:string;moment:string;zone:string;minor:string;
+export type ExternalLink = {url:string;title:string}
+export type Line = {op:string;id:string;relatedCount?:number;externalLinks?:ExternalLink[];when:string;wall:string;moment:string;zone:string;minor:string;
   mentions?:{parts:string[];manual:string[]}|null;tagNames?:Record<string,string>;
   asset:string;kind:Kind|'opening';note:string;account:string;ref:string|null;author:string;tags:string[];matched?:boolean;running?:string;converted?:string|null;peer?:string}
 export type Change = {version:number;op:string;timeEdit?:boolean;action:'create'|'edit'|'void'|'merge'|'assign'|'receipt'|typeof catalogWrites[number];actor:string;changed:string;reason:string;prior:Line[]|Item|AssetChange|null;result:Line[]|Item|AssetChange|null}
@@ -40,7 +41,7 @@ export type History = {changes:Change[];changeCount:number;offset?:number}
 export type RelatedOperation = {budgetId:string;transactionId:string;incoming:boolean;links:{web:string};budgetName:string;
   kind:Kind;account:string|null;article:string|null;note:string|null;when:string;minor:string|null;asset:{code:string;name:string;scale:number}}
 export type JournalLocation = {day:string;offset:number}
-export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null;receiptPending?:boolean;links?:{web:string};related?:RelatedOperation[];journal?:JournalLocation}
+export type Operation = {op:string;version:number;lines:Line[];receipt?:string|null;receiptPending?:boolean;links?:{web:string};related?:RelatedOperation[];externalLinks?:ExternalLink[];journal?:JournalLocation}
 export type ReceiptItem = {name:string;unit?:string;quantity?:string;amount:string;ref?:string;template?:string;skip?:boolean;
   exclude?:boolean;ai?:boolean;page?:number;pages?:number[];sourceLines?:number[];origin?:number;overlap?:boolean;checked?:boolean;note?:string;minor?:string}
 export type ReceiptData = {zone:string;when:string;currency:string;asset:string;account:string;total:string;seller?:string;
@@ -694,7 +695,7 @@ type Answers = {
   statement:Statement; journal:Journal; report:ReportData
   reconcile:{receipts:{id:string;seller:string|null;moment:string;total:number}[]}
   openings:{through:string|null;rows:Line[]}
-  operation:Operation; linkTarget:{note:string;related:RelatedOperation[]}; history:History; logout:{ok:boolean}
+  operation:Operation; linkTarget:{note:string;related:RelatedOperation[];externalLinks:ExternalLink[]}; history:History; logout:{ok:boolean}
   removalCheck:{name:string;blocked:string|null}
   bulkPreview:BulkPlan; timePreview:TimePreview
 } & Record<'save'|'void'|'timeChange'|'saveOpenings'|typeof catalogWrites[number],{op:string;version:number;replayed:boolean}>

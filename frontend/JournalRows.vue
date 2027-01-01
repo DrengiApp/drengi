@@ -56,7 +56,7 @@ const display=computed(()=>p.rows.map((rows,i)=>{
                 <span v-for="([asset,n],j) of balances" :key="asset">{{j?'·':feeOnly?'После комиссии':'Ост.'}} <Money :n="n" :asset="asset"/></span>
               </small>
             </AccountName>
-            <small v-if="o.a.relatedCount" class="inline linked-count" :aria-label="'Связанных операций — '+o.a.relatedCount"><Icon name="link" :size="14"/>{{o.a.relatedCount}}</small>
+            <small v-if="o.a.relatedCount" class="inline linked-count" :aria-label="'Ссылок и связей — '+o.a.relatedCount"><Icon name="link" :size="14"/>{{o.a.relatedCount}}</small>
           </a>
           <LineNotes :rows="o.notes" separator=", " :fallback="o.group"/>
           <small v-if="prefs.fineTime && dated" class="recorded-time">{{recordedTime(o.notes.find(line=>line.when===o.when)!)}}</small>

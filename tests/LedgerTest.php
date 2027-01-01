@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Accounts, Api, ApiTransaction, Budgets, BulkEdit, Clock, Database, Editor, Icons, Problem, Rates, Reports, Selection};
+use Drengi\{Accounts, Api, ApiTransaction, Budgets, BulkEdit, Clock, Database, Editor, Icons, OperationLinks, Problem, Rates, Reports, Selection};
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -59,7 +59,8 @@ final class LedgerTest extends TestCase
         $foreign=str_replace('127.0.0.1','other.invalid',$url);
         $b=$this->write(['lines'=>[$this->line()+['note'=>"До  еды $url после"],$this->line()+['note'=>"$foreign $url"]]]);
         $tx=$this->read->operation($b['op'],false);
-        self::assertSame(['До  еды после',$foreign],array_column($tx['lines'],'note'));
+        self::assertSame(['До  еды после',''],array_column($tx['lines'],'note'));
+        self::assertSame([$foreign],array_column($tx['externalLinks'],'url'));
         self::assertSame([$a['op']],array_column($tx['related'],'transactionId'));
         self::assertSame('-15000',$tx['related'][0]['minor']);
         self::assertFalse($tx['related'][0]['incoming']);
@@ -85,6 +86,53 @@ final class LedgerTest extends TestCase
         $b=$this->write(['lines'=>[$this->line()],'related'=>[$url]]+$b);
         $this->write($b+['reason'=>'Duplicate'],'void');
         self::assertSame([],$this->read->operation($a['op'])['related']);
+    }
+
+    public function testNamedWebLinksSurviveEditsUntilExplicitRemoval(): void
+    {
+        $url='https://example.com/tx/a(b)?a=2&b=3#details';
+        $line=$this->line()+['note'=>"Заказ $url"];
+        $a=$this->write(['lines'=>[$line,$this->line()+['note'=>"$url https://пример.рф/чек"]]]);
+        $detail=fn()=>$this->read->operation($a['op'],false);
+        $tx=$detail();
+        self::assertSame(['Заказ',''],array_column($tx['lines'],'note'));
+        self::assertSame([$url,'https://xn--e1afmkfd.xn--p1ai/%D1%87%D0%B5%D0%BA'],array_column($tx['externalLinks'],'url'));
+        $named=[['url'=>$url,'title'=>'В обозревателе']];
+        $b=$this->write(['lines'=>[],'externalLinks'=>$named]+$a);
+        self::assertSame($tx['lines'],$detail()['lines']);
+        self::assertSame($named[0],$detail()['externalLinks'][0]);
+        $this->reject(['lines'=>[],'removeExternalLinks'=>[$url]]+$a,409);
+        $this->reject(['lines'=>[$line],'removeExternalLinks'=>[$url]]+$b);
+        $c=$this->write(['lines'=>[$line],'externalLinks'=>[]]+$b);
+        self::assertSame($named[0],$detail()['externalLinks'][0]);
+        $d=$this->write(['lines'=>[],'removeExternalLinks'=>[$url]]+$c);
+        self::assertCount(1,$detail()['externalLinks']);
+        $changes=$this->read->history(['op'=>$a['op']])['changes'];
+        self::assertSame('В обозревателе',$changes[0]['prior'][0]->externalLinks[0]->title);
+        $this->write(['reason'=>'Тест']+$d,'void');
+        self::assertFalse($this->db->fetchOne('SELECT 1 FROM operation_urls WHERE op=?',[$a['op']]));
+    }
+
+    public function testWebLinksPreserveSurroundingTextAndBalancedUrlPunctuation(): void
+    {
+        $links=new OperationLinks($this->db,'UTC');
+        $url='https://example.org/a(b)';
+        $text='Чай  и кофе ('.$url.') после обеда «'.$url.'».';
+        $preview=$links->preview($text,'');
+        self::assertSame('Чай  и кофе после обеда.',$preview['note']);
+        self::assertSame([['url'=>$url,'title'=>'']],$preview['externalLinks']);
+        self::assertSame('Кофе, оплачен картой',$links->preview("Кофе $url, оплачен картой",'')['note']);
+    }
+
+    public function testUnsafeWebLinksCannotBecomeAttachments(): void
+    {
+        $base=['lines'=>[$this->line()]];
+        foreach (['javascript:alert(1)','data:text/plain,abc','//example.com','file:///tmp/a','http://u:p@example.com',
+            "https://example.com\n/","https://example.com\\@evil.example","https://exa mple.org",null,[]] as $url) {
+            $this->reject($base+['externalLinks'=>[compact('url')]]);
+        }
+        $this->reject($base+['externalLinks'=>[['url'=>'https://example.org','title'=>str_repeat('я',161)]]]);
+        $this->reject($base+['externalLinks'=>array_fill(0,33,['url'=>'https://example.org'])]);
     }
 
     public function testTransactionLinkSeeksTheCorrectJournalPage(): void

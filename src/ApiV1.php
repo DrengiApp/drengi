@@ -533,13 +533,16 @@ final class ApiV1
             Problem::check(!(array)$body,'Проверь поля запроса.');
             $saved = $editor->run('void',$data,$actor['id']);
         } else {
-            Problem::check(!array_diff(array_keys((array)$body),['lines','timezone','related','removeRelated']),'Проверь поля запроса.');
-            if (property_exists($body,'related')) $data['related']=$body->related;
-            if (property_exists($body,'removeRelated')) {
-                Problem::check($resource==='transaction','Связь можно снять при редактировании.');
-                $data['removeRelated']=$body->removeRelated;
+            $linkFields=['related','removeRelated','externalLinks','removeExternalLinks'];
+            Problem::check(!array_diff(array_keys((array)$body),['lines','timezone',...$linkFields]),'Проверь поля запроса.');
+            $keepLines=$receiptId!==null;
+            foreach ($linkFields as $field) {
+                if (!property_exists($body,$field)) continue;
+                Problem::check($resource==='transaction' || !str_starts_with($field,'remove'),'Связь можно снять при редактировании.');
+                $data[$field]=$body->$field;
+                if (!empty($data[$field])) $keepLines=true;
             }
-            $keepLines=$resource==='transaction' && ($receiptId!==null || !empty($data['related']) || !empty($data['removeRelated'])) && !property_exists($body,'lines');
+            $keepLines=$resource==='transaction' && $keepLines && !property_exists($body,'lines');
             $lines = $keepLines ? [] : ($body->lines??null);
             $data['lines']=[];
             Problem::check(is_array($lines) && ($keepLines || count($lines)>=1) && count($lines)<=150,'Передай от 1 до 150 позиций.');
@@ -662,6 +665,7 @@ final class ApiV1
             'links'=>['self'=>$this->url('transaction',$op['op'])]];
         if ($type!=='opening') {
             $data['links']['web']=$this->web($op['op']);
+            $data['externalLinks']=$op['externalLinks']??[];
             $data['related']=array_map(static fn($r)=>array_intersect_key($r,array_flip(['budgetId','transactionId','incoming','links'])),
                 $op['related']??[]);
             if (in_array('update',$this->identity['writes'],true)) {

@@ -55,13 +55,13 @@ final readonly class OperationLinks
     {
         Problem::check(is_string($op) && is_string($note) && mb_strlen($note)<=6000);
         $data=['lines'=>[compact('note')]];
-        [$targets]=$this->extract($data,[],$op,true);
-        return ['note'=>$data['lines'][0]['note'],'related'=>array_values(array_map(
+        [$targets,,$externalLinks]=$this->extract($data,[],$op,true);
+        return ['note'=>$data['lines'][0]['note'],'externalLinks'=>$externalLinks,'related'=>array_values(array_map(
             fn($t)=>$this->summary($t,$t['target']),$targets))];
     }
 
-    /** Extract only complete local URLs in newly supplied notes. Never fetch a pasted URL. */
-    public function extract(array &$data,array $before,string $op,bool $allowed): array
+    /** Resolve local transaction links first. Other web addresses stay plain attachments. */
+    public function extract(array &$data,array $before,string $op,bool $allowed,array $current=[]): array
     {
         $data+=['related'=>[],'removeRelated'=>[]];
         foreach (['related','removeRelated'] as $key) {
@@ -70,25 +70,28 @@ final readonly class OperationLinks
                 && array_all($values,static fn($u)=>is_string($u)),'Укажи до 32 связанных операций.');
         }
         $urls=$data['related'];
+        $found=[];
         $old=array_column($before,'note','id');
-        $pattern='~(?<![^\s(«<"])'.preg_quote(Api::origin(),'~').self::PATH.'(?=$|[\s)»>",;!?]|\.(?=\s|$))[ \t]?~u';
         Problem::check(is_array($data['lines']??null),'Нужны позиции операции.');
         foreach ($data['lines'] as &$line) {
             $note=$line['note']??null;
-            if (!is_string($note) || !str_contains($note,'/#t/') || (is_string($line['id']??null) && $note===($old[$line['id']]??null))) continue;
-            $plain=preg_replace_callback($pattern,static function ($m) use (&$urls) {
-                $urls[]=rtrim($m[0]);
-                return '';
-            },$note);
-            if ($plain!==null && $plain!==$note) $line['note']=trim($plain);
+            if (!is_string($note) || !str_contains($note,'://') || (is_string($line['id']??null) && $note===($old[$line['id']]??null))) continue;
+            $line['note']=ExternalLinks::extract($note,$found);
         }
-        if (!$urls && !$data['removeRelated']) return [[],[]];
+        $pasted=[];
+        foreach (array_keys($found) as $url) {
+            if (str_starts_with($url,Api::origin().'/#t/')) $urls[]=$url;
+            else $pasted[]=['url'=>$url];
+        }
+        $data+=['externalLinks'=>[],'removeExternalLinks'=>[]];
+        $external=ExternalLinks::merge($current,$data['externalLinks'],$data['removeExternalLinks'],$pasted);
+        if (!$urls && !$data['removeRelated']) return [[],[],$external];
         Problem::check($allowed,'Для связи операций нужен доступ к журналу.',403);
         Problem::check($before || !$data['removeRelated'],'Связь можно снять при редактировании.');
         $add=$this->resolve($urls,$op);
         $remove=$this->resolve($data['removeRelated'],$op);
         Problem::check(!array_intersect_key($add,$remove),'Нельзя добавить и снять одну и ту же связь.');
-        return [$add,$remove];
+        return [$add,$remove,$external];
     }
 
     private function resolve(array $urls,string $op): array
@@ -137,8 +140,10 @@ final readonly class OperationLinks
     {
         if (!$ops) return [];
         $type=ArrayParameterType::STRING;
-        return $this->db->fetchAllKeyValue(self::EDGES.' SELECT op,count(DISTINCT (book,target)) FROM visible GROUP BY op',
-            [$ops,$ops],[$type,$type]);
+        return $this->db->fetchAllKeyValue(self::EDGES.' SELECT op,sum(n) FROM (
+            SELECT op,count(DISTINCT (book,target)) n FROM visible GROUP BY op
+            UNION ALL SELECT op,jsonb_array_length(urls) FROM operation_urls WHERE op IN (?)
+            ) counts GROUP BY op',[$ops,$ops,$ops],[$type,$type,$type]);
     }
 
     public function related(array $ops,bool $details=false): array

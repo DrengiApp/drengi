@@ -2,7 +2,7 @@
 import {computed,nextTick,onMounted,onBeforeUnmount,reactive,ref,useId,watch} from 'vue'
 import {defaultAccount} from './tree'
 import {accounts,allowed,api,archivedBy,bootstrap,changes,cutSummary,day,entryKind,Failure,formatDay,instant,iso,items,kindOf,kinds,label,list,mainAsset,
-  manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,tagKey,tagPattern,tagsByName,toast,today,unitOptions,units,updatesCatalog,zone,type Kind,type Line,type Operation} from './model'
+  manualTags,now,prefs,preferred,requestKey,sharedValue,singular,state,tagKey,tagPattern,tagsByName,toast,today,unitOptions,units,updatesCatalog,zone,type ExternalLink,type Kind,type Line,type Operation} from './model'
 import {amount,decimal,exchangeRate} from './money'
 import {instants,offsetText,parseDateTime,seconds,utc} from './dateTime'
 import Picker from './Picker.vue'
@@ -13,6 +13,7 @@ import DateNav from './DateNav.vue'
 import ReceiptUpload from './ReceiptUpload.vue'
 import TagInput from './TagInput.vue'
 import LineTags from './LineTags.vue'
+import WebLinks from './WebLinks.vue'
 
 const props=defineProps<{operation?:Operation;copy?:boolean}>()
 const emit=defineEmits<{saved:[d:string];busy:[value:boolean];reconcile:[account:string]}>()
@@ -81,11 +82,12 @@ function draft(k:Kind,lines:Line[]=[]){
   return {parts: !paired && lines.length?lines.map(x=>part(k,x)):[base],dest,second,
     incoming:b,received:b?decimal(b.minor,units.value[b.asset].scale):'',convert:k==='exchange'||!!(b&&a?.asset!==b.asset),
     related:editing&&lines.length?origin?.related?.filter(r=>!r.incoming)??[]:[],
+    externalLinks:editing&&lines.length?origin?.externalLinks?.map(link=>({...link}))??[]:[],
     ...feeDraft(fee)}
 }
 const drafts=reactive<Record<Kind,ReturnType<typeof draft>>>(Object.fromEntries(
   (Object.keys(kinds) as Kind[]).map(k=>[k,draft(k,k===mode.value?origin?.lines:[])])) as Record<Kind,ReturnType<typeof draft>>)
-const started=(row:ReturnType<typeof draft>)=>row.related.length>0||row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
+const started=(row:ReturnType<typeof draft>)=>row.related.length>0||row.externalLinks.length>0||row.parts.length>1||row.parts.some(p=>p.n||p.note||p.tags.length)||row.hasFee||!!row.received
 const hasDraft=computed(()=>Object.values(drafts).some(started))
 const upload=ref(false)
 const purchase=ref<ReturnType<typeof prepare>[number]>()
@@ -120,20 +122,31 @@ const d=computed(()=>drafts[mode.value])
 const existingLinks=new Set(editing?origin?.related?.filter(r=>!r.incoming).map(r=>r.links.web):[])
 const related=computed(()=>d.value.related.map(r=>r.links.web).filter(url=>!existingLinks.has(url)))
 const removed=ref<string[]>([])
+const removedUrls=computed(()=>editing?origin?.externalLinks?.filter(r=>!d.value.externalLinks.some(l=>l.url===r.url)).map(r=>r.url):undefined)
+function rename(link:ExternalLink){
+  const target=d.value.externalLinks.find(r=>r.url===link.url)
+  if(target)target.title=link.title
+}
 function unlink(index:number){
   const url=d.value.related.splice(index,1)[0].links.web
   if(existingLinks.has(url))removed.value.push(url)
 }
-async function changeNote(part:Part,note:string){
+async function changeNote(part:Part,note:string,finished=false){
+  const inserted=note.length-part.note.length
   part.note=note
-  if(!note.includes(location.origin+'/#t/'))return
+  // A URL typed one character at a time has no known end until a delimiter or blur.
+  if(!/https?:\/\//i.test(note)||(!finished&&inserted<=1&&!/\s$/.test(note))||Array.from(note).length>6000)return
   const links=d.value.related
+  const external=d.value.externalLinks
   try{
     const result=await api('linkTarget',{note,op:editing?origin!.op:undefined})
     if(part.note!==note || d.value.related!==links || saving.value)return
     for(const item of result.related){
       removed.value=removed.value.filter(url=>url!==item.links.web)
       if(!links.some(r=>r.links.web===item.links.web))links.push(item)
+    }
+    for(const item of result.externalLinks){
+      if(!external.some(r=>r.url===item.url))external.push(item)
     }
     part.note=result.note
   }catch(e){
@@ -314,6 +327,8 @@ if(!origin)watch(mode,next=>{
   p.ref=target.ref
   to.related=from.related
   from.related=[]
+  to.externalLinks=from.externalLinks
+  from.externalLinks=[]
   // Даже через несколько вкладок доход относится к зачислению, расход — к списанию.
   if(previous==='transfer')p.opposite=from.dest
   if(previous==='income'&&next==='transfer'&&!p.opposite)
@@ -334,6 +349,7 @@ function changeKind(k:Kind){
   const copy=(p:Part)=>({...p,tags:p.tags.slice()})
   const base=copy(source.parts[0])
   target.related=source.related
+  target.externalLinks=source.externalLinks
   if(isPair(k)){
     target.parts=[base]
     target.dest=''
@@ -579,6 +595,8 @@ const prepared=computed(()=>{
       if(items.value[row.account]?.kind!=='account')return {problem:'Выбери счёт.'}
       if(row.ref&&items.value[row.ref]?.kind!==refKind(row.kind))return {problem:'Выбери статью заново.'}
       const old=row.id?originals.get(row.id):undefined
+      if(row.note!==old?.note&&row.note.length>1500&&Array.from(row.note).length>1500)
+        return {problem:'В комментарии можно оставить до 1500 знаков. Длинные ссылки вставляй по одной.'}
       const problem=tagProblem(row,old)
       if(problem)return {problem}
       if(editing&&row.fold===undefined&&row.when===(old??origin!.lines[0]).when)continue
@@ -606,6 +624,7 @@ async function submit(once=false){
     const catalog=state.value!
     const remember=catalog.viewer.admin && hasFee && previousFee!==undefined
     const payload={op:editing?origin!.op:undefined,version:editing?origin!.version:undefined,lines,once,
+      externalLinks:d.value.externalLinks,removeExternalLinks:removedUrls.value,
       related:related.value,removeRelated:removed.value,...(remember?{previousFee}:{})}
     saving.value=true;emit('busy',true)
     const saved=await api('save',request(payload))
@@ -705,7 +724,7 @@ async function submit(once=false){
             <button type="button" class="soft" @click="p.n='';focus()">Сбросить</button>
             <button type="button" class="soft" @click="calcNow">=</button>
           </div>
-          <TagInput :model-value="p.note" @update:model-value="changeNote(p,$event)" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
+          <TagInput :model-value="p.note" @update:model-value="changeNote(p,$event)" @change="changeNote(p,p.note,true)" :label="split?'Название или комментарий':'Комментарий'" quick @confirm="submit()"/>
           <template v-if="split">
             <LineTags icon v-model:note="p.note" v-model:manual="p.tags" :caption="'Теги позиции '+(i+1)"/>
             <div class="part-actions flex">
@@ -752,6 +771,7 @@ async function submit(once=false){
             <Money v-if="r.minor!==null" :n="r.minor" :asset="r.asset" signed/><Icon name="close" :size="14"/>
           </button>
         </div>
+        <WebLinks v-if="d.externalLinks.length" draft :links="d.externalLinks" :rename="rename" @remove="d.externalLinks.splice($event,1)"/>
         <div class="flex wrap extras">
           <LineTags v-if="!split" v-model:note="first.note" v-model:manual="first.tags" caption="Теги операции"/>
           <button v-if="mode==='expense' || split" type="button" class="link muted" :disabled="d.parts.length>=partLimit" @click="addPart"><Icon name="split" :size="16"/>{{split?'Ещё позиция':'Разбить'}}</button>
@@ -783,7 +803,7 @@ async function submit(once=false){
             <div class="field"><span>Категория комиссии</span><Picker label="Категория комиссии" placeholder="Выбрать категорию" :model-value="fee.ref" @pick="pickFeeCategory" :options="list('category')" create="category"/></div>
           </div>
           <div class="fee-note">
-            <TagInput :model-value="d.commission.note" @update:model-value="changeNote(d.commission,$event)" label="Комментарий к комиссии" quick @confirm="submit()"/>
+            <TagInput :model-value="d.commission.note" @update:model-value="changeNote(d.commission,$event)" @change="changeNote(d.commission,d.commission.note,true)" label="Комментарий к комиссии" quick @confirm="submit()"/>
             <LineTags icon v-model:note="d.commission.note" v-model:manual="d.commission.tags" caption="Теги комиссии"/>
           </div>
         </div>
@@ -802,6 +822,6 @@ async function submit(once=false){
         <button class="primary create" type="submit" :disabled="!prepared?.lines"><Icon :name="editing?'check':'add'" :size="19"/>{{saving?'Сохраняю…':labelSave}}<Icon name="enter" :size="16"/></button>
       </fieldset>
     </form>
-    <ReceiptUpload v-if="upload" :line="purchase" :related="related" :from-account="first.account" @close="upload=false" @added="attached"/>
+    <ReceiptUpload v-if="upload" :line="purchase" :related="related" :external-links="d.externalLinks" :from-account="first.account" @close="upload=false" @added="attached"/>
   </section>
 </template>

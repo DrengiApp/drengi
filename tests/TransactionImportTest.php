@@ -207,6 +207,21 @@ final class TransactionImportTest extends TestCase
         self::assertSame('u2',$db->fetchOne("SELECT author FROM entries WHERE note='После'"));
     }
 
+    public function testAppendReassignsExternalLinksToTheSelectedOperation(): void
+    {
+        $links=[['url'=>'https://example.org/receipt','title'=>'Чек']];
+        $saved=(new \Drengi\Editor($this->db,'UTC'))->run('save',['request'=>$this->db->fetchOne('SELECT gen_random_uuid()'),
+            'lines'=>[['when'=>'2024-12-20 11:00:00','account'=>'cash','ref'=>'food','kind'=>'expense',
+                'asset'=>'rub','minor'=>'-20','note'=>'Товар']],'externalLinks'=>$links]);
+        file_put_contents($this->path,(new BookArchive($this->db))->export(true));
+        $plan=$this->load();
+        $n=array_find_key($plan['rows'],static fn($r)=>isset($r['lines'][0]['externalLinks']));
+        self::assertNotNull($n);
+        $this->load($this->apply($plan,[$n+1]));
+        $op=$this->db->fetchOne('SELECT op FROM operation_urls WHERE op<>?',[$saved['op']]);
+        self::assertSame($links,(new \Drengi\Reports($this->db,'UTC'))->operation($op)['externalLinks']);
+    }
+
     public function testPartialArchiveAndFullSnapshot(): void
     {
         $db=$this->db;

@@ -22,6 +22,7 @@ class BookData
         'receipt_files'=>'id,receipt,page,mime,bytes,checksum',
         'debt_marks'=>'account,created,through,amounts',
         'operation_links'=>'op,target_op',
+        'operation_urls'=>'op,urls',
     ];
     private array $batch = [];
     private int $bytes = 0;
@@ -109,6 +110,9 @@ class BookData
             $png = base64_decode($row['png']??'',true);
             $size = $png && strlen($png)<=524288 ? @getimagesizefromstring($png) : false;
             Problem::check($size && $size[2]===IMAGETYPE_PNG && max($size[0],$size[1])<=2048, 'Неверная иконка PNG.');
+        } elseif ($table==='operation_urls') {
+            $row['urls']=ExternalLinks::merge([],$row['urls']);
+            Problem::check((bool)$row['urls'],'Пустой список ссылок в архиве.');
         } elseif ($table==='debt_marks') {
             $error='Проверь подтверждения взаиморасчётов в архиве.';
             Problem::check(is_string($row['account']) && is_string($row['created']) && is_string($row['through'])
@@ -229,6 +233,9 @@ class BookData
         $this->flush();
         $db = $this->db;
         $names=TagNotes::names($db);
+        Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.operation_urls u WHERE NOT EXISTS
+            (SELECT 1 FROM pg_temp.entries e WHERE e.op=u.op AND e.kind<>'opening')"),
+            'В архиве есть внешние ссылки без операции.');
         Problem::check(!$db->fetchOne("SELECT 1 FROM pg_temp.operation_links l WHERE NOT EXISTS
             (SELECT 1 FROM pg_temp.entries e WHERE e.op=l.op AND e.kind<>'opening') OR NOT EXISTS
             (SELECT 1 FROM pg_temp.entries e WHERE e.op=l.target_op AND e.kind<>'opening')"),
@@ -439,6 +446,7 @@ class BookData
             (SELECT jsonb_agg(to_jsonb(u)) FROM pg_temp.archive_users u),?)",
             [base64_encode($backup),$settings['name']??null,(int)$undo]);
         $db->executeStatement('DELETE FROM public.book_sources');
+        $db->executeStatement('DELETE FROM public.operation_urls');
         $db->executeStatement('DELETE FROM public.receipts');
         $db->executeStatement('DELETE FROM public.receipt_rules');
         // The rollback ZIP contains file metadata. Swap originals in place, without a second copy in PHP.

@@ -49,7 +49,10 @@ function summary(v:Item|AssetChange){
     <template v-for="(v,i) of [row.prior,row.result]" :key="i">
       <div v-if="v&&row.action!=='bulk'">
         <h3>{{i?'Стало':'Было'}}</h3>
-        <LineList v-if="Array.isArray(v)" historical :lines="v.map(line=>({...line,when:historyTime(line)}))"/>
+        <template v-if="Array.isArray(v)">
+          <LineList historical :lines="v.map(line=>({...line,when:historyTime(line)}))"/>
+          <p v-for="link in v[0]?.externalLinks" :key="link.url" class="note">{{link.title}} <small>{{link.url}}</small></p>
+        </template>
         <p v-else-if="row.action==='assign'">{{v.name}}</p>
         <p v-else class="inline"><img v-if="icon(v.icon)" :src="icon(v.icon)" alt="">{{summary(v)}}</p>
         <p v-if="description(row.prior)!==description(row.result)" class="description">{{description(v)||'Без описания'}}</p>

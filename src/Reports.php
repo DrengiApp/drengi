@@ -201,6 +201,7 @@ final readonly class Reports
             $links=new OperationLinks($this->db,$this->zone);
             $data['links']=['web'=>$links->web($op)];
             $data['related']=$links->related([$op],true)[$op]??[];
+            $data['externalLinks']=ExternalLinks::read($this->db,[$op])[$op]??[];
             if ($locate) {
                 $day=substr(max(array_column($rows,'when')),0,10);
                 [$where,$p]=$this->filter(['from'=>$day,'to'=>$day]);
@@ -543,7 +544,11 @@ final readonly class Reports
             $ops[$op]['lines'][] = $row;
         }
         $related=(new OperationLinks($this->db,$this->zone))->related(array_keys($ops));
-        foreach ($ops as $key=>&$operation) $operation['related']=$related[$key]??[];
+        $external=ExternalLinks::read($this->db,array_keys($ops));
+        foreach ($ops as $key=>&$operation) {
+            $operation['related']=$related[$key]??[];
+            $operation['externalLinks']=$external[$key]??[];
+        }
         return array_values($ops);
     }
 

@@ -119,13 +119,15 @@ final class Editor
             Problem::check(in_array($action, ['save','void'], true));
             $before = $this->original($data,$apiKeyId);
             if ($op==='') $op = 'n'.bin2hex(random_bytes(12));
+            $oldUrls=$before ? ExternalLinks::read($this->db,[$op])[$op]??[] : [];
             if ($action === 'void') {
                 Problem::check($before && preg_match('/\S/u',$reason), 'Напиши причину удаления.');
                 $after = [];
+                $urls = [];
             } else {
                 $links=new OperationLinks($this->db,$this->zone);
-                $targets=$links->extract($data,$before,$op,$this->linkAccess);
-                $keepLines=$before && $data['lines']===[] && ($targets[0] || $targets[1] || $receiptId!==null);
+                [$add,$remove,$urls]=$links->extract($data,$before,$op,$this->linkAccess,$oldUrls);
+                $keepLines=$before && $data['lines']===[] && ($add || $remove || $data['externalLinks'] || $data['removeExternalLinks'] || $receiptId!==null);
                 $after = $keepLines ? $before : $this->validate($data,$before,fn($name)=>$this->addTag($name,$apiKeyId),$prepareLines);
                 $action = $before ? 'edit' : 'create';
             }
@@ -139,7 +141,10 @@ final class Editor
             }
             if ($action!=='edit') ResourcePolicy::installed()?->operations($this->db,$action==='create' ? 1 : -1);
             $result = $after===$before ? $before : $this->replace($op,$before,$after);
-            if ($after) $links->save($op,...$targets);
+            if ($after) $links->save($op,$add,$remove);
+            ExternalLinks::save($this->db,$op,$oldUrls,$urls);
+            if ($oldUrls) $before[0]['externalLinks']=$oldUrls;
+            if ($urls) $result[0]['externalLinks']=$urls;
             if ($action==='create') Installation::recordActivity($this->db);
         }
         return $this->record($op,$action,$before,$result,$reason,$token,$fingerprint,$apiKeyId,$receiptId);
@@ -163,7 +168,9 @@ final class Editor
     public function preview(array $data): void
     {
         $before = $this->original($data);
-        (new OperationLinks($this->db,$this->zone))->extract($data,$before,$data['op']??'',$this->linkAccess);
+        $op=$data['op']??'';
+        (new OperationLinks($this->db,$this->zone))->extract($data,$before,$op,$this->linkAccess,
+            $before ? ExternalLinks::read($this->db,[$op])[$op]??[] : []);
         (new PostingRules($this->db,$this->zone))->check($before,$this->validate($data,$before,static fn($name)=>'@'.$name));
     }
 

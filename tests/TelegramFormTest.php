@@ -70,6 +70,26 @@ final class TelegramFormTest extends TestCase
         self::assertSame([],$this->read->operation($first['op'])['related']);
     }
 
+    public function testExternalLinkCanBeNamedAndRemovedInChat(): void
+    {
+        $form=$this->form;
+        $url='https://example.org/invoice/123?order='.str_repeat('ab',320);
+        $draft=TelegramInput::field($form,['amount'=>'7']+$form->fresh('expense'),'note',"Сервер $url");
+        self::assertSame('Сервер',$draft['note']);
+        $state=[];
+        TelegramScreen::render($state,...TelegramScreen::editor($form,$draft));
+        self::assertContains(['input','linkTitle:0'],$state['keys']);
+        self::assertContains(['detachUrl',0],$state['keys']);
+        $draft=TelegramInput::field($form,$draft,'linkTitle:0','Счёт');
+        $saved=$form->save($draft);
+        $current=$form->open($saved['op']);
+        $message=TelegramScreen::posted($form,$current);
+        self::assertStringContainsString('Счёт · example.org',$message['text']);
+        self::assertContains($url,array_column($message['entities'],'url'));
+        $form->save(['externalLinks'=>[]]+$current);
+        self::assertSame([],$form->open($saved['op'])['externalLinks']);
+    }
+
     public function testEditableOperationsUseSameLedgerAndVersionChecks(): void
     {
         $form = $this->form;
