@@ -21,7 +21,8 @@ const editing=!!origin && !props.copy
 const openedZone=zone.value
 const mode=origin?ref<Kind>(kindOf(origin.lines) as Kind):entryKind
 const initial=mode.value
-const wasPair=initial==='transfer'||initial==='exchange'
+const isPair=(k:Kind)=>k==='transfer'||k==='exchange'
+const wasPair=isPair(initial)
 const changing=computed(()=>editing&&mode.value!==initial)
 const visited=new Set([initial])
 const dropFee=ref(false)
@@ -55,7 +56,7 @@ function part(kind:Kind,old?:Line){
   const asset=old?.asset||preferred(account)||mainAsset.value
   // В другом часовом поясе позиции одного чека могут попасть на разные дни.
   const when=editing&&old?old.when:''
-  return {old,account,asset,manual:!!old,n:old?decimal(old.minor,units.value[asset].scale):'',
+  return {old,account,asset,manual:!!old,picked:false,opposite:'',n:old?decimal(old.minor,units.value[asset].scale):'',
     clock:when&&clockTime(when)!==baseTime.value?clockTime(when):undefined,
     date:when&&when.slice(0,10)!==chosen.value?when.slice(0,10):undefined,
     ref:old?.ref||defaultRef(kind),
@@ -63,8 +64,13 @@ function part(kind:Kind,old?:Line){
 }
 type Part=ReturnType<typeof part>
 const destination=(from:string)=>accounts.value.find(o=>!o.hidden && !items.value[o.id].debt && o.id!==from)?.id||''
+function feeDraft(fee?:Line){
+  const commission=part('expense',fee)
+  if(!fee)commission.account=commission.asset=commission.ref=''
+  return {hasFee:!!fee,commission,previousFee:undefined as string|null|undefined}
+}
 function draft(k:Kind,lines:Line[]=[]){
-  const paired=k==='transfer'||k==='exchange'
+  const paired=isPair(k)
   const a=paired?lines.find(o=>o.kind===k&&BigInt(o.minor)<0n):undefined
   const b=paired?lines.find(o=>o.kind===k&&BigInt(o.minor)>0n):undefined
   const fee=paired?lines.find(o=>o.kind==='expense'):undefined
@@ -72,12 +78,10 @@ function draft(k:Kind,lines:Line[]=[]){
   const dest=b?.account||destination(base.account)
   const other=unitOptions.value.filter(c=>!c.hidden&&c.id!==base.asset&&allowed(base.account,c.id))
   const second=b?.asset||other.find(c=>c.code==='USD')?.id||other[0]?.id||unitOptions.value.find(c=>c.id!==base.asset)?.id||''
-  const commission=part('expense',fee)
-  if(!fee)commission.account=commission.asset=commission.ref=''
   return {parts: !paired && lines.length?lines.map(x=>part(k,x)):[base],dest,second,
     incoming:b,received:b?decimal(b.minor,units.value[b.asset].scale):'',convert:k==='exchange'||!!(b&&a?.asset!==b.asset),
     related:editing&&lines.length?origin?.related?.filter(r=>!r.incoming)??[]:[],
-    hasFee:!!fee,commission,previousFee:undefined as string|null|undefined}
+    ...feeDraft(fee)}
 }
 const drafts=reactive<Record<Kind,ReturnType<typeof draft>>>(Object.fromEntries(
   (Object.keys(kinds) as Kind[]).map(k=>[k,draft(k,k===mode.value?origin?.lines:[])])) as Record<Kind,ReturnType<typeof draft>>)
@@ -93,7 +97,7 @@ watch(defaultAccount,(id,previous)=>{
   for(const [kind,row] of Object.entries(drafts)){
     const p=row.parts[0]
     if(started(row)||p.account!==previous)continue
-    pickAccount(p,id)
+    pickAccount(p,id,false)
     if(kind==='transfer'&&row.dest===id)row.dest=destination(id)
     if(row.convert&&row.second===p.asset)row.second=draft(kind as Kind).second
   }
@@ -105,8 +109,8 @@ watch(archivedBy,(now,old)=>{
     const row=drafts[k], p=row.parts[0]
     for(const line of row.parts)if(line.tags.some(t=>!items.value[t]))line.tags=line.tags.filter(t=>items.value[t])
     if(origin||started(row))continue
-    if(!units.value[p.asset]){p.manual=false;pickAccount(p,p.account)}
-    if(replace(p.account))pickAccount(p,defaultAccount.value)
+    if(!units.value[p.asset]){p.manual=false;pickAccount(p,p.account,p.picked)}
+    if(replace(p.account))pickAccount(p,defaultAccount.value,false)
     if((k==='income'||k==='expense')&&replace(p.ref))p.ref=part(k).ref
     if(k==='transfer'&&(replace(row.dest)||row.dest===p.account))row.dest=destination(p.account)
     if(row.convert&&!units.value[row.second])row.second=unitOptions.value.find(u=>!u.hidden&&u.id!==p.asset)?.id||''
@@ -123,21 +127,21 @@ function unlink(index:number){
 async function changeNote(part:Part,note:string){
   part.note=note
   if(!note.includes(location.origin+'/#t/'))return
-  const draft=d.value
+  const links=d.value.related
   try{
     const result=await api('linkTarget',{note,op:editing?origin!.op:undefined})
-    if(part.note!==note || d.value!==draft || saving.value)return
+    if(part.note!==note || d.value.related!==links || saving.value)return
     for(const item of result.related){
       removed.value=removed.value.filter(url=>url!==item.links.web)
-      if(!draft.related.some(r=>r.links.web===item.links.web))draft.related.push(item)
+      if(!links.some(r=>r.links.web===item.links.web))links.push(item)
     }
     part.note=result.note
   }catch(e){
-    if(part.note===note && d.value===draft)error.value=(e as Error).message
+    if(part.note===note && d.value.related===links)error.value=(e as Error).message
   }
 }
 const first=computed(()=>d.value.parts[0])
-const paired=computed(()=>mode.value==='transfer'||mode.value==='exchange')
+const paired=computed(()=>isPair(mode.value))
 function feeOf(row:ReturnType<typeof draft>){
   const f=row.commission, source=row.parts[0]
   const account=f.account||source.account
@@ -289,13 +293,48 @@ function applyDate(){
   closeDate()
   return true
 }
-// Each kind keeps its own draft. Returning to the original restores its articles and both sides intact.
+// Разбитая покупка остаётся целиком в расходах. Остальные вкладки делят одну позицию.
+let single=initial
+if(!origin)watch(mode,next=>{
+  const previous=single, from=drafts[previous], to=drafts[next]
+  if(to.parts.length>1)return
+  single=next
+  const p=from.parts[0], target=to.parts[0]
+  const carry=started(from)||p.picked||p.manual
+  if(isPair(next)){
+    const other=drafts[next==='transfer'?'exchange':'transfer']
+    if(other.hasFee){
+      Object.assign(to,{hasFee:true,commission:other.commission,previousFee:other.previousFee})
+      Object.assign(other,feeDraft())
+    }
+  }
+  if(!carry||previous===next||from.parts.length>1)return
+  from.parts=[{...part(previous),ref:p.ref,account:p.account,asset:p.asset}]
+  to.parts=[p]
+  p.ref=target.ref
+  to.related=from.related
+  from.related=[]
+  // Даже через несколько вкладок доход относится к зачислению, расход — к списанию.
+  if(previous==='transfer')p.opposite=from.dest
+  if(previous==='income'&&next==='transfer'&&!p.opposite)
+    p.opposite=target.account===p.account?destination(p.account):target.account
+  if(p.opposite&&(previous==='income'||next==='income')){
+    ;[p.account,p.opposite]=[p.opposite,p.account]
+  }
+  if(next==='transfer'){
+    to.dest=p.opposite||to.dest
+    if(to.dest===p.account)to.dest=destination(p.account)
+  }
+  if(to.convert&&!to.received&&to.second===p.asset)
+    to.second=unitOptions.value.find(c=>!c.hidden&&c.id!==p.asset)?.id||''
+},{flush:'sync'})
+// При правке сохраняем исходные позиции и обе стороны операции до подтверждения.
 function changeKind(k:Kind){
   const source=drafts[initial], target=drafts[k]
   const copy=(p:Part)=>({...p,tags:p.tags.slice()})
   const base=copy(source.parts[0])
   target.related=source.related
-  if(k==='transfer'||k==='exchange'){
+  if(isPair(k)){
     target.parts=[base]
     target.dest=''
     target.second=''
@@ -347,7 +386,8 @@ function switchKind(k:Kind){
   calc.value=false
   focus()
 }
-function pickAccount(p:Part,id:string){
+function pickAccount(p:Part,id:string,picked=true){
+  p.picked=picked
   p.account=id
   if(!p.manual)p.asset=preferred(id)||mainAsset.value
 }
@@ -374,6 +414,7 @@ function addPart(){
 function removePart(i:number){
   d.value.parts.splice(i,1)
   if(!split.value){
+    single=mode.value
     expanded.value=undefined
     chosen.value=first.value.date??chosen.value
     time.value=clockOf(first.value)
@@ -402,6 +443,7 @@ function toggleConvert(){
 }
 function swap(){
   const f=first.value, p=d.value
+  f.picked=true
   ;[p.dest,f.account]=[f.account,p.dest]
   if(p.convert){
     ;[p.second,f.asset]=[f.asset,p.second]
@@ -476,12 +518,16 @@ function prepare(){
 }
 function clearDraft(){
   request=requestKey()
-  const fresh=draft(mode.value)
-  const {account,asset}=first.value
-  if(!archivedBy.value.has(account))Object.assign(fresh.parts[0],{account,asset:preferred(account)||(allowed(account,asset)?asset:mainAsset.value)})
-  fresh.dest=archivedBy.value.has(d.value.dest)||d.value.dest===fresh.parts[0].account?destination(fresh.parts[0].account):d.value.dest
-  fresh.second=d.value.second
-  drafts[mode.value]=fresh
+  single=mode.value
+  for(const k of Object.keys(kinds) as Kind[]){
+    const row=drafts[k], fresh=draft(k)
+    const {account,asset}=row.parts[0]
+    if(!archivedBy.value.has(account))Object.assign(fresh.parts[0],{account,asset:preferred(account)||(allowed(account,asset)?asset:mainAsset.value)})
+    fresh.dest=archivedBy.value.has(row.dest)||row.dest===fresh.parts[0].account?destination(fresh.parts[0].account):row.dest
+    fresh.second=row.second
+    drafts[k]=fresh
+  }
+  expanded.value=undefined
   calc.value=false;focus()
 }
 function attach(){
@@ -586,7 +632,7 @@ async function submit(once=false){
 <template>
   <section class="composer" :class="{panel:!origin}" @pointerdown.capture="activity" @keydown.capture="activity" @beforeinput.capture="activity">
     <nav v-if="!props.copy" class="modes" aria-label="Вид операции">
-      <button v-for="(name,k) in kinds" :key="k" type="button" :aria-pressed="mode===k"
+      <button v-for="(name,k) in kinds" :key="k" :class="k" type="button" :aria-pressed="mode===k"
         :disabled="saving || (editing && k!==initial && (origin?.receiptPending || (cannotPair && (k==='transfer'||k==='exchange'))))" @click="switchKind(k)">
         <Icon :name="k"/>{{editing?(k==='exchange'?'Обмен':singular[k]):name}}
       </button>
@@ -633,8 +679,9 @@ async function submit(once=false){
           :role="split?'group':undefined" :aria-label="split?'Позиция '+(i+1):undefined">
           <div class="amount-group" :class="{dual:d.convert}">
             <div class="amount-shell">
-              <span v-if="d.convert" class="caption">{{mode==='exchange'?'Продали':'Списать'}}</span>
+              <span v-if="d.convert" class="caption"><Icon class="amount-kind" :class="mode" :name="mode" :size="17"/>{{mode==='exchange'?'Продали':'Списать'}}</span>
               <div class="flex">
+                <Icon v-if="!split&&!d.convert" class="amount-kind" :class="mode" :name="mode" :size="24"/>
                 <input class="amount-input" v-model="p.n" :aria-label="i?'Сумма позиции '+(i+1):'Сумма'" inputmode="decimal" placeholder="0,00" maxlength="100" required @keydown="amountKey">
                 <button v-if="!split && !d.convert" class="iconbtn" title="Калькулятор" aria-label="Калькулятор" type="button" @click="calc=!calc"><Icon name="cal" :size="19"/></button>
                 <Picker v-model="p.asset" label="Валюта" :options="unitOptions" create="asset" :preferred="[mainAsset,preferred(p.account)]" @pick="p.manual=true" small/>
@@ -688,12 +735,12 @@ async function submit(once=false){
             <template v-if="mode==='transfer'">
               <button type="button" class="swap iconbtn" title="Поменять счета местами" aria-label="Поменять счета местами" @click="swap" :disabled="d.convert && d.hasFee && !!d.commission.n"><Icon name="transfer"/></button>
               <div class="field"><span>На счёт</span>
-                <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts" create="account"/>
+                <Picker label="Счёт зачисления" v-model="d.dest" glyph="wallet" :options="accounts" create="account" @pick="p.picked=true"/>
               </div>
             </template>
             <template v-if="prefs.showAccountShortcuts">
               <AccountShortcuts :account="p.account" :other="mode==='transfer'?d.dest:undefined" :label="mode==='transfer'?'Избранные счета списания':'Избранные счета'" @pick="pickAccount(p,$event)"/>
-              <AccountShortcuts v-if="mode==='transfer'" :account="d.dest" :other="p.account" label="Избранные счета зачисления" @pick="d.dest=$event"/>
+              <AccountShortcuts v-if="mode==='transfer'" :account="d.dest" :other="p.account" label="Избранные счета зачисления" @pick="d.dest=$event;p.picked=true"/>
             </template>
           </div>
         </div>

@@ -220,7 +220,7 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .modes {display:flex;padding:0 12px;border-bottom:1px solid var(--rule)}
 .modes button {display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;
   flex:auto;min-height:56px;margin-bottom:-1px;padding:0 4px;font-size:.94rem;color:var(--muted);border-bottom:2px solid transparent;font-weight:560}
-.modes button[aria-pressed=true] {border-color:var(--mint-text);color:var(--mint-text)}
+.modes button[aria-pressed=true] {border-color:currentColor;background:color-mix(in srgb,currentColor 8%,transparent)}
 .composer:not(.panel) .modes {margin-bottom:12px;padding:0}
 .composer:not(.panel) .modes button {min-height:44px}
 .composer.panel form {padding:15px clamp(16px,1.55vw,25px) clamp(16px,1.5vw,25px)}
@@ -262,7 +262,8 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
   border-color:var(--mint-text);box-shadow:0 0 0 1px var(--mint-text),0 0 0 4px color-mix(in srgb,var(--mint-text) 15%,transparent)
 }
 .amount-shell>.flex {gap:7px}
-.amount-shell .caption {display:block;font-size:.81rem;color:var(--muted)}
+.amount-shell .caption {display:flex;align-items:center;gap:5px;font-size:.81rem;color:var(--muted)}
+.amount-kind {pointer-events:none}
 .amount-shell .amount-input {width:100%;padding:3px 0;line-height:1.25;min-height:39px;background:none;border:0;font-size:1.85rem;
   letter-spacing:-.03em;font-weight:580;caret-color:var(--mint-text)}
 .amount-shell .amount-input::placeholder {color:var(--dim);font-weight:500}
@@ -654,10 +655,10 @@ code {display:block;overflow-wrap:anywhere;font: .9rem ui-monospace,monospace;ba
 .last-day+.journal-rows>.entry:first-child,.divider-title+.entry {border:0}
 .type-marker {height:35px;width:35px;border-radius:12px;display:inline-grid;place-items:center;
   background:color-mix(in srgb,currentColor 11%,transparent);color:var(--muted)}
-.type-marker.expense,.journal .money.expense {color:var(--red)}
-.type-marker.income,.journal .money.income {color:var(--green)}
-.type-marker.transfer {color:var(--sky)}
-.type-marker.exchange {color:var(--lilac)}
+:is(.type-marker,.amount-kind,.modes button[aria-pressed=true]).expense,.journal .money.expense {color:var(--red)}
+:is(.type-marker,.amount-kind,.modes button[aria-pressed=true]).income,.journal .money.income {color:var(--green)}
+:is(.type-marker,.amount-kind,.modes button[aria-pressed=true]).transfer {color:var(--sky)}
+:is(.type-marker,.amount-kind,.modes button[aria-pressed=true]).exchange {color:var(--lilac)}
 .row-info,.entry-value {display:flex;flex-direction:column;gap:4px}
 .row-info {font-weight:400;overflow:hidden}
 .row-info>.op-title {font-weight:550;line-height:1.38;overflow-wrap:anywhere}
@@ -1043,7 +1044,7 @@ a.op-title,a.card {-webkit-user-select:text;user-select:text}
   .dual {display:grid;gap:8px}
   .dual>.icon {display:none}
   .dual .amount-shell {display:flex;align-items:center;gap:8px}
-  .dual .caption {width:70px;flex:none}
+  .dual .caption {width:82px;flex:none}
   .dual .amount-shell .flex {flex:1}
   .part {gap:10px}
   .extras {margin:7px 0 10px;gap:4px 12px}
