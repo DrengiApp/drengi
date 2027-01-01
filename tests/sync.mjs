@@ -19,7 +19,7 @@ function setup(t,check){
 
 test('Staggered start, idle slowdown, prompt activity and a single check on return',async t=>{
   const calls=[]
-  const {tick,visibility,stop}=setup(t,async (_,resume,long)=>calls.push([Date.now(),resume,long]))
+  const {tick,visibility,stop}=setup(t,async ({resume,long})=>calls.push([Date.now(),resume,long]))
   await tick(16499)
   assert.equal(calls.length,0)
   await tick(1)
@@ -56,7 +56,9 @@ test('Staggered start, idle slowdown, prompt activity and a single check on retu
 
 test('Slow check cannot overlap, hidden tab aborts, errors back off and recovery resumes polling',async t=>{
   let calls=0,first,fail=true
-  const {tick,visibility}=setup(t,async signal=>{
+  const retries=[]
+  const {tick,visibility}=setup(t,async ({signal,retry})=>{
+    retries.push(retry)
     if(++calls===1){
       first=signal
       await new Promise(resolve=>signal.addEventListener('abort',resolve))
@@ -83,4 +85,5 @@ test('Slow check cannot overlap, hidden tab aborts, errors back off and recovery
   await tick(1)
   await tick(15000)
   assert.equal(calls,8)
+  assert.deepEqual(retries,[false,false,true,true,true,true,true,false])
 })

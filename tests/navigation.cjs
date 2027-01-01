@@ -291,6 +291,7 @@ async function checkBuildChange(tab,base){
       tab.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))])
     await response.finished()
     await tab.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+    return response
   }
   await amount.fill('12,34')
   await check()
@@ -300,6 +301,11 @@ async function checkBuildChange(tab,base){
   await prompt.getByRole('button',{name:'Позже'}).click()
   await check()
   assert.equal(await prompt.count(),0)
+  // An error in an optional summary must leave a path for the access check.
+  await tab.route(base+'api/syncState',route=>route.fulfill({status:503,json:{error:'Unavailable'}}),{times:1})
+  assert.equal((await check()).status(),503)
+  assert.equal((await check()).request().postDataJSON().links,false)
+  assert.equal((await check()).request().postDataJSON().links,true)
   await amount.fill('')
   build='9.0.2'
   await check()

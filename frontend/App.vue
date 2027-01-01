@@ -104,14 +104,15 @@ const header=ref<{syncSummary?:(resume:boolean)=>((data:unknown)=>void)|undefine
 watch(()=>!locked.value&&!replaced.value&&state.value?.viewer.access_id,(access,_,cleanup)=>{
   if(!access)return
   let refresh=false
-  cleanup(startSync(async (signal,resume,long)=>{
+  cleanup(startSync(async ({signal,resume,long,retry})=>{
     const catalog=state.value!
     // On a long return the catalog already checks access and pending receipts.
     refresh ||= long
-    const summary=header.value?.syncSummary?.(resume||refresh)
+    // A failing optional section must not keep the budget out of sync.
+    const summary=retry?undefined:header.value?.syncSummary?.(resume||refresh)
     const direct=refresh
     if(!refresh){
-      const links=syncLinks(resume)
+      const links=retry?undefined:syncLinks(resume)
       const result=await api('syncState',{links:!!links,resources:!!summary},signal)
       if(signal.aborted||catalog!==state.value)return
       if(result.resources)summary?.(result.resources)

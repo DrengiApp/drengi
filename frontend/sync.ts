@@ -1,5 +1,7 @@
+type Check={signal:AbortSignal;resume:boolean;long:boolean;retry:boolean}
+
 // One in-flight check per visible budget. A slow response moves the next check.
-export function startSync(check:(signal:AbortSignal,resume:boolean,long:boolean)=>Promise<void>){
+export function startSync(check:(request:Check)=>Promise<void>){
   let active=Date.now(),checked=active,hidden=document.hidden?active:undefined
   let timer=0,failures=0,current:AbortController|undefined
   const events=new AbortController()
@@ -14,7 +16,7 @@ export function startSync(check:(signal:AbortSignal,resume:boolean,long:boolean)
     const request=current=new AbortController()
     const timeout=window.setTimeout(()=>request.abort(),12000)
     try{
-      await check(request.signal,resume,long)
+      await check({signal:request.signal,resume,long,retry:failures>0})
       if(current===request)failures=0
     }catch{
       if(current===request)failures=Math.min(failures+1,3)
