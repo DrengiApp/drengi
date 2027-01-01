@@ -54,7 +54,7 @@ bin/drengi sandbox open
 |---|---|
 | `bin/drengi test` | Сборка с проверкой типов, временная база, миграции и PHPUnit |
 | `bash tests/sandbox.sh` | Проверка очистки образов при обновлении песочницы без обращения к Docker |
-| `npm ci --ignore-scripts && npm run build && node --test tests/money.mjs` | Только клиентская часть и точные расчёты, нужен Node 24 |
+| `npm ci --ignore-scripts && npm run build && node --test tests/*.mjs` | Клиентская часть, точные расчёты и фоновая проверка бюджета, нужен Node 24 |
 | `bin/drengi test accounts` | Проверки PHP, расчётов и работы нескольких участников на порту 43192 |
 | `bin/drengi test ui` | Полный набор предыдущих сценариев с проверкой интерфейса в Chrome на порту 43188 |
 | `node tests/server.cjs` | Установка, вход, остановка фоновых служб, обновление и восстановление копии на свободном локальном порту |

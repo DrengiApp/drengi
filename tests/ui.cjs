@@ -275,13 +275,20 @@ async function entryClock(phone,amount){
   await time.fill('09:00')
   // Finish the journal request from «К сегодня» before observing a new refresh.
   await phone.locator('.journal[aria-busy=false]').waitFor()
+  await phone.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
   await phone.clock.setSystemTime(new Date('2026-12-23T15:00:01Z'))
   const resumeRequests=[]
   const track=request=>{
     if([base+'api/catalog',base+'api/journal'].includes(request.url()))resumeRequests.push(request.url())
   }
   phone.on('request',track)
-  await Promise.all([waitOk(phone,'journal'),phone.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))])
+  await Promise.all([waitOk(phone,'journal'),phone.evaluate(()=>{
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })])
   await phone.locator('.journal[aria-busy=false]').waitFor()
   phone.off('request',track)
   assert.deepEqual(resumeRequests,[base+'api/catalog',base+'api/journal'])
@@ -751,12 +758,16 @@ async function test(browser) {
   const trackCatalog=req=>{if(req.url()===base+'api/catalog')catalogs.push(req)}
   pg.on('request',trackCatalog)
   const resume=()=>pg.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
-  const [sameRevision]=await Promise.all([pg.waitForResponse(base+'api/ratesVersion'),resume()])
+  const [sameRevision]=await Promise.all([pg.waitForResponse(base+'api/syncState'),resume()])
+  assert.equal(sameRevision.headers()['x-drengi-version'],build)
+  assert.equal(sameRevision.request().postDataJSON().resources,false)
+  const currentState=await sameRevision.json()
+  assert.ok(!('ratesVersion' in currentState))
   await sameRevision.finished()
   await pg.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
   assert.equal(catalogs.length,0)
   // The same revision needs no reload. A later revision from another device does.
-  await pg.route(base+'api/ratesVersion',async route=>{
+  await pg.route(base+'api/syncState',async route=>{
     const json=await (await route.fetch()).json()
     await route.fulfill({json:{...json,revision:json.revision+1}})
   },{times:1})

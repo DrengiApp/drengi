@@ -56,7 +56,7 @@ suite() (
   fi
 )
 if [[ $mode == php ]]; then suite php 0 43188; exit; fi
-node --test tests/money.mjs
+node --test tests/*.mjs
 suite accounts 1 43192 &
 pids=("$!")
 if [[ $mode != accounts ]]; then

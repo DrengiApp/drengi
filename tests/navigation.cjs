@@ -287,7 +287,7 @@ async function checkBuildChange(tab,base){
     await route.fulfill({response,headers:{...response.headers(),'x-drengi-version':build}})
   })
   const check=async()=>{
-    const [response]=await Promise.all([tab.waitForResponse(base+'api/ratesVersion'),
+    const [response]=await Promise.all([tab.waitForResponse(base+'api/syncState'),
       tab.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))])
     await response.finished()
     await tab.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))

@@ -7,6 +7,8 @@ use Doctrine\DBAL\Connection;
 
 final readonly class Receipts
 {
+    public const PENDING_COUNT = 'SELECT count(*) FROM receipts WHERE NOT completed';
+
     public function __construct(private Connection $db, private string $zone, private string $member, private string $actor) {}
 
     private function ledger(string $zone): ReceiptLedger
@@ -16,7 +18,7 @@ final readonly class Receipts
 
     public function count(): int
     {
-        return (int)$this->db->fetchOne('SELECT count(*) FROM receipts WHERE NOT completed');
+        return (int)$this->db->fetchOne(self::PENDING_COUNT);
     }
 
     public function atCutoff(string $account, string $through): array

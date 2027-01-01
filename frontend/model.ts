@@ -112,7 +112,7 @@ export type OAuthRequest = {client:string;redirect:string;deny:string;offline:bo
   context:{member:string;access:string;generation:string}}
 export type Invitation = {id:string;target:string|null;name:string|null;expires:number;canRegister:boolean}
 export type InviteInfo = {book:string;name:string;profile:string|null;assigned:boolean;returning_member:boolean;canRegister:boolean}
-export type Catalog = {revision:number;receiptCount:number;
+export type Catalog = {revision:number;receiptCount:number;resources?:unknown;
   viewer:{member:string;name:string;icon:string|null;timezone:string|null;admin:boolean;welcome:'first'|'quick'|null;preferences:Partial<Preferences & typeof deviceDefaults>;access_id:string;
     bookId:string;idLocked:boolean};
   book:{book:string;name:string;generation:string;viewStamp:string;can_undo:boolean;first_operation_at:string|null;default_timezone:string|null;fee_category:string|null;exception_tags:string[];imported_through:string|null;movements:number;controls:number};
@@ -685,7 +685,7 @@ type Answers = {
   createServiceAccount:{id:string}; apiKeys:KeyDirectory; createApiKey:{id:string;owner:string;token:string}; revokeApiKey:{ok:boolean}
   access:{ok:boolean}; assignAuthor:{ok:boolean}; profile:{name:string;icon:string|null}; preferences:{ok:boolean}; renameBook:{name:string}
   export:File; convert:File; exportTable:File; import:ArchivePreview; append:ImportPreview|ImportResult
-  ratesVersion:{ratesVersion:string;receiptCount:number;admin:boolean;name:string;icon:string|null;title:string;bookId:string}
+  syncState:{receiptCount:number;admin:boolean;name:string;icon:string|null;title:string;bookId:string;links?:DebtLink[];resources?:unknown}
   myTimezone:{timezone:string|null}
   catalog:Catalog; balances:BalanceData; quotes:{quotes:Quotes;rules:Rule[];used:boolean|null}; previewRates:RatePreview
   rateHistory:{points:{day:string;n:string|null;d:string|null;asof:string|null;source:string|null;target_day:string|null;target_source:string|null}[]}
@@ -913,7 +913,7 @@ async function legacySettings(next:Catalog){
   }
 }
 let reloadId=0
-export async function bootstrap() {
+export async function bootstrap(background?:{signal:AbortSignal;summary?:(data:unknown)=>void}) {
   const id=++reloadId
   networkError.value=''
   try {
@@ -935,8 +935,8 @@ export async function bootstrap() {
     if(!state.value)book=startBook()
     await savePreferences()
     const sent=snapshot
-    const next=await api('catalog')
-    if(id!==reloadId || !account.value || unavailable.value)return
+    const next=await api('catalog',background?.summary?{resources:true}:{},background?.signal)
+    if(background?.signal.aborted || id!==reloadId || !account.value || unavailable.value)return
     if(state.value && next.book.generation!==state.value.book.generation){
       replaced.value=true
       return
@@ -956,8 +956,12 @@ export async function bootstrap() {
     if(key!==layoutKey)loadLayout(key,next.viewer.preferences)
     if(sent===snapshot && !Object.keys(pending).length)setPrefs(next.viewer.preferences)
     state.value=next;receiptCount.value=next.receiptCount;locked.value=false
+    if(next.resources)background?.summary?.(next.resources)
   }
-  catch(e){if(id===reloadId && !locked.value && !unavailable.value)networkError.value=(e as Error).message}
+  catch(e){
+    if(background)throw e
+    if(id===reloadId && !locked.value && !unavailable.value)networkError.value=(e as Error).message
+  }
 }
 let timer=0
 export function toast(text:string) {

@@ -419,9 +419,13 @@ final class Api
 
     private function execute(Connection $db, Budgets $budgets, Accounts $accounts, string $action, array $p, Request $request): array|Response|\Closure
     {
-        $viewer = $budgets->viewer($p);
+        // The old action still checks access for tabs opened before the update.
+        $sync = $action==='syncState' || $action==='ratesVersion';
+        $summary = ($sync || $action==='catalog') && ($p['resources']??false)===true;
+        $viewer = $budgets->viewer($p,$sync);
         if ($action==='oauthPreview') return (new OAuth($this->origin()))->preview($p['oauth'],$viewer);
-        $requireContext = in_array($action,self::WRITE,true) || in_array($action,['export','exportTable','receiptFile','exportReceiptFiles','resourceInfo'],true);
+        $requireContext = $sync || $summary || in_array($action,self::WRITE,true)
+            || in_array($action,['export','exportTable','receiptFile','exportReceiptFiles','resourceInfo'],true);
         if ((isset($p['generation']) || $requireContext)
             && ($p['generation']??null)!==$viewer['generation']) {
             throw new Problem('Данные бюджета заменены. Перезагрузи страницу.',409,['replaced'=>true]);
@@ -434,8 +438,19 @@ final class Api
         if ($requireContext) {
             Problem::check(isset($p['access'],$p['member']),'Открой бюджет заново.',409);
         }
-        if ($action==='resourceInfo' || $action==='resourceChange') {
+        if ($sync || $summary || $action==='resourceInfo' || $action==='resourceChange') {
             Problem::check(isset($p['identity']),'Открой бюджет заново.',409);
+        }
+        $extra = [];
+        if ($summary && ($policy=ResourcePolicy::installed())) {
+            $extra['resources'] = $policy->book($db,$viewer,['summary'=>true],false);
+        }
+        if ($sync) {
+            $out = array_intersect_key($viewer,array_flip(['revision','receiptCount','admin','name','icon','title','bookId']));
+            if (($p['links']??false)===true) $out['links'] = (new DebtView($db,$this->origin(),$p['zone']??'UTC'))->listing();
+            return $out+$extra;
+        }
+        if ($action==='resourceInfo' || $action==='resourceChange') {
             return ResourcePolicy::required()->book($db,$viewer,$p,$action==='resourceChange');
         }
         if ($action==='transferBook') {
@@ -533,7 +548,7 @@ final class Api
         $result = match ($action) {
             'catalog' => $r->catalog()+['viewer'=>$viewer,
                 'iconTokens'=>$db->fetchAllKeyValue('SELECT id,public_id FROM icons'),
-                'receiptCount'=>$receipts->count()],
+                'receiptCount'=>$receipts->count()]+$extra,
             'receipts' => $receipts->listing($p),
             'receipt' => $receipts->show($p['id']??''),
             'fiscalReceipt' => $receipts->fiscal($p['id']??''),
@@ -575,10 +590,6 @@ final class Api
             'renameBook' => $budgets->rename($p),
             'deleteBook' => $budgets->deleteBook($p,$accounts,$this->confirmationKey($request,'deleteBook')),
             'myTimezone' => $this->myTimezone($db,$p,$viewer['timezone']),
-            'ratesVersion' => ['ratesVersion'=>$db->fetchOne('SELECT revision::text FROM rate_version'),
-                'receiptCount'=>$receipts->count(),
-                'admin'=>$viewer['admin'],'name'=>$viewer['name'],'icon'=>$viewer['icon'],'title'=>$viewer['title'],
-                'bookId'=>$viewer['bookId']],
             'journal' => $r->journal($p),
             'balances' => isset($p['through']) ? ['balances'=>$r->atCutoff($p['through']),
                 'receipts'=>isset($p['account']) ? $receipts->atCutoff($p['account'],$p['through']) : []] :

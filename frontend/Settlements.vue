@@ -23,6 +23,16 @@ const invitation=ref<{code:string;expires:number;id:string}>()
 const debts=computed(()=>accounts.value.filter(a=>items.value[a.id]?.debt&&!a.hidden))
 const eligible=computed(()=>debts.value.filter(a=>!linked.value[a.id]))
 const selected=computed(()=>linked.value[account.value])
+// Poll rapidly only while the user is watching this connection or confirmation.
+let fastUntil=0
+watch(selected,(link,previous,cleanup)=>{
+  if(!link || !(link.busy||link.pendingMark||(!activeLink(link)&&!link.issue)))return
+  if(link.id!==previous?.id || link.state!==previous.state || link.busy!==previous.busy || link.pendingMark!==previous.pendingMark)
+    fastUntil=Date.now()+60000
+  if(Date.now()>=fastUntil)return
+  const timer=window.setTimeout(refreshLinks,2500)
+  cleanup(()=>clearTimeout(timer))
+},{immediate:true})
 const seed=initial.value
 useView(()=>account.value===p.initial?.account?seed:{filters:{account:account.value}})
 const minutes=ref(0)

@@ -72,20 +72,24 @@ final readonly class Budgets
         ResourcePolicy::installed()?->created($db);
     }
 
-    public function viewer(array $p): array
+    public function viewer(array $p, bool $sync=false): array
     {
-        $access = $this->db->fetchAssociative('SELECT member,address AS "bookId",slot=4 AS "idLocked"
-            FROM my_books JOIN current_book_address USING(book)');
+        // Only the session-backed membership may establish the RLS context.
+        $access = $this->db->fetchAssociative(<<<'SQL'
+            SELECT set_config('drengi.member',member,true) AS member,address AS "bookId",slot=4 AS "idLocked"
+            FROM my_books JOIN current_book_address USING(book)
+            SQL);
         if (!$access || ($p['member']??$access['member'])!==$access['member']) {
             throw new Problem('У тебя нет доступа к этому бюджету.',403,['unavailable'=>true]);
         }
-        $this->db->fetchOne("SELECT set_config('drengi.member',?,true)",[$access['member']]);
-        $viewer = $this->db->fetchAssociative("SELECT m.member,m.timezone,m.admin,m.preferences,m.access_id,o.name,o.icon,b.generation,b.name AS title,b.default_timezone
+        $details = $sync ? '('.Reports::REVISION.') AS revision, ('.Receipts::PENDING_COUNT.') AS "receiptCount"' : 'm.preferences';
+        $viewer = $this->db->fetchAssociative("SELECT m.member,m.timezone,m.admin,$details,m.access_id,o.name,o.icon,b.generation,b.name AS title,b.default_timezone
             FROM book_members m JOIN books b USING(book) JOIN public.objects o ON (o.book,o.id)=(m.book,m.member)
             WHERE o.kind='author'");
         if (!$viewer || ($p['access']??$viewer['access_id'])!==$viewer['access_id']) {
             throw new Problem('Доступ к бюджету изменился. Открой его заново.',403,['unavailable'=>true]);
         }
+        if ($sync) return $viewer+$access;
         $viewer['preferences'] = json_decode($viewer['preferences'],false,16,JSON_THROW_ON_ERROR);
         $viewer['welcome'] = $viewer['preferences']->welcome??null;
         unset($viewer['preferences']->starter,$viewer['preferences']->welcome);

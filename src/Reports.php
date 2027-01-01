@@ -8,6 +8,7 @@ use Doctrine\DBAL\{ArrayParameterType,Connection,ParameterType};
 final readonly class Reports
 {
     private const PAGE = 60;
+    public const REVISION = 'SELECT coalesce(max(version),0) FROM history';
     private const EXCEPTIONAL = "(kind IN ('expense','income') AND tags && (SELECT exception_tags FROM books))";
 
     public const HAS_RATES = <<<'SQL'
@@ -130,7 +131,7 @@ final readonly class Reports
 
     public function version(?string $op = null): int
     {
-        return (int)$this->db->fetchOne('SELECT coalesce(max(version),0) FROM history'.
+        return (int)$this->db->fetchOne(self::REVISION.
             ($op!==null ? ' WHERE op=?' : ''), $op!==null ? [$op] : []);
     }
 

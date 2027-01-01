@@ -22,7 +22,8 @@ import Journal from './Journal.vue'
 import Balances from './Balances.vue'
 import Statement from './Statement.vue'
 import {lazy} from './lazy'
-import {debtInvite,followLinks,linked,refreshLinks} from './debts'
+import {debtInvite,followLinks,linked,syncLinks} from './debts'
+import {startSync} from './sync'
 import Receipts from './Receipts.vue'
 import ReceiptReview from './ReceiptReview.vue'
 import {receiptCount} from './model'
@@ -95,36 +96,38 @@ function refreshDay(){
 }
 watch(zone,refreshDay)
 watch([page,state],([k,s])=>document.title=s?pages[k]+' · '+s.book.name+' · Дреньги':'Дреньги',{immediate:true})
-let lastSeen=Date.now()
-document.addEventListener('visibilitychange',async ()=>{
-  if(document.hidden)lastSeen=Date.now()
-  else {
-    refreshDay()
-    entry.value?.tick()
-    if(!state.value)return
-    if(Date.now()-lastSeen>30000){
-      // Refresh the visible queries once, with the current catalog and access.
-      await bootstrap()
-      changes.value++
-    }else{
-      void refreshLinks()
-      void checkAccess()
-    }
-  }
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){refreshDay();entry.value?.tick()}
 })
 setInterval(refreshDay,30000)
-async function checkAccess(){
-  if(document.hidden||locked.value||!state.value)return
-  try {
-    const result=await api('ratesVersion')
-    if(receiptCount.value!==result.receiptCount){receiptCount.value=result.receiptCount;queue.value?.refresh()}
-    if(state.value && (result.admin!==state.value.viewer.admin || result.name!==state.value.viewer.name ||
-        result.icon!==state.value.viewer.icon || result.title!==state.value.book.name || result.bookId!==state.value.viewer.bookId ||
-        result.revision!==state.value.revision)){await bootstrap();changes.value++}
-  }
-  catch {/* Keep the current view while the local server is offline. */}
-}
-setInterval(checkAccess,15000)
+const header=ref<{syncSummary?:(resume:boolean)=>((data:unknown)=>void)|undefined}>()
+watch(()=>!locked.value&&!replaced.value&&state.value?.viewer.access_id,(access,_,cleanup)=>{
+  if(!access)return
+  let refresh=false
+  cleanup(startSync(async (signal,resume,long)=>{
+    const catalog=state.value!
+    // On a long return the catalog already checks access and pending receipts.
+    refresh ||= long
+    const summary=header.value?.syncSummary?.(resume||refresh)
+    const direct=refresh
+    if(!refresh){
+      const links=syncLinks(resume)
+      const result=await api('syncState',{links:!!links,resources:!!summary},signal)
+      if(signal.aborted||catalog!==state.value)return
+      if(result.resources)summary?.(result.resources)
+      refresh=result.admin!==catalog.viewer.admin || result.name!==catalog.viewer.name ||
+        result.icon!==catalog.viewer.icon || result.title!==catalog.book.name || result.bookId!==catalog.viewer.bookId ||
+        result.revision!==catalog.revision
+      if(!refresh){
+        if(result.links)links?.(result.links)
+        if(receiptCount.value!==result.receiptCount){receiptCount.value=result.receiptCount;queue.value?.refresh()}
+        return
+      }
+    }
+    await bootstrap({signal,summary:direct?summary:undefined})
+    if(!signal.aborted){refresh=false;changes.value++}
+  }))
+})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 function openSettings(screen:Screen){
   if(state.value)showCard({settings:screen})
@@ -173,7 +176,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
       </div>
     </header>
     <UpdateNotice v-if="!debtInvite" class="frame" :draft="entry?.hasDraft" :busy="saving"/>
-    <component v-if="extension" :is="extension.header" :key="state.book.book" class="frame"/>
+    <component v-if="extension" :is="extension.header" :key="state.book.book" ref="header" class="frame"/>
     <OtpOffer class="frame" @setup="openSettings('otp')"/>
     <aside v-if="importedPeople" class="frame panel stack" role="status">
       <strong>Импорт завершён</strong>
@@ -277,7 +280,7 @@ if(!telegramCallback && oauthTicket===null)bootstrap().then(()=>{
         <button class="link" @click="exit">Выйти из аккаунта</button>
         <p v-if="problem" class="warn" role="alert">{{problem}}</p>
       </template>
-      <template v-else-if="networkError"><p class="warn">{{networkError}}</p><button class="primary" @click="bootstrap">Повторить</button></template>
+      <template v-else-if="networkError"><p class="warn">{{networkError}}</p><button class="primary" @click="bootstrap()">Повторить</button></template>
       <p class="muted" role="status" v-else>Открываю Дреньги…</p>
     </section>
   </main>
