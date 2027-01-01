@@ -77,8 +77,9 @@ export type InstallationRule = {mode:'owner'|'selected'|'all';exceptions:string[
 export type InstallationRights = {version:string;users:{id:string;login:string|null;telegramProfile?:TelegramProfile}[];createBooks:InstallationRule;inviteUsers:InstallationRule;remainingMs:number}
 export type InstallationUser = Pick<User,'id'|'login'|'telegram'|'telegramProfile'|'otp'|'passwordReset'|'passkey'> & {
   created:number|null;sessions:number;canUnlink:boolean;version?:string}
-export type InstallationInvite = {name:string|null;canCreateBook:boolean;canInviteUser:boolean}
-export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];remainingMs:number}
+export type InstallationInviteRights = {canCreateBook:boolean;canInviteUser:boolean}
+export type InstallationInvite = InstallationInviteRights & {name:string|null}
+export type InstallationInvites = {invitations:(InstallationInvite&{id:string;expires:number})[];defaultRights?:InstallationInviteRights;remainingMs:number}
 export type InstallationStats = {users:number;protectedUsers:number;services:number;sessions:number;keys:number;invites:number;
   registration:Registration;trackedSince:number;newUsersDay:number;newUsersWeek:number;newBooksDay:number;newBooksWeek:number;
   activeBooksDay:number;activeBooksWeek:number;startedBooksDay:number;startedBooksWeek:number;importsDay:number;importsWeek:number;

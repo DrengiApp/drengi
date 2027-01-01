@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {nextTick,ref} from 'vue'
-import {api,Failure,type InstallationInvite,type InstallationInvites} from './model'
+import {computed,nextTick,ref} from 'vue'
+import {api,Failure,type InstallationInviteRights,type InstallationInvites} from './model'
 import InvitationLink from './InvitationLink.vue'
 import Notice from './Notice.vue'
 import Icon from './Icon.vue'
@@ -10,8 +10,10 @@ const emit=defineEmits<{expired:[]}>()
 const busy=defineModel<boolean>('busy',{required:true})
 const list=ref(props.initial.invitations),link=ref<{token:string;expires:number}>()
 const name=ref(''),hours=ref(1),canCreateBook=ref(true),canInviteUser=ref(false)
+const defaults=ref(props.initial.defaultRights)
+const permissions=computed(()=>defaults.value??{canCreateBook:canCreateBook.value,canInviteUser:canInviteUser.value})
 const error=ref(''),message=ref(''),input=ref<HTMLInputElement>()
-function rights(item:InstallationInvite){
+function rights(item:InstallationInviteRights){
   if(item.canCreateBook)return item.canInviteUser?'Создание бюджетов и приглашение новых людей':'Только создание бюджетов'
   return item.canInviteUser?'Только приглашение новых людей':'Без права создавать бюджеты и приглашать новых людей'
 }
@@ -20,8 +22,9 @@ async function submit(action:'createInstallationInvite'|'revokeInstallationInvit
   busy.value=true;error.value=message.value=''
   try{
     const result=await api(action,action==='createInstallationInvite'
-      ?{name:name.value,hours:hours.value,canCreateBook:canCreateBook.value,canInviteUser:canInviteUser.value}:{id})
+      ?{name:name.value,hours:hours.value,...permissions.value}:{id})
     list.value=result.invitations
+    defaults.value=result.defaultRights
     if('token' in result)link.value={token:result.token,expires:result.expires}
     else if(id)message.value='Приглашение отозвано'
   }catch(e){
@@ -43,7 +46,7 @@ function done(){
     <h3 role="status">Приглашение готово</h3>
     <div class="field">
       <strong><bdi>{{name||'Новый пользователь'}}</bdi></strong>
-      <span>{{rights({name,canCreateBook,canInviteUser})}}</span>
+      <span>{{rights(permissions)}}</span>
     </div>
     <InvitationLink :invitation="link" @done="done"/>
   </template>
@@ -57,7 +60,8 @@ function done(){
       <label class="field">Срок действия в часах
         <input v-model.number="hours" type="number" name="hours" inputmode="numeric" min="1" max="2147483647" step="1" required :disabled="busy">
       </label>
-      <fieldset :disabled="busy">
+      <small v-if="defaults"><strong>По правилам установки</strong> · {{rights(defaults)}}</small>
+      <fieldset v-else :disabled="busy">
         <legend>Права нового аккаунта</legend>
         <label class="inline"><input type="checkbox" v-model="canCreateBook">Создавать бюджеты</label>
         <label class="inline"><input type="checkbox" v-model="canInviteUser">Приглашать новых пользователей</label>

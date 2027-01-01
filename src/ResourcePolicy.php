@@ -26,6 +26,9 @@ abstract class ResourcePolicy
     // Optional exception for password signup with a one-time invitation from the installation owner.
     public function allowsInstallationInvitePassword(): bool { return false; }
 
+    // Use the installation's normal new-account permissions for invitations without a budget.
+    public function usesDefaultInviteRights(): bool { return false; }
+
     // Installation owner with fresh verification, current member, or an independent signed notification.
     public function manage(Connection $db, #[\SensitiveParameter] array $p): array { throw new Problem('Раздел недоступен.',404); }
     public function book(Connection $db, array $viewer, array $p, bool $write): array|\Closure { throw new Problem('Раздел недоступен.',404); }

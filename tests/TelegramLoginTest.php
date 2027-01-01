@@ -486,6 +486,7 @@ final class TelegramLoginTest extends TestCase
         $links = new InstallationInvites($this->db);
         $grant = ['name'=>'Ира','canCreateBook'=>true,'canInviteUser'=>false];
         $link = $links->manage('createInstallationInvite',$grant);
+        self::assertArrayNotHasKey('defaultRights',$link);
         $flow = $this->flow();
         $p = $this->begin($flow,['token'=>$link['token']]);
         $info = $flow->exchange($p,$this->verifier);

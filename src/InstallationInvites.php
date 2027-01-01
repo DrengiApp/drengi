@@ -36,17 +36,31 @@ final readonly class InstallationInvites
     public function manage(string $action, array $p): array
     {
         $out = [];
+        if (ResourcePolicy::installed()?->usesDefaultInviteRights()) {
+            if ($action==='createInstallationInvite') InstallationRights::lock($this->db);
+            $rights = $this->db->fetchAssociative(<<<'SQL'
+                SELECT create_mode='all' AS "canCreateBook",invite_mode='all' AS "canInviteUser"
+                FROM installation_rights
+                SQL);
+            Problem::check((bool)$rights,'Подтверди доступ к управлению установкой.',403);
+            $out['defaultRights'] = $rights;
+        }
         if ($action==='createInstallationInvite') {
             $hours = Budgets::invitationHours($p);
             $name = $p['name']??'';
             $name = is_string($name) && trim($name)==='' ? null : Budgets::name($name);
+            foreach ($out['defaultRights']??[] as $key=>$allowed) {
+                Problem::check(!array_key_exists($key,$p) || $p[$key]===$allowed,
+                    'Права изменились. Нажми «Обновить» и проверь права перед созданием ссылки.',409);
+                $p[$key] = $allowed;
+            }
             Problem::check(is_bool($p['canCreateBook']??null) && is_bool($p['canInviteUser']??null),'Укажи оба права.');
             $token = 'i_'.bin2hex(random_bytes(32));
             $this->db->executeStatement('DELETE FROM installation_invites WHERE expires<=now()');
             $expires = $this->db->fetchOne("INSERT INTO installation_invites(digest,name,create_book,invite_user,expires)
                 VALUES(?,?,?,?,now()+CAST(? AS integer)*interval '1 hour') RETURNING extract(epoch FROM expires)::bigint",
                 [self::digest($token),$name,(int)$p['canCreateBook'],(int)$p['canInviteUser'],$hours]);
-            $out = compact('token','expires');
+            $out += compact('token','expires');
         } elseif ($action==='revokeInstallationInvite') {
             Problem::check(is_string($p['id']??null) && $this->db->executeStatement(
                 'DELETE FROM installation_invites WHERE id::text=?',[$p['id']])===1,self::GONE,410);
