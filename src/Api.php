@@ -10,7 +10,7 @@ final class Api
 {
     private const WRITE = ['save','void','saveOpenings','add','settings','asset','move','remove','bulk','timeChange','icon','myTimezone','import','convert',
         'addReceipt','changeReceipt','uploadReceipt','restoreReceiptFiles','releaseReceiptFiles','prepareExport','debtChange',
-        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend','resourceChange'];
+        'preferences','saveTelegramAccess','saveBudgetAi','profile','assignAuthor','invite','revoke','access','resetMemberOtp','renameBook','deleteBook','transferBook','append','createServiceAccount','createApiKey','revokeApiKey','oauthApprove','oauthExtend','resourceChange'];
     // Browser cookies share a host across ports. Keep parallel local installations independent.
     private function cookie(): string
     {
@@ -429,6 +429,16 @@ final class Api
         if ($action==='resourceInfo' || $action==='resourceChange') {
             Problem::check(isset($p['identity']),'Открой бюджет заново.',409);
             return ResourcePolicy::required()->book($db,$viewer,$p,$action==='resourceChange');
+        }
+        if ($action==='transferBook') {
+            Problem::check($viewer['admin'],'Только для администратора бюджета.',403);
+            Problem::check(isset($p['identity']),'Открой бюджет заново.',409);
+            $policy = ResourcePolicy::required();
+            $step = $p['action']??null;
+            Problem::check(in_array($step,['offer','accept','cancel','decline'],true));
+            if ($step==='offer' || $step==='accept') $accounts->requireRecent($p,allowPassword:true);
+            $policy->transfer($db,$viewer,$p);
+            return ['ok'=>true];
         }
         if (in_array($action,['invite','revoke','createServiceAccount','assignAuthor','resetMemberOtp','renameBook','deleteBook',
             'export','import','convert','budgetAi','saveBudgetAi','receiptBatches','exportReceiptFiles','restoreReceiptFiles',

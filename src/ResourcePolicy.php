@@ -34,7 +34,11 @@ abstract class ResourcePolicy
     public function book(Connection $db, array $viewer, array $p, bool $write): array|\Closure { throw new Problem('Раздел недоступен.',404); }
     public function callback(Connection $db, Request $request): void { throw new Problem('Обработчик недоступен.',404); }
 
+    // Optional responsibility for a hosted budget. Only active admins see or change it.
+    public function transferInfo(Connection $db): ?array { return null; }
+
     // These run inside the same write transaction and book lock as the change.
+    public function transfer(Connection $db, array $viewer, array $p): void { throw new Problem('Передача бюджета недоступна.',404); }
     public function writable(Connection $db): void {}
     public function deleting(Connection $db): void {}
     abstract public function created(Connection $db): void;

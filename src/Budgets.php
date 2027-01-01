@@ -103,7 +103,9 @@ final readonly class Budgets
             FROM book_invitations i LEFT JOIN book_people p ON i.target=p.id LEFT JOIN registration_invites r ON r.id=i.id
             WHERE i.expires>now() ORDER BY i.expires") : [];
         $canInviteUser = $admin && $this->db->fetchOne('SELECT "canInviteUser" FROM my_rights');
-        return compact('people','invitations','canInviteUser');
+        $result = compact('people','invitations','canInviteUser');
+        if ($admin && ($transfer = ResourcePolicy::installed()?->transferInfo($this->db))) $result['transfer'] = $transfer;
+        return $result;
     }
 
     public function peopleTotals(): array

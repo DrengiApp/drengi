@@ -1514,6 +1514,8 @@ async function twoFactor(owner,other,page,identity,currentPassword){
   await api(member,'resetMemberOtp',{...personal,identity:user.id,target,previous:profile},403)
   await api(owner,'access',{...home,target,previous:profile,role:'admin',wasAdmin:false})
   assert.equal(await allowed(),false)
+  assert.equal((await api(owner,'people',home)).transfer,undefined)
+  await api(owner,'transferBook',{...home,identity,action:'offer',target},404)
   await api(owner,'access',{...home,target,previous:profile,role:'member',wasAdmin:true})
   await click(owner,'Настройки')
   await click(owner,'Участники и приглашения')

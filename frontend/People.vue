@@ -3,6 +3,7 @@ import {card,closeCard,protect,showCard} from './navigation'
 import {computed,nextTick,ref,watch} from 'vue'
 import {api,bootstrap,changes,defaultZoneLabel,icon,notice,state,timezones,toast,type Go,type Invitation as Pending,type Person} from './model'
 import {useData} from './useData'
+import {extension} from './extension'
 import ApiKeys from './ApiKeys.vue'
 import Icon from './Icon.vue'
 import IconGallery from './IconGallery.vue'
@@ -16,6 +17,7 @@ const p=defineProps<{go:Go;self?:boolean;back?:()=>void}>()
 const emit=defineEmits<{close:[]}>()
 const viewer=computed(()=>state.value!.viewer)
 const people=ref<Person[]>([]), pending=ref<Pending[]>([])
+const transfer=ref<{holder:string}>()
 const {data:counts,error:countError}=useData('peopleTotals',()=>people.value.length?{}:null)
 function total(person:Person){
   const totals=counts.value?.totals
@@ -26,6 +28,7 @@ const creatingService=ref(false), serviceName=ref(''), serviceZone=ref(''), rese
 const busy=ref(false), name=ref(''), avatar=ref(''), error=ref(''), confirm=ref<'leave'|'member'|'admin'>()
 const listError=ref(''), loading=ref(true)
 const mine=computed(()=>selected.value?.id===viewer.value.member)
+const holder=computed(()=>!!transfer.value && transfer.value.holder===selected.value?.id)
 const editable=computed(()=>viewer.value.admin||mine.value)
 const zoneChanged=computed(()=>selected.value?.service&&serviceZone.value!==(selected.value.timezone||''))
 const dirty=computed(()=>!!selected.value && (name.value!==selected.value.name||avatar.value!==(selected.value.icon||'')||zoneChanged.value))
@@ -34,6 +37,7 @@ const invitation=computed(()=>pending.value.find(i=>i.target===selected.value?.i
 const assignedName=(person:Person)=>people.value.find(o=>o.id===person.assigned_to)?.name
 const status=(person:Person)=>person.assigned_to?'Привязан к «'+assignedName(person)+'»':
   person.service?(person.active?'Сервисный аккаунт':'Сервисный аккаунт · Без доступа'):
+  person.id===transfer.value?.holder?'Владелец бюджета · Администратор':
   person.admin?'Администратор':person.active?'Участник':person.linked?'Бывший участник':'Из импорта · Без доступа'
 const groups=computed(()=>[true,false].map(active=>({
   active,members:people.value.filter(o=>o.active===active && !o.assigned_to)
@@ -69,9 +73,10 @@ function close(){
   else closeCard({settings:'people'})
 }
 async function refresh(){
-  listError.value=''
+  loading.value=true;listError.value=''
   try{
     const result=await api('people')
+    transfer.value=extension?.transfer?result.transfer:undefined
     people.value=result.people;pending.value=result.invitations;canInviteUser.value=result.canInviteUser
     if(!p.self&&card.value.member&&!selected.value){
       const person=people.value.find(o=>o.id===card.value.member)
@@ -145,8 +150,10 @@ function entries(person:Person){
   <Modal v-if="!self||!selected" :back="back" :title="self?'Мой профиль':viewer.admin?'Участники и приглашения':'Участники'" :busy="busy" @close="emit('close')">
     <div class="between">
       <strong class="inline mint"><Icon name="wallet"/>{{state?.book.name}}</strong>
-      <button class="link" @click="refresh" :disabled="busy">Обновить</button>
+      <button class="link" @click="refresh" :disabled="busy||loading">Обновить</button>
     </div>
+    <component v-if="transfer && !selected" :is="extension.transfer" :info="transfer" :people="people"
+      v-model:busy="busy" :refresh="refresh"/>
     <template v-if="viewer.admin&&!self">
       <button class="primary" @click="invite()"><Icon name="add"/>Пригласить участника</button>
       <button class="soft" @click="serviceName='';serviceZone='';error='';creatingService=true"><Icon name="key"/>Создать сервисный аккаунт</button>
@@ -283,14 +290,16 @@ function entries(person:Person){
         <button v-if="viewer.admin && selected.canResetOtp" class="soft" :disabled="busy||dirty" @click="resetting=true;error=''">
           <Icon name="shield"/>Сбросить одноразовые коды
         </button>
-        <button v-if="viewer.admin&&!onlyAdmin&&!selected.service" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
+        <component v-if="transfer && selected.admin" :is="extension.transfer" :info="transfer" :people="people"
+          :person="selected" :dirty="dirty" v-model:busy="busy" :refresh="refresh"/>
+        <button v-if="viewer.admin&&!holder&&!onlyAdmin&&!selected.service" class="soft" :disabled="busy" @click="confirm=selected.admin?'member':'admin'">
           {{selected.admin?'Снять права администратора':'Сделать администратором'}}
         </button>
-        <small v-if="onlyAdmin && mine">Перед выходом назначь другого администратора.</small>
-        <button v-else-if="editable" class="link negative" :disabled="busy" @click="confirm='leave'">{{mine?'Покинуть бюджет':'Закрыть доступ к бюджету'}}</button>
+        <small v-if="!holder && onlyAdmin && mine">Перед выходом назначь другого администратора.</small>
+        <button v-else-if="editable && !holder" class="link negative" :disabled="busy" @click="confirm='leave'">{{mine?'Покинуть бюджет':'Закрыть доступ к бюджету'}}</button>
       </template>
     </template>
-    <Notice :error="error"/>
+    <Notice :error="error||listError"/>
   </Modal>
   <Invitation v-if="inviting" :target="target" :canInviteUser="canInviteUser" @close="inviting=false" @updated="refresh"/>
 </template>
