@@ -57,6 +57,8 @@ suite() (
 )
 if [[ $mode == php ]]; then suite php 0 43188; exit; fi
 node --test tests/*.mjs
+# Share one pull of the pinned image before the isolated suites start in parallel.
+project="drengi-test-$job" compose pull --policy missing db
 suite accounts 1 43192 &
 pids=("$!")
 if [[ $mode != accounts ]]; then
