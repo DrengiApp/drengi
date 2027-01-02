@@ -510,6 +510,7 @@ async function bookOrder(pg,identity,family){
     await rows.nth(1).hover() // Wait for the row to settle after Escape.
     const start=await rows.nth(1).boundingBox(),dest=await rows.first().boundingBox()
     const x=start.x+start.width/2,y=start.y+start.height/2
+    await pg.mouse.move(x,y) // Measure the 4px move from the actual press, even if hover scrolled.
     await pg.mouse.down()
     await pg.mouse.move(x,y-4)
     assert.equal(await menu.locator('.dragging').count(),0)
