@@ -712,8 +712,6 @@ a.op-title,a.card {-webkit-user-select:text;user-select:text}
   .balance-head {flex-wrap:wrap}
   .balance-head>.date-nav {order:1;width:100%;justify-content:space-between}
 }
-.grand.converted {padding-top:10px}
-.grand.converted .money {font-weight:610;font-size:1.1rem}
 .balances .incomplete {color:var(--gold)}
 .valuation .picker.small {padding:5px 9px;min-height:34px;max-width:100%;margin-left:auto}
 .balance-top {overflow:auto;flex:none;max-height:70%}
@@ -847,8 +845,9 @@ a.op-title,a.card {-webkit-user-select:text;user-select:text}
 .balances-nums .money,.month-teaser .money,.grand .money,.stats .money,.reconcile strong {white-space:normal;overflow-wrap:anywhere}
 .balance-row .money {font-weight:530;font-size:1rem}
 .balance-row .symbol {color:var(--muted);opacity:1}
-.grand {margin:12px 8px 0;border-top:1px solid var(--rule)}
-.grand summary {padding:16px 0;font-weight:570}
+.grand {margin:12px 8px 0;padding-top:10px;border-top:1px solid var(--rule)}
+.grand>.between .money {font-weight:610;font-size:1.1rem;text-align:right}
+.grand summary {padding:10px 0;font-weight:570}
 .grand .between {padding:5px 0;gap:15px}
 .grand>small {display:block;margin-top:10px}
 @media (max-width:820px){.balance-top .full-toggle {display:none}}

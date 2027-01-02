@@ -34,8 +34,8 @@ const search=ref(seed.search||'')
 const q=computed(()=>listSearch(search.value))
 const balanceUnit=computed(()=>displayAsset(options.balanceUnit))
 const target=computed(()=>options.balanceConvert?units.value[balanceUnit.value]:undefined)
-// The server values each account/currency pair once. Filtering and folding stay local.
-const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value,target:target.value?.id||''})
+const valuation=computed(()=>target.value?.id||mainAsset.value)
+const {data,error,loading}=useData('balances',()=>props.hidden?null:{day:asof.value,target:valuation.value})
 useView(()=>({balanceAccount:account.value,asof:balanceDay.value,search:search.value,
   debts:options.debts,archive:options.archive,zeros:options.zeros,excluded:include.value,balanceTarget:target.value?.id||''}),true)
 const sum=(rows:MoneyRow[])=>{
@@ -58,34 +58,34 @@ const view=computed(()=>{
   const missing=new Set<string>(),ids=new Set<string>()
   const accounts=new Map<string,MoneyRow[]|null>()
   const showZero=options.zeros||!!q.value||!!account.value
+  let grand:bigint|null=null
   for(const o of objects){
     if(o.kind!=='account'||account.value&&o.id!==account.value||(o.debt&&!options.debts)||q.value&&!q.value.matches(path(o.id)))continue
     const list=(rows.get(o.id)||[]).filter(r=>BigInt(r.minor)!==0n||options.zeros&&(options.archive||!units.value[r.asset]?.hidden))
     if(!list.length&&!showZero&&!discrepancy(o.id))continue
     const section=o.excluded?'excluded':'money'
-    if(!to){
-      if(!o.debt)accounts.set(section+':'+o.id,list)
-      else {
-        const owed=list.filter(r=>BigInt(r.minor)>0n), debt=list.filter(r=>BigInt(r.minor)<0n)
-        if(owed.length)accounts.set('owed:'+o.id,owed)
-        if(debt.length)accounts.set('debt:'+o.id,debt)
-        if(!owed.length&&!debt.length)accounts.set('zero:'+o.id,list)
-      }
-      continue
-    }
-    // Сначала сводим валюты одного счёта. Только полное сальдо определяет сторону долга.
+    // Считаем итог до разделения долга на «Мне должны» и «Я должен».
     const counted=!o.excluded||include.value
     let net=0n, complete=true
     for(const row of list){
       if(row.converted==null){
         complete=false
         if(counted && row.missing)missing.add(row.missing)
-        if(counted && row.missingTarget)missing.add(to.id)
+        if(counted && row.missingTarget)missing.add(valuation.value)
       }else net+=BigInt(row.converted)
     }
-    if(complete&&!net&&!showZero&&!discrepancy(o.id))continue
-    const side=!o.debt?section:!complete?'unknown':net<0n?'debt':net>0n?'owed':'zero'
-    accounts.set(side+':'+o.id,complete?[{asset:to.id,minor:String(net)}]:null)
+    if(to&&complete&&!net&&!showZero&&!discrepancy(o.id))continue
+    if(counted&&complete)grand=(grand??0n)+net
+    if(to){
+      const side=!o.debt?section:!complete?'unknown':net<0n?'debt':net>0n?'owed':'zero'
+      accounts.set(side+':'+o.id,complete?[{asset:to.id,minor:String(net)}]:null)
+    }else if(!o.debt)accounts.set(section+':'+o.id,list)
+    else {
+      const owed=list.filter(r=>BigInt(r.minor)>0n), debt=list.filter(r=>BigInt(r.minor)<0n)
+      if(owed.length)accounts.set('owed:'+o.id,owed)
+      if(debt.length)accounts.set('debt:'+o.id,debt)
+      if(!owed.length&&!debt.length)accounts.set('zero:'+o.id,list)
+    }
   }
   for(const [section,title] of [['money',''],['excluded','Скрытые суммы'],['owed','Мне должны'],['debt','Я должен'],['zero','Долги с нулевым остатком'],['unknown','Долги без курса']]){
     const excluded=section==='excluded'
@@ -121,9 +121,9 @@ const view=computed(()=>{
     if(title)append({key:section,label:title,folded,children:folded?undefined:block.nodes,
       balances:folded&&!excluded?sum(block.values):[],incomplete:folded&&!excluded&&block.incomplete})
     else if(!folded)for(const node of block.nodes)append(node)
-    if(counted)included.push(...block.values)
+    if(counted&&!to)included.push(...block.values)
   }
-  return {tree,levels:treeLevels(tree),total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
+  return {tree,levels:treeLevels(tree),grand,total:sum(included),accounts:[...ids],missing:[...missing].map(id=>units.value[id].name).join(', '),
     asset:missing.size===1?[...missing][0]:undefined}
 })
 function open(id:string){return destination('statement',{account:id,from:monthStart(asof.value),to:asof.value})}
@@ -142,7 +142,7 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
             <p v-if="q">Поиск по счетам · «{{search.trim()}}»</p>
             <p v-if="view.tree.some(o=>o.key==='excluded'&&o.folded)">Счета из свёрнутого раздела «Скрытые суммы» не войдут в файл.</p>
             <p>{{target?'Пересчёт в '+target.name+' на выбранную дату':'В исходных валютах'}}</p>
-            <p v-if="view.missing" class="incomplete">Нет курса · {{view.missing}}. Счета без полной оценки не входят в итог.</p>
+            <p v-if="view.missing" class="incomplete">Нет курса · {{view.missing}}. Счета без полной оценки не входят в итог в {{units[valuation].code}}.</p>
           </TableExport>
           <button class="iconbtn" aria-label="Настроить остатки" :aria-expanded="prefs.balanceFilters"
             :title="target?'Пересчёт в '+target.code:'Настроить остатки'" :class="{chosen:prefs.balanceFilters,active:!!target}"
@@ -201,24 +201,23 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
       </div>
       <Picker v-if="data?.emptyJournal&&!error" create="account" action="link" glyph="wallet"
         label="Указать начальные остатки" empty="Указать начальные остатки" :options="accounts" model-value="" @update:model-value="opening=$event"/>
-      <div v-if="target&&(view.total.length||view.missing)" class="grand converted">
+      <div v-if="data&&(view.grand!==null||view.missing)" class="grand">
         <div class="between">
-          <strong>{{view.missing&&view.total.length?'По счетам с курсом':'Итого'}}</strong>
-          <Money v-if="view.total.length" :n="view.total[0].minor" :asset="target.id" :class="{negative:BigInt(view.total[0].minor)<0n}"/>
+          <strong>{{target?'Итого':'Итого в '+units[valuation].code}}</strong>
+          <Money v-if="view.grand!==null" :n="view.grand" :asset="valuation" :class="{negative:view.grand<0n}"/>
           <span v-else class="incomplete">Нет курса</span>
         </div>
+        <small v-if="view.missing&&view.grand!==null" class="incomplete">Только по счетам с курсом</small>
         <small v-if="q" class="mint">Только найденные счета</small>
+        <details v-if="view.total.length" :open="prefs.totalOpen" @toggle="prefs.totalOpen=($event.target as HTMLDetailsElement).open">
+          <summary>Итого по валютам</summary>
+          <div v-for="v of view.total" :key="v.asset" class="between">
+            <span class="muted">{{units[v.asset].code}}<small v-if="units[v.asset].hidden"> · {{units[v.asset].name}}</small></span>
+            <Money :n="v.minor" :asset="v.asset" :class="{negative:BigInt(v.minor)<0n}"/>
+          </div>
+        </details>
         <small>{{options.debts?'С долгами':'Без долгов'}} · {{options.archive?'с архивом':'без архива'}}</small>
       </div>
-      <details v-else-if="view.total.length" :open="prefs.totalOpen" @toggle="prefs.totalOpen=($event.target as HTMLDetailsElement).open" class="grand">
-        <summary>Итого по валютам</summary>
-        <small v-if="q" class="mint">Только найденные счета</small>
-        <div v-for="v of view.total" :key="v.asset" class="between">
-          <span class="muted">{{units[v.asset].code}}<small v-if="units[v.asset].hidden"> · {{units[v.asset].name}}</small></span>
-          <Money :n="v.minor" :asset="v.asset" :class="{negative:BigInt(v.minor)<0n}"/>
-        </div>
-        <small>{{options.debts?'С долгами':'Без долгов'}} · {{options.archive?'с архивом':'без архива'}}</small>
-      </details>
     </div>
   </aside>
   <Openings v-if="opening" :account="opening" @close="opening=''" @saved="opening=''"/>
