@@ -507,7 +507,7 @@ async function bookOrder(pg,identity,family){
   await api(pg,'moveBook',{...data,identity,previous:['personal','other']},409)
   await click(pg,/^Мои бюджеты/)
   const drag=async()=>{
-    await rows.nth(1).hover() // Wait for the row to settle after Escape.
+    await rows.nth(1).hover()
     const start=await rows.nth(1).boundingBox(),dest=await rows.first().boundingBox()
     const x=start.x+start.width/2,y=start.y+start.height/2
     await pg.mouse.move(x,y) // Measure the 4px move from the actual press, even if hover scrolled.
@@ -520,7 +520,9 @@ async function bookOrder(pg,identity,family){
   await drag()
   await pg.keyboard.press('Escape')
   await pg.mouse.up()
-  await menu.waitFor()
+  await wait(menu,'Перемещение отменено')
+  // Both rows animate back. Hovering the source alone can leave the destination in motion.
+  await pg.waitForFunction(()=>document.querySelector('.book-list')?.getAnimations({subtree:true}).length===0)
   assert.deepEqual(await order(),previous)
   await drag()
   const saved=pg.waitForResponse(r=>r.url()===base+'api/moveBook')
