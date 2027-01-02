@@ -49,7 +49,9 @@ const view=computed(()=>{
     tree.push({...node,guides})
     node.children?.forEach((child,i,siblings)=>append(child,[...guides,i<siblings.length-1]))
   }
-  const objects=state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (options.archive||!archivedBy.value.has(o.id)))
+  const objects=data.value
+    ?state.value!.objects.filter(o=>['account','folder'].includes(o.kind) && (options.archive||!archivedBy.value.has(o.id)))
+    :[]
   if(prefs.favoriteAccounts.length)objects.sort(favoriteOrder(prefs.favoriteAccounts,new Set(objects.map(o=>o.id))))
   const children=Map.groupBy(objects,o=>o.parent)
   const rank=new Map(state.value!.assets.map((c,i)=>[c.id,i]))
@@ -170,7 +172,7 @@ function open(id:string){return destination('statement',{account:id,from:monthSt
     </div>
     <div class="balance-body" :style="{'--levels':view.levels}">
       <Notice :error="error"/>
-      <p v-if="!view.tree.length && !error" class="empty">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
+      <p v-if="!view.tree.length && !error" class="empty" role="status">{{loading?'Загрузка…':'Нет счетов по этому фильтру'}}</p>
       <div v-for="o of view.tree" :key="o.key" class="branch" :style="{'--level':o.guides.length}">
         <span v-if="o.guides.length" class="twigs" aria-hidden="true"><i v-for="(trunk,k) in o.guides" :key="k" :class="{trunk}"></i></span>
         <component :is="o.account?'a':'button'" :class="o.account?'balance-row':['group-row',{root:!o.guides.length}]" :aria-expanded="o.account?undefined:!o.folded"

@@ -17,10 +17,14 @@ module.exports=async function navigation(browser,storageState,base){
   const value=name=>pg.getByLabel(name,{exact:true}).inputValue()
   const dates=async()=>[await value('С'),await value('По')]
   const card='dialog .line-list'
-  const preview=async(tab,row)=>{
+  const hold=async(tab,action)=>{
     let resume
     const wait=new Promise(done=>{resume=done})
-    await tab.route(base+'api/operation',async route=>{await wait;await route.continue()},{times:1})
+    await tab.route(base+'api/'+action,async route=>{await wait;await route.continue()},{times:1})
+    return resume
+  }
+  const preview=async(tab,row)=>{
+    const resume=await hold(tab,'operation')
     const detail=tab.locator(card), edit=tab.locator('dialog .operation-actions .primary')
     let text,top
     try{
@@ -199,7 +203,17 @@ module.exports=async function navigation(browser,storageState,base){
     const balances=await copy(base+'?book=personal#balances?asof=yesterday&tz=Europe/Sofia&archive=1&debts=0&zeros=1&excluded=1&search=Налич','.selection-zone')
     await balances.setViewportSize({width:320,height:660})
     const balancesUrl=balances.url()
-    await balances.reload()
+    const loadBalances=async (tab,navigate)=>{
+      const resume=await hold(tab,'balances')
+      try{
+        await navigate()
+        await tab.locator('#balances[aria-busy=true]').waitFor()
+        assert.equal(await tab.locator('#balances .branch, #balances .grand').count(),0)
+        assert.equal(await tab.locator('#balances [role=status]').innerText(),'Загрузка…')
+      }finally{resume()}
+      await tab.locator('#balances[aria-busy=false] .balance-row .money').first().waitFor()
+    }
+    await loadBalances(balances,()=>balances.reload())
     await balances.locator('.selection-zone').waitFor()
     const toggleBalances=()=>balances.getByLabel('Настроить остатки').click()
     await toggleBalances()
@@ -210,6 +224,7 @@ module.exports=async function navigation(browser,storageState,base){
     assert.ok(await balances.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await toggleBalances()
     assert.ok(!requests.includes('preferences'))
+    await loadBalances(balances,()=>balances.locator('#balances').getByLabel('Следующий день').click())
     await balances.close()
     // A member had collapsed a normal folder but included the special group before upgrading.
     const upgraded=await browser.newPage({storageState})
@@ -218,10 +233,12 @@ module.exports=async function navigation(browser,storageState,base){
     await upgraded.route(base+'api/catalog',async route=>{
       const response=await route.fetch()
       const data=await response.json()
-      data.viewer.preferences={folded:['money:family'],balanceFilters:true}
+      data.viewer.preferences={folded:['money:family'],balanceFilters:true,zeros:true,balanceConvert:true,favoriteAccounts:['coins','stellar']}
       await route.fulfill({response,json:data})
     })
     const group=(name,open)=>upgraded.locator('.group-row[aria-expanded='+open+']').filter({hasText:name})
+    await loadBalances(upgraded,()=>upgraded.goto(base+'?book=personal#home'))
+    assert.equal(await upgraded.locator('#balances .account-label').first().innerText(),'Биржа')
     await upgraded.goto(base+'?book=personal#balances')
     await group('Скрытые суммы',true).waitFor()
     await group('Мои счета',false).click()
