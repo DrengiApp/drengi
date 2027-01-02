@@ -1187,6 +1187,7 @@
           {"$ref":"#/components/parameters/asset"},
           {"$ref":"#/components/parameters/tag"},
           {"$ref":"#/components/parameters/author"},
+          {"$ref":"#/components/parameters/text"},
           {"$ref":"#/components/parameters/timezone"}
         ],
         "responses": {
@@ -1416,7 +1417,7 @@
       "get": {
         "operationId": "getStatement",
         "summary": "Выписка за период с остатком после каждого движения",
-        "description": "Требуется право transactions:read. Начальные остатки входят в initialMinor и не считаются движениями.",
+        "description": "Требуется право transactions:read. Начальные остатки входят в initialMinor и не считаются движениями. Параметр text отбирает строки. Остатки и обороты учитывают все движения за период.",
         "parameters": [
           {"$ref":"#/components/parameters/budget"},
           {"$ref":"#/components/parameters/id"},
@@ -1424,6 +1425,7 @@
           {"$ref":"#/components/parameters/from"},
           {"$ref":"#/components/parameters/to"},
           {"$ref":"#/components/parameters/asset"},
+          {"$ref":"#/components/parameters/text"},
           {"$ref":"#/components/parameters/timezone"},
           {"$ref":"#/components/parameters/limit"},
           {"$ref":"#/components/parameters/cursor"}
@@ -1694,8 +1696,8 @@
       "text": {
         "name": "text",
         "in": "query",
-        "description": "Подстрока примечания или названия счёта, статьи, валюты",
-        "schema": {"type":"string","maxLength":160}
+        "description": "Поиск без учёта регистра по примечанию, статье, адресу или названию внешней ссылки, включая хеш транзакции в адресе. В журнале и сводке также по счёту и валюте, в выписке по встречному счёту.",
+        "schema": {"type":"string","maxLength":4096}
       },
       "after": {
         "name": "after",
@@ -2337,7 +2339,7 @@
           "timeBasis":{"type":"string","enum":["wall","instant"]},"fromAt":{"type":"string"},"beforeAt":{"type":"string"},
           "recordedZone":{"type":"string"},"recordedOffset":{"type":"string"},
           "account":{"type":"string"},"asset":{"type":"string"},"type":{"enum":["expense","income","transfer","exchange"]},
-          "category":{"type":"string"},"source":{"type":"string"},"author":{"type":"string"},"tag":{"type":"string"},"text":{"type":"string","maxLength":160}
+          "category":{"type":"string"},"source":{"type":"string"},"author":{"type":"string"},"tag":{"type":"string"},"text":{"type":"string","maxLength":4096}
         }
       },
       "TimeRule": {

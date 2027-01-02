@@ -64,6 +64,7 @@ export type Group = Pick<Balance,'minor'|'account'> & {kind:Kind;period:string;r
 export type ReportData = {groups:Group[];tree?:{kind:Kind;ref:string;parent:string|null;minor:string;direct:string|null}[];missing:{asset:string;n:number;first:string;last:string}[];trade:boolean;target:string;snapshot:string
   excluded?:Partial<Record<'expense'|'income',string|null>>}
 export type Preset='today'|'yesterday'|'30d'|'month'|'last-month'|'year'|'all'|'after'
+export const searchLimit=4096
 export type Filters = {from:string;to:string;preset?:Preset;since?:string;after?:string;account?:string;ref?:string;asset?:string;tag?:string;author?:string;kind?:string;type?:Kind;text?:string;min?:string;max?:string;asc?:boolean;exactRef?:boolean;tab?:'asset'|'account'|'category'|'source'|'tag';target?:string;mode?:'current'|'historical';exceptions?:'exclude'|'only'
   interval?:TimeRange;timeBasis?:TimeRange['basis'];fromAt?:string;beforeAt?:string;recordedZone?:string;recordedOffset?:string}
 type TelegramProfile = {name:string;username:string;id:number|null}

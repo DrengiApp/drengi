@@ -546,7 +546,7 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
   const line={when:'2028-04-01 23:30:00',kind:'expense',account:'cash',asset:'eur',ref:'food',minor:'-1250'}
   const create=(book,note)=>api(owner,'save',{...book,zone:'UTC',request:randomUUID(),lines:[{...line,note}]})
   const detail=(pg,book,op)=>api(pg,'operation',{...book,op,includeHistory:false})
-  const externalUrl='https://example.org/tx/'+'abcd'.repeat(16)+'?from=a&to=b#event'
+  const externalUrl='https://example.org/tx/'+'abcd'.repeat(300)+'?from=a&to=b#event'
   const first=await create(privateBook,'Исходная покупка '+externalUrl)
   const target=(await detail(owner,privateBook,first.op)).links.web
   const second=await create(home,'Возврат '+target)
@@ -694,6 +694,19 @@ async function operationLinks(owner,bob,home,member,privateBook,key,signIn){
     await layout(pg)
     assert.ok(await external.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   }
+  await pg.goto(base+'?book='+privateBook.book+'#journal?period=2028-04&text='+encodeURIComponent(externalUrl))
+  const purchase=journal.locator('.entry').filter({hasText:'Исходная покупка'})
+  await purchase.waitFor()
+  await layout(pg)
+  if(await button(pg,'Фильтры').getAttribute('aria-expanded')==='false')await click(pg,'Фильтры')
+  const search=pg.getByRole('searchbox',{name:'Поиск',exact:true})
+  assert.equal(await search.inputValue(),externalUrl)
+  await search.fill('несуществующий заказ')
+  await purchase.waitFor({state:'hidden'})
+  await search.fill('ЗАКАЗ КОФЕ')
+  await purchase.waitFor()
+  await purchase.click()
+  await external.getByText('Заказ кофе',{exact:true}).waitFor()
   await click(dialog,'Повторить')
   await dialog.locator('.composer').waitFor()
   assert.equal(await external.count(),0)

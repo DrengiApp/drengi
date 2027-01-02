@@ -2,7 +2,7 @@
 import {computed,nextTick,ref,useId,watch} from 'vue'
 import {initial,preference,useView,navigate,card,closeCard,details,destination,rowLinks} from './navigation'
 import {defaultAccount} from './tree'
-import {accounts,cutSummary,displayAsset,iso,items,path,singular,unitOptions,units,viewZone as zone,type Filters,type Go,type Line} from './model'
+import {accounts,cutSummary,displayAsset,iso,items,path,searchLimit,singular,unitOptions,units,viewZone as zone,type Filters,type Go,type Line} from './model'
 import {useData} from './useData'
 import {initialPeriod} from './periods'
 import {useFilters} from './useFilters'
@@ -84,7 +84,7 @@ const arrow=(r:Line)=>BigInt(r.minor)<0n?'→':'←'
     <DebtStrip v-if="account?.debt" :filters="f" sync/>
     <Period v-model="f"/>
     <div class="searchbox statement-search">
-      <Icon name="search" :size="16"/><input type="search" aria-label="Поиск в выписке" placeholder="Статья, встречный счёт, комментарий" v-model="f.text" maxlength="160">
+      <Icon name="search" :size="16"/><input type="search" aria-label="Поиск в выписке" placeholder="Статья, встречный счёт, комментарий, ссылка" v-model="f.text" :maxlength="searchLimit">
     </div>
     <p class="micro muted" v-if="f.text">Поиск скрывает строки. Остатки и обороты учитывают все движения за период.</p>
     <Notice :error="filters.error||error"/>

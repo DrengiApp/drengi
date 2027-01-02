@@ -11,7 +11,7 @@ final class ExternalLinks
 {
     private const LIMIT = 'Можно прикрепить до 32 ссылок.';
 
-    private static function address(mixed $value): ?string
+    public static function address(mixed $value): ?string
     {
         if (!is_string($value) || strlen($value)>4096 || !preg_match('~^https?://[^/?#]~i',$value)
             || preg_match('~[\s\p{C}<>"\\\\]~u',$value)) return null;

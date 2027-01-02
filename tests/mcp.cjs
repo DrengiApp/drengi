@@ -285,9 +285,14 @@ module.exports.writes=async function testMcpWrites(base,member,browser){
   await browser('settings',{request:randomUUID(),feeCategory:null,previous:'fee'})
   const transfer={timezone,occurredAt:common.occurredAt,fromAccountId:accountId,toAccountId:'cash',assetId:'eur',
     amount:'10',requestId:randomUUID(),fee:{amount:'0.01'}}
-  const blockUrl='https://example.org/blocks/123'
+  const blockUrl='https://example.org/blocks/'+'abc123'.repeat(30)
   const moved=await call('create_transfer',{...transfer,related:[credited.links.web],externalLinks:[{url:blockUrl,title:'Перевод'}]})
   assert.deepEqual(moved.transaction.externalLinks,[{url:blockUrl,title:'Перевод'}])
+  const byLink={from:'2026-10-25',to:'2026-10-25',text:blockUrl}
+  assert.deepEqual((await call('search_transactions',byLink)).items.map(t=>t.id),[moved.transactionId])
+  assert.equal((await call('statement',{...byLink,account:'cash',text:'ПЕРЕВОД'})).items[0].transactionId,moved.transactionId)
+  assert.equal((await call('summary',{...byLink,text:'example.org'})).items[0].expense,'0.01')
+  assert.equal((await call('breakdown',{...byLink,kind:'expense',target:'eur'})).total,'0.01')
   assert.equal(moved.links.web,moved.transaction.links.web)
   assert.equal(moved.transaction.related[0].transactionId,credited.id)
   assert.equal((await call('get_transaction',{id:credited.id})).related[0].incoming,true)

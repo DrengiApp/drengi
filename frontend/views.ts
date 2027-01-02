@@ -1,4 +1,4 @@
-import {account,bookUrl,closePeriod,items,kinds,pages,passkeyMode,state,timezones,units,viewZone,type Filters,type Kind,type Page} from './model'
+import {account,bookUrl,closePeriod,items,kinds,pages,passkeyMode,searchLimit,state,timezones,units,viewZone,type Filters,type Kind,type Page} from './model'
 import {precisePeriod} from './dateTime'
 import {presets} from './periods'
 import {extension} from './extension'
@@ -117,7 +117,7 @@ export function readAddress(hash:string):{page:Page;view:View;card:Card}{
   function get(key:string){
     const v=q.get(key)
     if(v===null)return
-    check(v&&q.getAll(key).length===1&&v.length<=(key.startsWith('recorded')?4096:1000)&&!v.includes('\0'))
+    check(v&&q.getAll(key).length===1&&v.length<=(key==='text'?searchLimit:key.startsWith('recorded')?4096:1000)&&!v.includes('\0'))
     q.delete(key)
     return v
   }
@@ -154,7 +154,6 @@ export function readAddress(hash:string):{page:Page;view:View;card:Card}{
   if(f.kind)check(Object.hasOwn(kinds,f.kind))
   if(f.mode)check(['current','historical'].includes(f.mode))
   if(f.exceptions)check(['only','exclude'].includes(f.exceptions))
-  if(f.text)check(f.text.length<=160)
   if(f.min||f.max)check(f.asset)
   if(f.exactRef)check(f.ref)
   if(f.asset)check(Object.hasOwn(units.value,f.asset),missing)

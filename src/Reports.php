@@ -8,6 +8,7 @@ use Doctrine\DBAL\{ArrayParameterType,Connection,ParameterType};
 final readonly class Reports
 {
     private const PAGE = 60;
+    public const SEARCH_LIMIT = 4096;
     public const REVISION = 'SELECT coalesce(max(version),0) FROM history';
     private const EXCEPTIONAL = "(kind IN ('expense','income') AND tags && (SELECT exception_tags FROM books))";
 
@@ -215,6 +216,34 @@ final readonly class Reports
         return $data+($includeHistory ? $this->history(['op'=>$op]) : []);
     }
 
+    private static function textFilter(array $q, array &$p, bool $statement=false): string
+    {
+        $text=$q['text']??'';
+        Problem::check(is_string($text) && mb_strlen($text)<=self::SEARCH_LIMIT && !str_contains($text,"\0"),'Проверь строку поиска.');
+        $text=trim($text);
+        if ($text==='') return '';
+        $p['txt']=str_replace('ё','е',mb_strtolower($text));
+        $fields=$statement
+            ? "strpos(replace(lower(note),'ё','е'),:txt)>0 OR EXISTS (
+                SELECT 1 FROM objects o WHERE o.id IN (s.ref,s.peer)
+                  AND strpos(replace(lower(o.name),'ё','е'),:txt)>0)"
+            : "strpos(replace(lower(".TagNotes::sql()."),'ё','е'),:txt)>0
+                OR account IN (SELECT id FROM objects WHERE strpos(replace(lower(name),'ё','е'),:txt)>0)
+                OR ref IN (SELECT id FROM objects WHERE strpos(replace(lower(name),'ё','е'),:txt)>0)
+                OR asset IN (SELECT id FROM assets WHERE strpos(lower(name||' '||code),:txt)>0)";
+        // Keep literal fragments searchable, including when a complete pasted URL normalizes to ASCII.
+        $url=ExternalLinks::address($text);
+        $canonical='';
+        if ($url!==null && $url!==$text) {
+            $p['canonical']=strtolower($url);
+            $canonical=' OR strpos(lower(l.url),:canonical)>0';
+        }
+        // A matching attachment selects the operation once, even if several links match.
+        return "($fields OR op IN (
+            SELECT u.op FROM operation_urls u CROSS JOIN LATERAL jsonb_to_recordset(u.urls) l(url text,title text)
+            WHERE strpos(lower(l.url),:txt)>0 OR strpos(replace(lower(l.title),'ё','е'),:txt)>0$canonical))";
+    }
+
     private function filter(array $q, bool $openingsOnly=false): array
     {
         [$basis,$start,$stop] = TimeFilter::period($q,$this->zone);
@@ -264,15 +293,8 @@ final readonly class Reports
             Problem::check(in_array($q['exceptions'],['exclude','only'],true),'Проверь фильтр исключительных операций.');
             $parts[] = ($q['exceptions']==='exclude'?'NOT ':'').self::EXCEPTIONAL;
         }
-        $text = trim($q['text']??'');
-        if ($text !== '') {
-            Problem::check(mb_strlen($text) <= 160, 'Слишком длинный запрос.');
-            $p['txt'] = str_replace('ё','е',mb_strtolower($text));
-            $parts[] = "(strpos(replace(lower(".TagNotes::sql()."),'ё','е'),:txt)>0
-                OR account IN (SELECT id FROM objects WHERE strpos(replace(lower(name),'ё','е'),:txt)>0)
-                OR ref IN (SELECT id FROM objects WHERE strpos(replace(lower(name),'ё','е'),:txt)>0)
-                OR asset IN (SELECT id FROM assets WHERE strpos(lower(name||' '||code),:txt)>0))";
-        }
+        $text=self::textFilter($q,$p);
+        if ($text!=='') $parts[]=$text;
         foreach (['min'=>'>=','max'=>'<='] as $key=>$sign) {
             if (($q[$key]??'') !== '') {
                 Problem::check(isset($p['asset']) && preg_match('/^\d{1,19}$/D', $q[$key])===1,
@@ -626,15 +648,8 @@ final readonly class Reports
             FROM amounts GROUP BY asset
             HAVING sum(minor)<>0 OR bool_or(movement) ORDER BY asset", $p);
         $initial = array_column($totals,'initial','asset');
-        $match = '';
-        $text = trim($q['text']??'');
-        if ($text !== '') {
-            Problem::check(mb_strlen($text)<=160, 'Слишком длинный запрос.');
-            $p['search'] = str_replace('ё','е',mb_strtolower($text));
-            $match = "WHERE strpos(replace(lower(note),'ё','е'),:search)>0 OR EXISTS (
-                SELECT 1 FROM objects o WHERE o.id IN (s.ref,s.peer)
-                  AND strpos(replace(lower(o.name),'ё','е'),:search)>0)";
-        }
+        $text=self::textFilter($q,$p,statement:true);
+        $match=$text==='' ? '' : "WHERE $text";
         // Apply text search after the window. A hidden payment still affects the running balance.
         [$with,$price,$join] = $size===null ? $this->linePrices($q,$where,$p,'s.id::bigint') : ['WITH ','',''];
         $extra = $size===null ? ",e.kind='expense' AND EXISTS (SELECT 1 FROM entries pair
@@ -684,7 +699,7 @@ final readonly class Reports
                     FILTER (WHERE id=ANY(CAST(:page AS bigint[]))) AS detail
             FROM valued GROUP BY part
             SQL;
-        unset($p['search']);
+        unset($p['txt'],$p['canonical']);
         $p+=['bounds'=>json_encode($bounds,JSON_THROW_ON_ERROR),'page'=>'{'.implode(',',array_column($page,'id')).'}',
             'target'=>$q['target']];
         $result=['asset'=>$q['target'],'mode'=>$mode,'initial'=>'0','incoming'=>'0','outgoing'=>'0','closing'=>'0'];

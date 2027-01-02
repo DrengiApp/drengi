@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,toRef} from 'vue'
-import {groupAccounts,items,kinds,list,prefs,unitOptions,type Filters} from './model'
+import {groupAccounts,items,kinds,list,prefs,searchLimit,unitOptions,type Filters} from './model'
 import {hasFilters} from './useFilters'
 import Period from './Period.vue'
 import Icon from './Icon.vue'
@@ -41,7 +41,7 @@ const authors=computed(()=>list('author').filter(o=>!items.value[o.id].assigned_
   <div v-if="open" class="filters">
     <div class="flex wrap mainFilters">
       <div class="searchbox"><Icon name="search" :size="17"/>
-        <input v-model="model.text" type="search" aria-label="Поиск" placeholder="Счёт, статья, комментарий" maxlength="160">
+        <input v-model="model.text" type="search" aria-label="Поиск" placeholder="Счёт, статья, комментарий, ссылка" :maxlength="searchLimit">
       </div>
       <Picker v-if="!report" v-model="kind" :options="types" empty="Все виды" label="Вид операции" small/>
       <Picker :model-value="model.asset||''" @pick="currency" :options="unitOptions" empty="Все валюты" :label="report?'Валюта платежа':'Валюта'" small/>

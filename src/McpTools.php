@@ -32,7 +32,9 @@ final class McpTools
         'recordedOffset'=>['type'=>'string','description'=>'Comma-separated UTC offsets at transaction time, e.g. +01:00,+02:00.'],
     ];
     private const DETAILS = ['timeDetails'=>['type'=>'boolean','description'=>'Include wall, recordedZone, recordedOffset and calculatedOffset.']];
-    private const FILTERS = ['account'=>self::ID,'asset'=>self::ID,'author'=>self::ID,'tag'=>self::ID];
+    private const SEARCH = ['type'=>'string','maxLength'=>Reports::SEARCH_LIMIT,
+        'description'=>'Case-insensitive substring of transaction text, external link URL (including a blockchain hash) or link title.'];
+    private const FILTERS = ['account'=>self::ID,'asset'=>self::ID,'author'=>self::ID,'tag'=>self::ID,'text'=>self::SEARCH];
     private const KIND = ['type'=>'string','enum'=>['expense','income','transfer','exchange','opening']];
 
     private static function object(array $fields, array $required=[], bool $extra=false): array
@@ -154,7 +156,7 @@ final class McpTools
         yield self::tool('search_transactions','Поиск операций',
             'Newest first. Share top-level links.web for the selection or item links.web for one transaction. Opening balances have no date or web link. '
             .'Repeat the filters and limit with nextCursor. On snapshot_changed restart at the first page.',
-            $dates+self::EXACT+self::DETAILS+self::FILTERS+['type'=>self::KIND,'category'=>$id,'source'=>$id,'text'=>$text]+$page,[],
+            $dates+self::EXACT+self::DETAILS+self::FILTERS+['type'=>self::KIND,'category'=>$id,'source'=>$id]+$page,[],
             self::ZONE+self::items($transaction,$relations)+$next,optional:$link);
         yield self::tool('get_transaction','Одна операция',
             'Read one transaction by ID. Share links.web with members. Related links with incoming=true are backlinks. Use the current version and line IDs for edits.',
@@ -166,8 +168,8 @@ final class McpTools
             ['receiptId'=>$docId],['receiptId'],['receiptId'=>$docId,'pending'=>['type'=>'boolean'],'completed'=>['type'=>'boolean'],
                 'issue'=>$text,'itemCount'=>['type'=>'integer']]+$link,optional:['transactionId'=>$id]);
         yield self::tool('statement','Выписка по счёту',
-            'Account movements, running balances and full-period totals per asset. Repeat filters and limit with nextCursor.',
-            ['account'=>$id,'asset'=>$id]+$dates+$page,['account'],
+            'Account movements. Text filters rows only. Running balances and totals include all movements for the period. Repeat filters and limit with nextCursor.',
+            ['account'=>$id,'asset'=>$id,'text'=>self::SEARCH]+$dates+$page,['account'],
             $range+['accountId'=>$id,'totals'=>['type'=>'array','items'=>['type'=>'object']]]
                 +self::items(['transactionId'=>$id,'running'=>$text]+self::MONEY,$link)+$next);
         yield self::tool('settlement','Взаиморасчёты',
@@ -266,7 +268,7 @@ final class McpTools
                     'removeExternalLinks'=>['type'=>'array','maxItems'=>32,'items'=>self::EXTERNAL_URL,'description'=>'Detach only these external URLs.'],
                     'lines'=>$lines+['items'=>$patch]],['requestId','id','expectedVersion'],$saved,true,$receiptId);
             $filter=self::object(self::FILTERS+self::EXACT+['from'=>self::DATE,'to'=>self::DATE,
-                'type'=>$datedType,'category'=>$id,'source'=>$id,'text'=>$text]);
+                'type'=>$datedType,'category'=>$id,'source'=>$id]);
             $rule=self::object(['id'=>$id,'expectedVersion'=>$edit['expectedVersion'],'filter'=>$filter,
                 'mode'=>['type'=>'string','enum'=>['keepWall','keepInstant','shift','set']],
                 'targetZone'=>$text+['description'=>'IANA zone. Optional if targetOffset is given.'],

@@ -417,12 +417,22 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const sent=await send(editor,create,payment,201)
   const move=await read(revise,sent.links.transaction)
   assert.equal(move.links.web,sent.links.web)
-  const external='https://example.org/tx/01?test=1#details'
+  const hash='aB12'.repeat(16)
+  const external='https://example.org/tx/'+hash+'?memo='+'x'.repeat(180)+'&test=1#details'
   const linked=await send(editor,create,{lines:[{...unclassified,note:'Компенсация '+move.links.web+' '+external}],
     externalLinks:[{url:external,title:'Квитанция'}]},201)
   const related=await read(editor,linked.links.transaction)
   assert.equal(related.lines[0].note,'Компенсация')
   assert.deepEqual(related.externalLinks,[{url:external,title:'Квитанция'}])
+  const byLink=(endpoint,text)=>read(editor,endpoint+'?'+new URLSearchParams({period:'all',text}))
+  for(const text of [hash.toUpperCase(),external,'КВИТАНЦИЯ']){
+    const page=await byLink(links.transactions,text)
+    assert.deepEqual(page.items.map(t=>t.id),[related.id])
+    assert.equal(new URLSearchParams(new URL(page.links.web).hash.split('?')[1]).get('text'),text)
+  }
+  assert.equal((await byLink(links.summary,'квитанц')).items[0].expense,'12.50')
+  assert.deepEqual((await byLink(links.accounts+'/cash/statement',hash)).items.map(r=>r.transactionId),[related.id])
+  await read(editor,links.transactions+'?text='+'x'.repeat(4097),422)
   await send(editor,related.actions.update,{expectedVersion:related.version,externalLinks:[{url:'javascript:alert(1)'}]},422)
   assert.equal(related.related[0].links.web,move.links.web)
   assert.equal((await read(editor,sent.links.transaction)).related[0].incoming,true)
@@ -433,6 +443,7 @@ async function writes({get,record,browser,owner,base,links,member,token,defaultC
   const afterUnlink=await read(editor,linked.links.transaction)
   assert.deepEqual(afterUnlink.related,[])
   assert.deepEqual(afterUnlink.externalLinks,[])
+  assert.deepEqual((await byLink(links.transactions,hash)).items,[])
   assert.deepEqual(afterUnlink.lines,related.lines)
   await send(editor,related.actions.void,{expectedVersion:removedLink.version,reason:'Проверка связи'})
   const reverse=await read(undo,sent.links.transaction)

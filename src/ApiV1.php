@@ -153,10 +153,10 @@ final class ApiV1
             'accounts','account'=>['icon'],
             'balances'=>['date','through','account','timezone','target'],
             'rates'=>['date','timezone'],
-            'summary'=>['period','from','to','account','asset','tag','author','timezone'],
+            'summary'=>['period','from','to','account','asset','tag','author','text','timezone'],
             'transactions'=>['period','from','to','account','asset','type','category','source','tag','author','text','timezone','cursor','limit','timeDetails',...TimeFilter::FIELDS],
             'transaction'=>['timeDetails'],
-            'statement'=>['period','from','to','asset','timezone','cursor','limit'],
+            'statement'=>['period','from','to','asset','text','timezone','cursor','limit'],
             'settlement'=>['date','through','timezone'],
             'peerStatement'=>['period','from','to','timezone','cursor','limit'],
             'changes'=>['after','limit'],
@@ -164,7 +164,7 @@ final class ApiV1
         };
         foreach ($q as $key=>$value) {
             Problem::check(in_array($key,$params,true),'Неизвестный параметр запроса.');
-            $max = match ($key) { 'ids'=>100*160+99, 'recordedZone','recordedOffset'=>4096, default=>160 };
+            $max = match ($key) { 'ids'=>100*160+99, 'text'=>Reports::SEARCH_LIMIT, 'recordedZone','recordedOffset'=>4096, default=>160 };
             Problem::check(is_string($value) && $value!=='' && !str_contains($value,"\0")
                 && mb_check_encoding($value,'UTF-8') && mb_strlen($value)<=$max,'Проверь параметр '.$key.'.');
             if ($key==='format' || $key==='icon') Problem::check(in_array($value,['url','data'],true),'Выбери формат url или data.');

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\Connection;
-use Drengi\{Database,Editor,Problem,Reports,TableExport};
+use Drengi\{Database,Editor,ExternalLinks,Problem,Reports,TableExport};
 use OpenSpout\Reader\{ODS,XLSX};
 use PHPUnit\Framework\TestCase;
 
@@ -102,6 +102,18 @@ final class TableExportTest extends TestCase
                 }
             }
         }
+    }
+
+    public function testLinkedPurchaseExportsTheSameSelectionAcrossViews(): void
+    {
+        ExternalLinks::save($this->db,'group1',[],[['url'=>'https://example.org/orders/tx93','title'=>'Квитанция']]);
+        $q=['account'=>'bank','target'=>'eur','layout'=>'analysis'];
+        foreach (['journal'=>'TX93','statement'=>'квитанц'] as $view=>$text) {
+            $rows=$this->table($q+compact('view','text'));
+            self::assertSame(['group1','group1'],array_column($rows,'ID операции'));
+        }
+        $report=$this->table(['view'=>'report','text'=>'example.org','target'=>'eur','layout'=>'visual','step'=>'day']);
+        self::assertSame(20.70,(float)$report[0]['Итого']);
     }
 
     public function testMatchedAmountsAndRunningBalancesAcrossPages(): void

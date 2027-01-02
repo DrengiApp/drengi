@@ -113,6 +113,33 @@ final class LedgerTest extends TestCase
         self::assertFalse($this->db->fetchOne('SELECT 1 FROM operation_urls WHERE op=?',[$a['op']]));
     }
 
+    public function testLinkSearchUsesCurrentAttachmentsOncePerOperationAndPreservesBalances(): void
+    {
+        $day=['from'=>'2020-02-29','to'=>'2020-02-29'];
+        $q=$day+['account'=>'bank','target'=>'eur'];
+        $url='https://пример.рф/чек';
+        $this->write(['lines'=>[['when'=>'2020-02-29 12:00:00']+$this->line()]]);
+        $pair=$this->write(['lines'=>[$this->line(),$this->line('bank','-2500')],'externalLinks'=>[
+            ['url'=>$url,'title'=>'Платёж №1'],['url'=>'https://example.org/tx/ab_12','title'=>'Платёж №2']]]);
+        $search=fn(string $text)=>$this->read->journal($day+compact('text'));
+        $page=$search('ПЛАТЕЖ');
+        self::assertSame(1,$page['total']);
+        self::assertCount(2,$page['ops'][0]);
+        self::assertSame('10000',$page['totals'][0]['outgoing']);
+        self::assertSame('10000',$this->read->summary($day+['text'=>'платёж'])[0]['expense']);
+        self::assertSame(0,$search('ab%12')['total']);
+        self::assertSame(0,$search('title')['total']);
+        $full=$this->read->statement($q);
+        $found=$this->read->statement($q+['text'=>$url]);
+        self::assertSame(2,$found['total']);
+        self::assertSame($full['totals'],$found['totals']);
+        self::assertSame($full['valuation'],$found['valuation']);
+        self::assertSame($full['rows'][0]['running'],$found['rows'][0]['running']);
+        $this->write($pair+['lines'=>[],'externalLinks'=>[['url'=>$url,'title'=>'Касса']]]);
+        self::assertSame(0,$search('Платёж №1')['total']);
+        self::assertSame(1,$search('Касса')['total']);
+    }
+
     public function testWebLinksPreserveSurroundingTextAndBalancedUrlPunctuation(): void
     {
         $links=new OperationLinks($this->db,'UTC');
